@@ -1,0 +1,19 @@
+// Globals injected by TradingView or by the NoLineLimit launcher at runtime.
+// Declared here only so the editor / `npm run typecheck` stop flagging them.
+interface Window {
+  TV: any;
+  TradingView: any;
+  TradingViewApi: any;
+  initData: any;
+  user: any;
+  webkitAudioContext: typeof AudioContext;
+  __TV_DRAW_CSS__: any;
+  __TV_DRAW_DISK_SEED__: any;
+  __TV_DRAW_MOBILE__: any;
+  __TV_DRAW_PRO__: any;
+  __nllFetchHooked: any;
+  __nllSyncCloudTemplates: any;
+  tvDrawBridge: any;
+  tvDrawLog: any;
+  tvDrawStateChanged: any;
+}

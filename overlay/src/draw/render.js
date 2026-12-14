@@ -658,6 +658,7 @@
       }
 
       case "fibfan": {
+        /** @type {[number, string][]} */
         const lvls = [
           [0, "#808080"], [0.25, "#FF9800"], [0.382, "#00bcd4"],
           [0.5, "#4caf50"], [0.618, "#089981"], [0.75, "#2962FF"], [1, "#808080"],
@@ -705,6 +706,7 @@
       case "fibarcs":
       case "fibcircles": {
         const rad = Math.hypot(b.x - a.x, b.y - a.y);
+        /** @type {[number, string][]} */
         const lvls = [
           [0.236, "#F23645"], [0.382, "#FF9800"], [0.5, "#089981"],
           [0.618, "#4caf50"], [0.786, "#00bcd4"], [1, "#808080"], [1.618, "#2962FF"],
@@ -740,6 +742,7 @@
         ctx.moveTo(b.x, b.y);
         ctx.lineTo(c.x, c.y);
         ctx.stroke();
+        /** @type {[number, string][]} */
         const pLvls = [[0, "#F23645"], [0.5, "#00bcd4"], [1, "#2962FF"]];
         for (const [f, lc] of pLvls) {
           const tx = b.x + (c.x - b.x) * f;
@@ -779,10 +782,12 @@
         const y = Math.min(a.y, b.y);
         const w = Math.max(12, Math.abs(b.x - a.x));
         const h = Math.max(12, Math.abs(b.y - a.y));
+        /** @type {[number, number, string][]} */
         const fanRatios = [
           [1, 8, "#B39DDB"], [1, 4, "#808080"], [1, 3, "#FF9800"], [1, 2, "#00bcd4"],
           [1, 1, "#4caf50"], [2, 1, "#089981"], [3, 1, "#2962FF"], [4, 1, "#9c27b0"], [8, 1, "#F23645"],
         ];
+        /** @type {[number, string][]} */
         const arcFracs = [
           [0.25, "#FF9800"], [0.382, "#00bcd4"], [0.5, "#4caf50"], [0.618, "#089981"], [1, "#808080"],
         ];
@@ -1545,6 +1550,7 @@
       case "fibtimeext": {
         const c = pts[2] || b;
         const dx = b.x - a.x;
+        /** @type {[number, string][]} */
         const lvls = [
           [0, "#808080"], [0.382, "#F23645"], [0.618, "#4caf50"], [1, "#089981"],
           [1.382, "#00bcd4"], [1.618, "#808080"], [2, "#2962FF"],
