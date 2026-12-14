@@ -8,14 +8,14 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/KuroHere/NoLineLimit.git"
+    "url": "git+https://github.com/tuannho0802/NoLineLimit-Plus.git"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "bugs": {
-    "url": "https://github.com/KuroHere/NoLineLimit/issues"
+    "url": "https://github.com/tuannho0802/NoLineLimit-Plus/issues"
   },
-  "homepage": "https://github.com/KuroHere/NoLineLimit#readme"
+  "homepage": "https://github.com/tuannho0802/NoLineLimit-Plus#readme"
 }

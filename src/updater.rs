@@ -5,9 +5,17 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-const WORKER_BASE_URL: &str = "https://nolinelimit-downloads.tv-draw-injector.workers.dev";
+/// GitHub repo used for update checks, release downloads and changelog.
+const GITHUB_REPO: &str = "tuannho0802/NoLineLimit-Plus";
+
+/// Install/update counter endpoint. Empty = disabled (no pings are sent).
+/// Set this to your own Cloudflare Worker URL if you deploy one.
+const WORKER_BASE_URL: &str = "";
 
 pub fn spawn_report_install(shared: Arc<StdMutex<SharedState>>) {
+    if WORKER_BASE_URL.is_empty() {
+        return;
+    }
     let install_id = {
         let Ok(mut st) = shared.lock() else {
             return;
@@ -90,7 +98,7 @@ fn expected_asset_names() -> &'static [&'static str] {
 
 async fn fallback_web_release(client: &reqwest::Client) -> Result<(String, String, String, String, String), String> {
     let latest = client
-        .get("https://github.com/KuroHere/NoLineLimit/releases/latest")
+        .get(format!("https://github.com/{GITHUB_REPO}/releases/latest"))
         .header("User-Agent", "NoLineLimit")
         .send()
         .await
@@ -106,7 +114,7 @@ async fn fallback_web_release(client: &reqwest::Client) -> Result<(String, Strin
         .unwrap_or("v0.1.0")
         .to_string();
     for want in expected_asset_names() {
-        let dl_url = format!("https://github.com/KuroHere/NoLineLimit/releases/download/{tag_name}/{want}");
+        let dl_url = format!("https://github.com/{GITHUB_REPO}/releases/download/{tag_name}/{want}");
         if let Ok(head) = client.head(&dl_url).header("User-Agent", "NoLineLimit").send().await {
             if head.status().is_success() {
                 let stamp = head
@@ -125,7 +133,7 @@ async fn fallback_web_release(client: &reqwest::Client) -> Result<(String, Strin
 
 async fn fetch_recent_push_commits(client: &reqwest::Client) -> Vec<PushCommitInfo> {
     let Ok(resp) = client
-        .get("https://api.github.com/repos/KuroHere/NoLineLimit/commits?sha=main&per_page=8")
+        .get(format!("https://api.github.com/repos/{GITHUB_REPO}/commits?sha=main&per_page=8"))
         .header("User-Agent", "NoLineLimit")
         .header("Accept", "application/vnd.github+json")
         .send()
@@ -187,7 +195,7 @@ fn extract_xml_tag<'a>(block: &'a str, tag: &str) -> &'a str {
 
 async fn fetch_recent_push_commits_atom(client: &reqwest::Client) -> Vec<PushCommitInfo> {
     let Ok(resp) = client
-        .get("https://github.com/KuroHere/NoLineLimit/commits/main.atom")
+        .get(format!("https://github.com/{GITHUB_REPO}/commits/main.atom"))
         .header("User-Agent", "NoLineLimit")
         .send()
         .await
@@ -238,7 +246,7 @@ async fn fetch_recent_push_commits_atom(client: &reqwest::Client) -> Vec<PushCom
 
 async fn fetch_workflow_build_status(client: &reqwest::Client) -> (String, Option<String>) {
     let Ok(resp) = client
-        .get("https://api.github.com/repos/KuroHere/NoLineLimit/actions/workflows/release.yml/runs?branch=main&per_page=6")
+        .get(format!("https://api.github.com/repos/{GITHUB_REPO}/actions/workflows/release.yml/runs?branch=main&per_page=6"))
         .header("User-Agent", "NoLineLimit")
         .header("Accept", "application/vnd.github+json")
         .send()
@@ -324,7 +332,7 @@ pub fn spawn_check_updates(shared: Arc<StdMutex<SharedState>>, manual: bool) {
                 .build()
                 .map_err(|e| e.to_string())?;
             let resp = client
-                .get("https://api.github.com/repos/KuroHere/NoLineLimit/releases/latest")
+                .get(format!("https://api.github.com/repos/{GITHUB_REPO}/releases/latest"))
                 .header("User-Agent", "NoLineLimit")
                 .header("Accept", "application/vnd.github+json")
                 .send()
@@ -517,7 +525,9 @@ pub fn spawn_apply_update(shared: Arc<StdMutex<SharedState>>, asset_url: String,
                 }
             }
 
-            if let Ok(ping_client) = reqwest::Client::builder()
+            if WORKER_BASE_URL.is_empty() {
+                // Telemetry disabled.
+            } else if let Ok(ping_client) = reqwest::Client::builder()
                 .timeout(Duration::from_secs(3))
                 .build()
             {
