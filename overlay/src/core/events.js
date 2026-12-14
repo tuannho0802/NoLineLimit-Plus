@@ -473,16 +473,19 @@ function tryStartHandleOrPointDrag(shape, rawX, rawY, shapes, selectOnHit) {
     setChartCursor(ptIdx === "lsWidth" ? "ew-resize" : "ns-resize");
     return true;
   }
-  if (["p2a", "p2b", "m1", "m2"].includes(ptIdx)) {
+  const isParallelChannel = (shape.tool === "channel" || shape.tool === "fibchannel") && shape.pts.length >= 3;
+  if (["p2a", "p2b", "m1", "m2"].includes(ptIdx) || (isParallelChannel && (ptIdx === 0 || ptIdx === 1))) {
     if (selectOnHit) {
       setSingleSelection(shape.id);
       refreshPropBar();
     }
+    const origPts = shape.pts.map(toScreenPt);
     state.drag = {
       mode: "channelHandle",
       shape,
       key: ptIdx,
-      origPts: shape.pts.map(toScreenPt),
+      origPts,
+      origOffset: isParallelChannel ? getChannelOffset(shape, origPts[0], origPts[1], origPts[2]) : 0,
       preDragSnap: JSON.stringify(shapes),
     };
     setChartCursor(ptIdx === "m1" || ptIdx === "m2" ? "ns-resize" : "grabbing");
@@ -1027,21 +1030,38 @@ window.addEventListener(
         const key = state.drag.key;
         state.magnetSnap = mag.snapped ? { x, y } : null;
         if (s.tool === "channel" || s.tool === "fibchannel") {
-          if (key === "m1") {
+          // TradingView-style parallel channel:
+          //  - corner handles rotate/stretch their own line around the opposite corner,
+          //    the other line follows so the channel width stays the same;
+          //  - middle handles move one line only, changing the width.
+          // The third point is always re-anchored at A's x so the width never drifts.
+          const off = state.drag.origOffset;
+          const setChannel = (na, nb, dyOff) => {
+            s.pts[0] = toChartPt(na.x, na.y);
+            s.pts[1] = toChartPt(nb.x, nb.y);
+            s.pts[2] = toChartPt(na.x, na.y + dyOff);
+          };
+          if (key === 0 || key === 1) {
+            const snapped = applyShiftSnap(key === 0 ? ob : oa, clamped.x, clamped.y, mag, e.shiftKey, s.tool);
+            state.magnetSnap = snapped.snapPt;
+            const np = { x: snapped.x, y: snapped.y };
+            if (key === 0) setChannel(np, ob, off);
+            else setChannel(oa, np, off);
+          } else if (key === "p2a" || key === "p2b") {
+            const other = key === "p2a" ? { x: ob.x, y: ob.y + off } : { x: oa.x, y: oa.y + off };
+            const snapped = applyShiftSnap(other, clamped.x, clamped.y, mag, e.shiftKey, s.tool);
+            state.magnetSnap = snapped.snapPt;
+            const np = { x: snapped.x, y: snapped.y - off };
+            if (key === "p2a") setChannel(np, ob, off);
+            else setChannel(oa, np, off);
+          } else if (key === "m1") {
             const deltaY = y - (oa.y + ob.y) / 2;
-            s.pts[0] = toChartPt(oa.x, oa.y + deltaY);
-            s.pts[1] = toChartPt(ob.x, ob.y + deltaY);
+            setChannel({ x: oa.x, y: oa.y + deltaY }, { x: ob.x, y: ob.y + deltaY }, off - deltaY);
           } else if (key === "m2") {
-            const { p2a, p2b } = getChannelGeometry(s, oa, ob, oc);
-            const deltaY = y - (p2a.y + p2b.y) / 2;
-            s.pts[2] = toChartPt(oc.x, oc.y + deltaY);
-          } else if (key === "p2a") {
-            s.pts[0] = toChartPt(x, oa.y);
-            s.pts[2] = toChartPt(x, y);
-          } else if (key === "p2b") {
-            s.pts[1] = toChartPt(x, ob.y);
-            s.pts[2] = toChartPt(x, y);
+            setChannel(oa, ob, y - (oa.y + ob.y) / 2);
           }
+        } else if (key === 0 || key === 1) {
+          s.pts[key] = toChartPt(x, y);
         } else if (s.tool === "flatchannel") {
           if (key === "p2a") {
             s.pts[0] = toChartPt(x, oa.y);

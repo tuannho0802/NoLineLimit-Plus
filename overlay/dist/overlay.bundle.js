@@ -9033,7 +9033,7 @@
       t = Math.max(0, Math.min(1, t));
       return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
     }
-    const BOX_HANDLE_TOOLS = /* @__PURE__ */ new Set(["box", "ellipse", "fibo", "gannbox", "gannfixed", "gannsquare", "measure", "daterange", "datepricerange"]);
+    const BOX_HANDLE_TOOLS = /* @__PURE__ */ new Set(["box", "ellipse", "gannbox", "gannfixed", "gannsquare", "measure", "daterange", "datepricerange"]);
     function getBoxHandleDefs(shape) {
       const pts = toShapeScreenPts(shape);
       const a = pts[0];
@@ -9075,7 +9075,7 @@
       return null;
     }
     const SINGLE_PT_MOVE_TOOLS = /* @__PURE__ */ new Set(["text", "note", "comment", "pricelabel", "signpost", "flag", "table"]);
-    const BOX_BOUNDS_TOOLS = /* @__PURE__ */ new Set(["box", "circle", "ellipse", "measure", "daterange", "datepricerange", "fibo", "gannbox", "gannfixed", "gannsquare"]);
+    const BOX_BOUNDS_TOOLS = /* @__PURE__ */ new Set(["box", "circle", "ellipse", "measure", "daterange", "datepricerange", "gannbox", "gannfixed", "gannsquare"]);
     function getLongShortBounds(a, b, rrRatio, isLong) {
       const x = Math.min(a.x, b.x);
       const w = Math.max(Math.abs(b.x - a.x), 2);
@@ -9101,6 +9101,36 @@
       const m1 = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       const m2 = { x: (p2a.x + p2b.x) / 2, y: (p2a.y + p2b.y) / 2 };
       return { p2a, p2b, m1, m2 };
+    }
+    function getChannelDrawSegments(shape, a, b, c) {
+      const { p2a, p2b } = getChannelGeometry(shape, a, b, c);
+      const ext = (p, q) => {
+        const dx = q.x - p.x, dy = q.y - p.y;
+        const k = 4e3 / (Math.hypot(dx, dy) || 1);
+        return [
+          shape.extendLeft ? { x: p.x - dx * k, y: p.y - dy * k } : p,
+          shape.extendRight ? { x: q.x + dx * k, y: q.y + dy * k } : q
+        ];
+      };
+      const [l1a, l1b] = ext(a, b);
+      const [l2a, l2b] = ext(p2a, p2b);
+      return { l1a, l1b, l2a, l2b, p2a, p2b };
+    }
+    function getChannelOffset(shape, a, b, c) {
+      return getChannelGeometry(shape, a, b, c).p2a.y - a.y;
+    }
+    const FIBEXT_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 1, 1.618, 2.618];
+    function getFiboGeometry(shape, a, b) {
+      const lvls = (shape.fibLevels || state.config.fibLevels || [0, 1]).slice().sort((m, n) => m - n);
+      const xa = Math.min(a.x, b.x);
+      const xb = Math.max(a.x, b.x);
+      const x1 = shape.extendLeft ? 0 : xa;
+      const x2 = shape.extendRight ? chartRect.width : xb;
+      const yStart = shape.fibReverse ? a.y : b.y;
+      const yEnd = shape.fibReverse ? b.y : a.y;
+      const levels = lvls.map((l) => ({ l, y: yStart + l * (yEnd - yStart) }));
+      const ys = levels.length ? levels.map((lv) => lv.y) : [a.y, b.y];
+      return { xa, xb, x1, x2, levels, yMin: Math.min(...ys), yMax: Math.max(...ys) };
     }
     function hitTestPoint(shape, sx, sy) {
       if (SINGLE_PT_MOVE_TOOLS.has(shape.tool)) return -1;
@@ -9170,6 +9200,24 @@
       if (shape.tool === "regression" && shape._regBounds) {
         const rb = shape._regBounds;
         return sx >= rb.minX - 6 && sx <= rb.maxX + 6 && sy >= rb.minY - 6 && sy <= rb.maxY + 6;
+      }
+      if (shape.tool === "fibo") {
+        const g = getFiboGeometry(shape, a, b);
+        if (shape.showFibTrendline !== false && distToSegment(sx, sy, a.x, a.y, b.x, b.y) < 8) return true;
+        for (const lv of g.levels) {
+          if (Math.abs(sy - lv.y) < 6 && sx >= g.x1 - 6 && sx <= g.x2 + 6) return true;
+        }
+        if (shape.showFill !== false && sx >= g.xa - 6 && sx <= g.xb + 6 && sy >= g.yMin - 6 && sy <= g.yMax + 6) return true;
+        return Math.hypot(sx - a.x, sy - a.y) < 10 || Math.hypot(sx - b.x, sy - b.y) < 10;
+      }
+      if (shape.tool === "fibext" && pts.length >= 3) {
+        const c = pts[2];
+        const span = b.y - a.y;
+        const x2 = Math.max(a.x, b.x, c.x, c.x + 120);
+        for (const l of FIBEXT_LEVELS) {
+          const ly = c.y + l * span;
+          if (Math.abs(sy - ly) < 6 && sx >= c.x - 6 && sx <= x2 + 6) return true;
+        }
       }
       if (BOX_BOUNDS_TOOLS.has(shape.tool)) {
         const minX = Math.min(a.x, b.x) - 6;
@@ -9252,8 +9300,8 @@
       if (["arrowup", "arrowdown"].includes(shape.tool)) return Math.hypot(sx - a.x, sy - a.y) < 32;
       if (["channel", "flatchannel", "disjointchannel", "fibchannel"].includes(shape.tool)) {
         const c = pts[2] || { x: b.x, y: a.y + 50 };
-        const { p2a, p2b } = getChannelGeometry(shape, a, b, c);
-        if (distToSegment(sx, sy, a.x, a.y, b.x, b.y) < 8 || distToSegment(sx, sy, p2a.x, p2a.y, p2b.x, p2b.y) < 8) return true;
+        const { l1a, l1b, l2a, l2b, p2a, p2b } = getChannelDrawSegments(shape, a, b, c);
+        if (distToSegment(sx, sy, l1a.x, l1a.y, l1b.x, l1b.y) < 8 || distToSegment(sx, sy, l2a.x, l2a.y, l2b.x, l2b.y) < 8) return true;
         const minX = Math.min(a.x, b.x), maxX = Math.max(a.x, b.x);
         const minY = Math.min(a.y, b.y, p2a.y, p2b.y), maxY = Math.max(a.y, b.y, p2a.y, p2b.y);
         return sx >= minX && sx <= maxX && sy >= minY && sy <= maxY;
@@ -9334,6 +9382,10 @@
       if (shape.tool === "regression" && shape._regBounds) {
         const rb = shape._regBounds;
         return rb.maxX >= minX && rb.minX <= maxX && rb.maxY >= minY && rb.minY <= maxY;
+      }
+      if (shape.tool === "fibo") {
+        const g = getFiboGeometry(shape, a, b);
+        return g.xb >= minX && g.xa <= maxX && g.yMax >= minY && g.yMin <= maxY;
       }
       if (BOX_BOUNDS_TOOLS.has(shape.tool)) {
         const sx1 = Math.min(a.x, b.x), sx2 = Math.max(a.x, b.x);
@@ -10756,7 +10808,7 @@
         }
         case "fibext": {
           const c = pts[2] || b;
-          const lvls = [0, 0.236, 0.382, 0.5, 0.618, 1, 1.618, 2.618];
+          const lvls = FIBEXT_LEVELS;
           const x1 = Math.min(a.x, b.x, c.x), x2 = Math.max(a.x, b.x, c.x, c.x + 120);
           const span = b.y - a.y;
           ctx.font = "11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
@@ -12812,16 +12864,19 @@
         setChartCursor(ptIdx === "lsWidth" ? "ew-resize" : "ns-resize");
         return true;
       }
-      if (["p2a", "p2b", "m1", "m2"].includes(ptIdx)) {
+      const isParallelChannel = (shape.tool === "channel" || shape.tool === "fibchannel") && shape.pts.length >= 3;
+      if (["p2a", "p2b", "m1", "m2"].includes(ptIdx) || isParallelChannel && (ptIdx === 0 || ptIdx === 1)) {
         if (selectOnHit) {
           setSingleSelection(shape.id);
           refreshPropBar();
         }
+        const origPts = shape.pts.map(toScreenPt);
         state.drag = {
           mode: "channelHandle",
           shape,
           key: ptIdx,
-          origPts: shape.pts.map(toScreenPt),
+          origPts,
+          origOffset: isParallelChannel ? getChannelOffset(shape, origPts[0], origPts[1], origPts[2]) : 0,
           preDragSnap: JSON.stringify(shapes)
         };
         setChartCursor(ptIdx === "m1" || ptIdx === "m2" ? "ns-resize" : "grabbing");
@@ -13335,21 +13390,33 @@
             const key = state.drag.key;
             state.magnetSnap = mag2.snapped ? { x, y } : null;
             if (s.tool === "channel" || s.tool === "fibchannel") {
-              if (key === "m1") {
+              const off = state.drag.origOffset;
+              const setChannel = (na, nb, dyOff) => {
+                s.pts[0] = toChartPt(na.x, na.y);
+                s.pts[1] = toChartPt(nb.x, nb.y);
+                s.pts[2] = toChartPt(na.x, na.y + dyOff);
+              };
+              if (key === 0 || key === 1) {
+                const snapped = applyShiftSnap(key === 0 ? ob : oa, clamped.x, clamped.y, mag2, e.shiftKey, s.tool);
+                state.magnetSnap = snapped.snapPt;
+                const np = { x: snapped.x, y: snapped.y };
+                if (key === 0) setChannel(np, ob, off);
+                else setChannel(oa, np, off);
+              } else if (key === "p2a" || key === "p2b") {
+                const other = key === "p2a" ? { x: ob.x, y: ob.y + off } : { x: oa.x, y: oa.y + off };
+                const snapped = applyShiftSnap(other, clamped.x, clamped.y, mag2, e.shiftKey, s.tool);
+                state.magnetSnap = snapped.snapPt;
+                const np = { x: snapped.x, y: snapped.y - off };
+                if (key === "p2a") setChannel(np, ob, off);
+                else setChannel(oa, np, off);
+              } else if (key === "m1") {
                 const deltaY = y - (oa.y + ob.y) / 2;
-                s.pts[0] = toChartPt(oa.x, oa.y + deltaY);
-                s.pts[1] = toChartPt(ob.x, ob.y + deltaY);
+                setChannel({ x: oa.x, y: oa.y + deltaY }, { x: ob.x, y: ob.y + deltaY }, off - deltaY);
               } else if (key === "m2") {
-                const { p2a, p2b } = getChannelGeometry(s, oa, ob, oc);
-                const deltaY = y - (p2a.y + p2b.y) / 2;
-                s.pts[2] = toChartPt(oc.x, oc.y + deltaY);
-              } else if (key === "p2a") {
-                s.pts[0] = toChartPt(x, oa.y);
-                s.pts[2] = toChartPt(x, y);
-              } else if (key === "p2b") {
-                s.pts[1] = toChartPt(x, ob.y);
-                s.pts[2] = toChartPt(x, y);
+                setChannel(oa, ob, y - (oa.y + ob.y) / 2);
               }
+            } else if (key === 0 || key === 1) {
+              s.pts[key] = toChartPt(x, y);
             } else if (s.tool === "flatchannel") {
               if (key === "p2a") {
                 s.pts[0] = toChartPt(x, oa.y);

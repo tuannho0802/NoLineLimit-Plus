@@ -833,7 +833,7 @@
 
       case "fibext": {
         const c = pts[2] || b;
-        const lvls = [0, 0.236, 0.382, 0.5, 0.618, 1, 1.618, 2.618];
+        const lvls = FIBEXT_LEVELS;
         const x1 = Math.min(a.x, b.x, c.x), x2 = Math.max(a.x, b.x, c.x, c.x + 120);
         const span = b.y - a.y;
         ctx.font = "11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
