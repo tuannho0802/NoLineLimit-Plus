@@ -71,7 +71,7 @@
 
   const SINGLE_PT_MOVE_TOOLS = new Set(["text", "note", "comment", "pricelabel", "signpost", "flag", "table"]);
 
-  const BOX_BOUNDS_TOOLS = new Set(["box", "circle", "ellipse", "measure", "daterange", "datepricerange", "gannbox", "gannfixed", "gannsquare"]);
+  const BOX_BOUNDS_TOOLS = new Set(["box", "ellipse", "measure", "daterange", "datepricerange", "gannbox", "gannfixed", "gannsquare"]);
 
   function getLongShortBounds(a, b, rrRatio, isLong) {
     const x = Math.min(a.x, b.x);
@@ -121,6 +121,205 @@
   // Vertical offset between the two lines of a parallel channel (screen px).
   function getChannelOffset(shape, a, b, c) {
     return getChannelGeometry(shape, a, b, c).p2a.y - a.y;
+  }
+
+  // ---- Geometry helpers shared by the "hit what you see" tests below ----
+  const HIT_TOL = 8;
+  function distToPolyline(sx, sy, poly) {
+    let best = Infinity;
+    for (let i = 0; i < poly.length - 1; i++) {
+      const d = distToSegment(sx, sy, poly[i].x, poly[i].y, poly[i + 1].x, poly[i + 1].y);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+  function pointInPolygon(sx, sy, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
+      if ((yi > sy) !== (yj > sy) && sx < ((xj - xi) * (sy - yi)) / (yj - yi || 1e-9) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function sampleQuad(p0, p1, p2, n = 32) {
+    const out = [];
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, u = 1 - t;
+      out.push({ x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x, y: u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y });
+    }
+    return out;
+  }
+  function sampleCubic(p0, p1, p2, p3, n = 40) {
+    const out = [];
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, u = 1 - t;
+      out.push({
+        x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
+        y: u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y,
+      });
+    }
+    return out;
+  }
+  function nearRay(sx, sy, o, dx, dy) {
+    const k = 4000 / (Math.hypot(dx, dy) || 1);
+    return distToSegment(sx, sy, o.x, o.y, o.x + dx * k, o.y + dy * k) < HIT_TOL;
+  }
+  function angleWithin(ang, a1, sweep) {
+    let d = Math.atan2(Math.sin(ang - a1), Math.cos(ang - a1));
+    if (sweep < 0) { d = -d; sweep = -sweep; }
+    return d >= -0.02 && d <= sweep + 0.02;
+  }
+  const FIB_TIME_STEPS = [0, 1, 2, 3, 5, 8, 13, 21];
+  const FIB_TIME_EXT_LEVELS = [0, 0.382, 0.618, 1, 1.382, 1.618, 2, 2.382, 2.618, 3];
+  const FIB_FAN_LEVELS = [0, 0.25, 0.382, 0.5, 0.618, 0.75, 1];
+  const FIB_CIRCLE_LEVELS = [0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618];
+  const GANN_FAN_RATIOS = [8, 4, 3, 2, 1, 0.5, 1 / 3, 0.25, 0.125];
+
+  // Hit-test that mirrors what render.js actually draws. Returns true/false when the tool is
+  // handled here, or null to fall through to the generic tests.
+  function hitTestDrawnGeometry(shape, pts, a, b, sx, sy) {
+    const fillOn = shape.showFill !== false && (shape.fillOpacity ?? state.config.fillOpacity) > 0;
+    switch (shape.tool) {
+      case "circle": {
+        const r = Math.hypot(b.x - a.x, b.y - a.y);
+        const d = Math.hypot(sx - a.x, sy - a.y);
+        return Math.abs(d - r) < HIT_TOL || (fillOn && d <= r);
+      }
+      case "triangle": {
+        const c = pts[2] || { x: a.x, y: b.y };
+        const poly = [a, b, c, a];
+        return distToPolyline(sx, sy, poly) < HIT_TOL || (fillOn && pointInPolygon(sx, sy, poly));
+      }
+      case "rotatedrect": {
+        const c = pts[2] || { x: a.x, y: a.y + 40 };
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len, ny = dx / len;
+        const h = (c.x - a.x) * nx + (c.y - a.y) * ny;
+        const poly = [a, b, { x: b.x + nx * h, y: b.y + ny * h }, { x: a.x + nx * h, y: a.y + ny * h }, a];
+        return distToPolyline(sx, sy, poly) < HIT_TOL || (fillOn && pointInPolygon(sx, sy, poly));
+      }
+      case "arc": {
+        const c = pts[2] || { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 30 };
+        const cp = { x: 2 * c.x - (a.x + b.x) / 2, y: 2 * c.y - (a.y + b.y) / 2 };
+        const poly = sampleQuad(a, cp, b);
+        return distToPolyline(sx, sy, poly) < HIT_TOL || (fillOn && pointInPolygon(sx, sy, poly));
+      }
+      case "curve": {
+        const cp = pts[1] || a;
+        const end = pts[2] || cp;
+        return distToPolyline(sx, sy, sampleQuad(a, cp, end)) < HIT_TOL;
+      }
+      case "doublecurve": {
+        const cp1 = pts[1] || a, cp2 = pts[2] || cp1, end = pts[3] || cp2;
+        return distToPolyline(sx, sy, sampleCubic(a, cp1, cp2, end)) < HIT_TOL;
+      }
+      case "trendangle": {
+        if (distToSegment(sx, sy, a.x, a.y, b.x, b.y) < HIT_TOL) return true;
+        const dx = b.x - a.x;
+        if (Math.abs(sy - a.y) < HIT_TOL && sx >= a.x - 4 && sx <= a.x + Math.max(40, Math.abs(dx) * 0.5) + 4) return true;
+        return Math.abs(Math.hypot(sx - a.x, sy - a.y) - 24) < 5;
+      }
+      case "fibtime": {
+        const dx = b.x - a.x;
+        return FIB_TIME_STEPS.some((f) => Math.abs(sx - (a.x + dx * f)) < HIT_TOL);
+      }
+      case "cyclic": {
+        const step = Math.max(10, Math.abs(b.x - a.x));
+        if (sx < a.x - HIT_TOL) return false;
+        const k = Math.round((sx - a.x) / step);
+        return Math.abs(sx - (a.x + k * step)) < HIT_TOL;
+      }
+      case "fibtimeext": {
+        const c = pts[2] || b;
+        const dx = b.x - a.x;
+        if (distToSegment(sx, sy, a.x, a.y, b.x, b.y) < HIT_TOL) return true;
+        return FIB_TIME_EXT_LEVELS.some((l) => Math.abs(sx - (c.x + dx * l)) < HIT_TOL);
+      }
+      case "timecycles": {
+        const step = Math.max(Math.abs(b.x - a.x), 12);
+        const r = step / 2;
+        const startX = Math.min(a.x, b.x) % step;
+        if (sy > a.y + HIT_TOL) return false;
+        const k = Math.floor((sx - startX) / step);
+        for (const kk of [k - 1, k, k + 1]) {
+          const cx = startX + kk * step + r;
+          if (Math.abs(Math.hypot(sx - cx, sy - a.y) - r) < HIT_TOL) return true;
+        }
+        return false;
+      }
+      case "sineline": {
+        const period = Math.max(Math.abs(b.x - a.x) * 2, 24);
+        const amp = (b.y - a.y) / 2;
+        const midY = (a.y + b.y) / 2;
+        const poly = [];
+        for (let x = sx - 24; x <= sx + 24; x += 2) {
+          poly.push({ x, y: midY - amp * Math.sin(((x - a.x) / period) * Math.PI * 2 - Math.PI / 2) });
+        }
+        return distToPolyline(sx, sy, poly) < HIT_TOL;
+      }
+      case "fibspiral": {
+        const baseR = Math.max(8, Math.hypot(b.x - a.x, b.y - a.y));
+        const baseAng = Math.atan2(b.y - a.y, b.x - a.x);
+        const phi = 1.61803398875;
+        const bCoef = Math.log(phi) / (Math.PI / 2);
+        const poly = [];
+        for (let i = 0; i <= 140; i++) {
+          const theta = (i / 140) * Math.PI * 3.5;
+          const r = (baseR / phi) * Math.exp(bCoef * theta);
+          if (r > 2400) break;
+          poly.push({ x: a.x + r * Math.cos(baseAng + theta), y: a.y + r * Math.sin(baseAng + theta) });
+        }
+        return distToPolyline(sx, sy, poly) < HIT_TOL;
+      }
+      case "fibarcs":
+      case "fibcircles": {
+        // Only the rings (and the dashed trend line) are clickable, not the whole disc.
+        if (distToSegment(sx, sy, a.x, a.y, b.x, b.y) < HIT_TOL) return true;
+        const rad = Math.hypot(b.x - a.x, b.y - a.y);
+        const isArc = shape.tool === "fibarcs";
+        const center = isArc ? b : a;
+        if (isArc && (b.y >= a.y ? sy > center.y + HIT_TOL : sy < center.y - HIT_TOL)) return false;
+        const d = Math.hypot(sx - center.x, sy - center.y);
+        return FIB_CIRCLE_LEVELS.some((l) => Math.abs(d - Math.max(2, rad * l)) < HIT_TOL);
+      }
+      case "ellipse": {
+        const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+        const rx = Math.max(4, Math.abs(b.x - a.x) / 2);
+        const ry = Math.max(4, Math.abs(b.y - a.y) / 2);
+        const nd = Math.hypot((sx - cx) / rx, (sy - cy) / ry);
+        return Math.abs(nd - 1) * Math.min(rx, ry) < HIT_TOL || (fillOn && nd <= 1);
+      }
+      case "fibwedge": {
+        const c = pts[2] || { x: b.x, y: a.y + 60 };
+        const ang1 = Math.atan2(b.y - a.y, b.x - a.x);
+        const ang2 = Math.atan2(c.y - a.y, c.x - a.x);
+        const r = Math.max(20, Math.hypot(b.x - a.x, b.y - a.y), Math.hypot(c.x - a.x, c.y - a.y));
+        const sweep = Math.atan2(Math.sin(ang2 - ang1), Math.cos(ang2 - ang1));
+        const d = Math.hypot(sx - a.x, sy - a.y);
+        const ang = Math.atan2(sy - a.y, sx - a.x);
+        if (d <= r + HIT_TOL && angleWithin(ang, ang1, sweep)) return true; // filled sector
+        const e1 = { x: a.x + Math.cos(ang1) * r, y: a.y + Math.sin(ang1) * r };
+        const e2 = { x: a.x + Math.cos(ang2) * r, y: a.y + Math.sin(ang2) * r };
+        return distToSegment(sx, sy, a.x, a.y, e1.x, e1.y) < HIT_TOL || distToSegment(sx, sy, a.x, a.y, e2.x, e2.y) < HIT_TOL;
+      }
+      case "fibfan": {
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const inBox = sx >= Math.min(a.x, b.x) - HIT_TOL && sx <= Math.max(a.x, b.x) + HIT_TOL && sy >= Math.min(a.y, b.y) - HIT_TOL && sy <= Math.max(a.y, b.y) + HIT_TOL;
+        if (inBox) return true;
+        for (const l of FIB_FAN_LEVELS) {
+          if (l <= 0) continue;
+          if (nearRay(sx, sy, a, dx, dy * l) || nearRay(sx, sy, a, dx * l, dy)) return true;
+        }
+        return false;
+      }
+      case "gannfan": {
+        const dx = b.x - a.x, dy = b.y - a.y;
+        return GANN_FAN_RATIOS.some((r) => nearRay(sx, sy, a, dx, dy * r));
+      }
+      default:
+        return null;
+    }
   }
 
   const FIBEXT_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 1, 1.618, 2.618];
@@ -228,6 +427,15 @@
         if (Math.abs(sy - ly) < 6 && sx >= c.x - 6 && sx <= x2 + 6) return true;
       }
     }
+    const drawnHit = hitTestDrawnGeometry(shape, pts, a, b, sx, sy);
+    if (drawnHit === true) return true;
+    if (drawnHit === false) {
+      // Circle / triangle can carry text: keep it clickable.
+      if ((shape.tool === "circle" || shape.tool === "triangle" || shape.tool === "ellipse") && (shape.text || shape.id === state.hoverId || shape.id === state.selectedId)) {
+        return hitTestShapeText(shape, sx, sy);
+      }
+      return false;
+    }
     if (BOX_BOUNDS_TOOLS.has(shape.tool)) {
       const minX = Math.min(a.x, b.x) - 6;
       const maxX = Math.max(a.x, b.x) + 6;
@@ -311,9 +519,9 @@
       const c = pts[2] || { x: b.x, y: a.y + 50 };
       const { l1a, l1b, l2a, l2b, p2a, p2b } = getChannelDrawSegments(shape, a, b, c);
       if (distToSegment(sx, sy, l1a.x, l1a.y, l1b.x, l1b.y) < 8 || distToSegment(sx, sy, l2a.x, l2a.y, l2b.x, l2b.y) < 8) return true;
-      const minX = Math.min(a.x, b.x), maxX = Math.max(a.x, b.x);
-      const minY = Math.min(a.y, b.y, p2a.y, p2b.y), maxY = Math.max(a.y, b.y, p2a.y, p2b.y);
-      return sx >= minX && sx <= maxX && sy >= minY && sy <= maxY;
+      // Inside the channel band itself (not its bounding box).
+      const band = [a, b, p2b, p2a, a];
+      return pointInPolygon(sx, sy, band) || distToPolyline(sx, sy, band) < HIT_TOL;
     }
     if (["fibfan", "fibarcs", "fibcircles", "sineline", "timecycles"].includes(shape.tool)) {
       if (shape.tool === "fibarcs" || shape.tool === "fibcircles") {
@@ -394,6 +602,10 @@
     if (shape.tool === "fibo") {
       const g = getFiboGeometry(shape, a, b);
       return g.xb >= minX && g.xa <= maxX && g.yMax >= minY && g.yMin <= maxY;
+    }
+    if (shape.tool === "circle") {
+      const r = Math.hypot(b.x - a.x, b.y - a.y);
+      return a.x + r >= minX && a.x - r <= maxX && a.y + r >= minY && a.y - r <= maxY;
     }
     if (BOX_BOUNDS_TOOLS.has(shape.tool)) {
       const sx1 = Math.min(a.x, b.x), sx2 = Math.max(a.x, b.x);
