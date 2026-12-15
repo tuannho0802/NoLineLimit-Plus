@@ -328,4 +328,5 @@
     bgNone: "No alerts on Binance symbols outside the open chart.",
     bgLastOk: "Last check",
     bgNote: "Uses Binance's public last-price API through the launcher (no API key). Only line and channel alerts with the basic conditions; forex, gold, indices and stocks still need their chart open.",
+    addonsShort: "Add-ons",
   });

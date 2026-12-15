@@ -24,7 +24,13 @@
     if (typeof refreshFavBar === "function") refreshFavBar();
     if (!isToolEnabled(state.tool)) state.tool = "cursor";
     refreshStatus();
+    logFeatureState("Add-ons updated");
   };
+
+  function logFeatureState(prefix) {
+    const on = Object.keys(FEATURES).filter((k) => FEATURES[k] === true);
+    overlayLog("info", "ADDONS", `${prefix}: ${on.length ? on.join(", ") : "none"}`);
+  }
 
   // Backup restore pushed by the launcher.
   window.__nllRestoreDb = (db) => {
@@ -211,7 +217,7 @@
   function btn(label, onClick, primary) {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = primary ? "tvd-btn-primary" : "tvd-btn-sec";
+    b.className = primary ? "tvd-btn-pri" : "tvd-btn-sec";
     b.textContent = label;
     b.onclick = onClick;
     b.style.margin = "2px 4px 2px 0";
@@ -304,8 +310,11 @@
   let featureMenu = null;
   function refreshFeatureLauncher() {
     if (typeof pillPlusBtn === "undefined") return;
-    const any = FEATURE_PANELS.some((p) => feat(p.key));
+    const n = FEATURE_PANELS.filter((p) => feat(p.key)).length;
+    const any = n > 0;
     pillPlusBtn.style.display = any ? "inline-flex" : "none";
+    const cnt = pillPlusBtn.querySelector(".nll-addon-count");
+    if (cnt) cnt.textContent = `${tr("addonsShort")} ${n}`;
     if (!any && featureMenu) { featureMenu.remove(); featureMenu = null; }
   }
   function toggleFeatureMenu(anchor) {

@@ -32,3 +32,5 @@ interface XMLHttpRequest {
   __nllMethod?: string;
   __nllUrl?: string;
 }
+
+declare const NLL_BUILD: string;

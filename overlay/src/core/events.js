@@ -1971,6 +1971,7 @@ function frame() {
 requestAnimationFrame(frame);
 
 window.__TV_DRAW_PRO__ = {
+  build: typeof NLL_BUILD !== "undefined" ? NLL_BUILD : "",
   toggle: () => {
     state.visible = !state.visible;
     statusPill.style.display = state.visible && !window.__TV_DRAW_MOBILE__ ? "flex" : "none";

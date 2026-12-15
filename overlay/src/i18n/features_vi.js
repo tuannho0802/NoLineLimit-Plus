@@ -328,4 +328,5 @@
     bgNone: "Không có cảnh báo nào trên mã Binance ngoài chart đang mở.",
     bgLastOk: "Lần kiểm tra cuối",
     bgNote: "Dùng API giá công khai của Binance qua launcher (không cần API key). Chỉ cảnh báo dạng đường/kênh với điều kiện cơ bản; forex, vàng, chỉ số và cổ phiếu vẫn cần mở chart.",
+    addonsShort: "Mở rộng",
   });

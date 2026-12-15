@@ -187,7 +187,8 @@ async fn attach_and_inject(
                     Err(_) => continue,
                 };
                 if now_features != sent_features {
-                    let expr = format!("window.__nllSetFeatures && window.__nllSetFeatures({now_features})");
+                    // Also update the global: a page that reloads reads it before the overlay starts.
+                    let expr = format!("window.__NLL_FEATURES__ = {now_features}; window.__nllSetFeatures && window.__nllSetFeatures({now_features})");
                     let cmd = json!({ "id": next_id, "method": "Runtime.evaluate", "params": { "expression": expr } });
                     next_id += 1;
                     if write.send(Message::Text(cmd.to_string())).await.is_err() { break; }
@@ -230,6 +231,13 @@ async fn attach_and_inject(
                 next_id += 1;
                 continue;
             }
+        }
+        // A reloaded page gets the switches captured at attach time; send the current ones again.
+        if val.get("method").and_then(|m| m.as_str()) == Some("Runtime.executionContextCreated")
+            && val["params"]["context"]["auxData"]["isDefault"].as_bool() == Some(true)
+        {
+            sent_features.clear();
+            continue;
         }
         if val.get("method").and_then(|m| m.as_str()) == Some("Runtime.bindingCalled") {
             let params = &val["params"];

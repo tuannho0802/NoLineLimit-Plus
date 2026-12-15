@@ -5,7 +5,7 @@ mod theme;
 mod tray;
 
 use crate::config::{save_launcher_config, LauncherConfig};
-use crate::i18n::tray_labels;
+use crate::i18n::{tr, tray_labels};
 use crate::platform::trim_working_set;
 use crate::state::{LogEntry, LogLevel, ReleaseInfo, SharedState};
 use eframe::egui;
@@ -40,7 +40,9 @@ pub struct NoLineLimitApp {
     show_debug_logs: bool,
     log_only_issues: bool,
     log_search: String,
-    show_features: bool,
+    /// 0 = Home, 1 = Add-ons, 2 = Backup, 3 = Activity log.
+    tab: usize,
+    backup_loaded: bool,
     backup_list: Vec<std::path::PathBuf>,
 }
 
@@ -74,7 +76,8 @@ impl NoLineLimitApp {
             show_debug_logs: false,
             log_only_issues: false,
             log_search: String::new(),
-            show_features: false,
+            tab: 0,
+            backup_loaded: false,
             backup_list: Vec::new(),
         }
     }
@@ -131,18 +134,47 @@ impl eframe::App for NoLineLimitApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(theme::BG_BASE).inner_margin(18.0))
             .show(ctx, |ui| {
+                let vi = snap.vi;
                 self.render_header(ui, &snap, &mut cfg, &mut cfg_changed);
-                ui.add_space(14.0);
+                ui.add_space(12.0);
                 self.render_update_banner(ui, &snap);
-                Self::render_notice_card(ui, snap.vi);
-                ui.add_space(12.0);
-                self.render_launch_button(ui, snap.vi, snap.cdp_ok, snap.is_launching, cfg.cdp_port);
-                ui.add_space(12.0);
-                self.render_settings_card(ctx, ui, snap.vi, &mut cfg, &mut cfg_changed);
+                let on = features_panel::enabled_count(&cfg.features);
+                let labels = [
+                    tr(vi, "Home", "Tổng quan").to_string(),
+                    if on > 0 { format!("{} ({on})", tr(vi, "Add-ons", "Mở rộng")) } else { tr(vi, "Add-ons", "Mở rộng").to_string() },
+                    tr(vi, "Backup", "Sao lưu").to_string(),
+                    tr(vi, "Activity", "Nhật ký").to_string(),
+                ];
+                if let Some(i) = theme::tab_bar(ui, &labels, self.tab) {
+                    self.tab = i;
+                    if i == 2 {
+                        self.backup_loaded = false;
+                    }
+                }
                 ui.add_space(10.0);
-                self.render_features_card(ui, snap.vi, &mut cfg, &mut cfg_changed);
-                ui.add_space(10.0);
-                self.render_activity_card(ctx, ui, snap.vi, &snap.logs);
+                if self.tab == 3 {
+                    // The log view manages its own scrolling and fills the remaining height.
+                    self.render_activity_card(ctx, ui, vi, &snap.logs);
+                    return;
+                }
+                egui::ScrollArea::vertical()
+                    .id_salt(("tab_scroll", self.tab))
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        match self.tab {
+                            1 => self.render_addons_tab(ui, vi, &mut cfg, &mut cfg_changed, snap.count),
+                            2 => self.render_backup_tab(ui, vi, &mut cfg, &mut cfg_changed),
+                            _ => {
+                                self.render_launch_button(ui, vi, snap.cdp_ok, snap.is_launching, cfg.cdp_port);
+                                ui.add_space(12.0);
+                                Self::render_notice_card(ui, vi);
+                                ui.add_space(12.0);
+                                self.render_settings_card(ctx, ui, vi, &mut cfg, &mut cfg_changed);
+                            }
+                        }
+                        ui.add_space(6.0);
+                    });
             });
 
         self.render_changelog_window(ctx, &snap);

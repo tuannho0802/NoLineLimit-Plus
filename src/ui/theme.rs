@@ -62,6 +62,7 @@ pub fn toggle_row(ui: &mut egui::Ui, on: &mut bool, label: &str) -> bool {
         ui.add_space(4.0);
         let lbl_resp = ui.add(
             egui::Label::new(egui::RichText::new(label).size(12.5).color(TEXT_SECONDARY))
+                .wrap()
                 .sense(egui::Sense::click()),
         );
         if lbl_resp.clicked() {
@@ -167,4 +168,40 @@ pub fn draw_chevron_button(ui: &mut egui::Ui, expanded: bool) -> bool {
         p.line_segment([egui::pos2(c.x + 2.5, c.y), egui::pos2(c.x - 2.0, c.y + 4.0)], stroke);
     }
     resp.clicked()
+}
+
+/// Full-width segmented tab bar. Returns the index that was clicked, if any.
+pub fn tab_bar(ui: &mut egui::Ui, labels: &[String], selected: usize) -> Option<usize> {
+    let mut clicked = None;
+    let gap = 4.0;
+    let n = labels.len().max(1) as f32;
+    let w = ((ui.available_width() - gap * (n - 1.0)) / n).max(40.0);
+    egui::Frame::none().fill(BG_INSET).rounding(9.0).inner_margin(3.0).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            let w = (w - 2.0).max(40.0);
+            for (i, label) in labels.iter().enumerate() {
+                let on = i == selected;
+                let btn = egui::Button::new(
+                    egui::RichText::new(label)
+                        .size(12.0)
+                        .strong()
+                        .color(if on { egui::Color32::WHITE } else { TEXT_MUTED }),
+                )
+                .fill(if on { ACCENT } else { egui::Color32::TRANSPARENT })
+                .stroke(egui::Stroke::NONE)
+                .rounding(7.0)
+                .min_size(egui::vec2(w, 30.0));
+                if ui.add(btn).clicked() {
+                    clicked = Some(i);
+                }
+            }
+        });
+    });
+    clicked
+}
+
+/// Small section heading used inside cards.
+pub fn section_label(ui: &mut egui::Ui, text: &str) {
+    ui.label(egui::RichText::new(text).size(11.0).strong().color(TEXT_DIM));
 }

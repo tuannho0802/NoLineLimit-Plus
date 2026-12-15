@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { transformSync } from "esbuild";
+import { createHash } from "node:crypto";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -55,9 +56,26 @@ const FILES = [
 
 const body = FILES.map((rel) => fs.readFileSync(path.join(rootDir, rel), "utf8")).join("\n");
 
+// Build id: lets a freshly injected bundle notice that an older overlay is still running in the
+// page (launcher updated without reloading TradingView) and reload the page once to swap it.
+const BUILD = createHash("sha256").update(body).digest("hex").slice(0, 12);
+
 const wrapped = `(() => {
+  const NLL_BUILD = "${BUILD}";
   if (window.__TV_DRAW_PRO__) {
-    window.__TV_DRAW_PRO__.toggle();
+    const running = window.__TV_DRAW_PRO__;
+    if (running.build !== NLL_BUILD) {
+      let tried = "";
+      try { tried = sessionStorage.getItem("nll_reload_build") || ""; } catch {}
+      if (tried !== NLL_BUILD) {
+        try { sessionStorage.setItem("nll_reload_build", NLL_BUILD); } catch {}
+        try { if (typeof window.tvDrawLog === "function") window.tvDrawLog(JSON.stringify({ level: "warn", tag: "OVERLAY", msg: "Older overlay (" + (running.build || "old") + ") found; reloading the page to load " + NLL_BUILD })); } catch {}
+        location.reload();
+      }
+      return;
+    }
+    // Same overlay already running (the launcher re-attached): just re-sync the add-on switches.
+    if (typeof window.__nllSetFeatures === "function" && window.__NLL_FEATURES__) window.__nllSetFeatures(window.__NLL_FEATURES__);
     return;
   }
 
@@ -83,4 +101,4 @@ const result = transformSync(wrapped, {
 const outDir = path.join(rootDir, "dist");
 fs.mkdirSync(outDir, { recursive: true });
 fs.writeFileSync(path.join(outDir, "overlay.bundle.js"), result.code, "utf8");
-console.log(`Built dist/overlay.bundle.js (${result.code.length} bytes)`);
+console.log(`Build ${BUILD} · Built dist/overlay.bundle.js (${result.code.length} bytes)`);

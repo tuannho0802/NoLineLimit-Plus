@@ -63,26 +63,13 @@ impl NoLineLimitApp {
                     ui.add_space(4.0);
                     let has_upd = snap.upd_info.as_ref().is_some_and(|u| u.update_available);
                     let ver_btn = egui::Button::new(
-                        egui::RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
+                        egui::RichText::new(format!("v{} · {}", env!("CARGO_PKG_VERSION"), tr(vi, "notes", "nhật ký")))
                             .size(10.5)
                             .color(if has_upd { theme::ACCENT_LIGHT } else { theme::TEXT_MUTED }),
                     )
                     .fill(egui::Color32::from_rgb(30, 36, 51))
                     .rounding(99.0);
                     if ui.add(ver_btn).on_hover_text(tr(vi, "View Changelog & Updates", "Xem Changelog & Cập nhật")).clicked() {
-                        self.show_changelog = true;
-                        if snap.upd_info.is_none() && !snap.upd_checking {
-                            spawn_check_updates(Arc::clone(&self.shared), true);
-                        }
-                    }
-                    let cl_btn = egui::Button::new(
-                        egui::RichText::new(tr(vi, "Changelog", "Nhật ký bản"))
-                            .size(10.5)
-                            .color(theme::TEXT_MUTED),
-                    )
-                    .fill(egui::Color32::from_rgb(24, 29, 42))
-                    .rounding(99.0);
-                    if ui.add(cl_btn).clicked() {
                         self.show_changelog = true;
                         if snap.upd_info.is_none() && !snap.upd_checking {
                             spawn_check_updates(Arc::clone(&self.shared), true);

@@ -1,6 +1,27 @@
 (() => {
+  const NLL_BUILD = "0831d26697cc";
   if (window.__TV_DRAW_PRO__) {
-    window.__TV_DRAW_PRO__.toggle();
+    const running = window.__TV_DRAW_PRO__;
+    if (running.build !== NLL_BUILD) {
+      let tried = "";
+      try {
+        tried = sessionStorage.getItem("nll_reload_build") || "";
+      } catch {
+      }
+      if (tried !== NLL_BUILD) {
+        try {
+          sessionStorage.setItem("nll_reload_build", NLL_BUILD);
+        } catch {
+        }
+        try {
+          if (typeof window.tvDrawLog === "function") window.tvDrawLog(JSON.stringify({ level: "warn", tag: "OVERLAY", msg: "Older overlay (" + (running.build || "old") + ") found; reloading the page to load " + NLL_BUILD }));
+        } catch {
+        }
+        location.reload();
+      }
+      return;
+    }
+    if (typeof window.__nllSetFeatures === "function" && window.__NLL_FEATURES__) window.__nllSetFeatures(window.__NLL_FEATURES__);
     return;
   }
   function startOverlay() {
@@ -2939,7 +2960,8 @@ ${state.ticker} @ ${price}`).then((r) => {
       bgWatching: "Watched alerts",
       bgNone: "No alerts on Binance symbols outside the open chart.",
       bgLastOk: "Last check",
-      bgNote: "Uses Binance's public last-price API through the launcher (no API key). Only line and channel alerts with the basic conditions; forex, gold, indices and stocks still need their chart open."
+      bgNote: "Uses Binance's public last-price API through the launcher (no API key). Only line and channel alerts with the basic conditions; forex, gold, indices and stocks still need their chart open.",
+      addonsShort: "Add-ons"
     });
     Object.assign(I18N.vi, {
       featuresMenu: "Bảng tính năng mở rộng",
@@ -3270,7 +3292,8 @@ ${state.ticker} @ ${price}`).then((r) => {
       bgWatching: "Cảnh báo đang theo dõi",
       bgNone: "Không có cảnh báo nào trên mã Binance ngoài chart đang mở.",
       bgLastOk: "Lần kiểm tra cuối",
-      bgNote: "Dùng API giá công khai của Binance qua launcher (không cần API key). Chỉ cảnh báo dạng đường/kênh với điều kiện cơ bản; forex, vàng, chỉ số và cổ phiếu vẫn cần mở chart."
+      bgNote: "Dùng API giá công khai của Binance qua launcher (không cần API key). Chỉ cảnh báo dạng đường/kênh với điều kiện cơ bản; forex, vàng, chỉ số và cổ phiếu vẫn cần mở chart.",
+      addonsShort: "Mở rộng"
     });
     function tvChart() {
       try {
@@ -4245,7 +4268,12 @@ ${state.ticker} @ ${price}`).then((r) => {
       if (typeof refreshFavBar === "function") refreshFavBar();
       if (!isToolEnabled(state.tool)) state.tool = "cursor";
       refreshStatus();
+      logFeatureState("Add-ons updated");
     };
+    function logFeatureState(prefix) {
+      const on = Object.keys(FEATURES).filter((k) => FEATURES[k] === true);
+      overlayLog("info", "ADDONS", `${prefix}: ${on.length ? on.join(", ") : "none"}`);
+    }
     window.__nllRestoreDb = (db) => {
       if (!db || typeof db !== "object") return;
       pushHistory();
@@ -4435,7 +4463,7 @@ ${state.ticker} @ ${price}`).then((r) => {
     function btn(label, onClick, primary) {
       const b = document.createElement("button");
       b.type = "button";
-      b.className = primary ? "tvd-btn-primary" : "tvd-btn-sec";
+      b.className = primary ? "tvd-btn-pri" : "tvd-btn-sec";
       b.textContent = label;
       b.onclick = onClick;
       b.style.margin = "2px 4px 2px 0";
@@ -4533,8 +4561,11 @@ ${state.ticker} @ ${price}`).then((r) => {
     let featureMenu = null;
     function refreshFeatureLauncher() {
       if (typeof pillPlusBtn === "undefined") return;
-      const any = FEATURE_PANELS.some((p) => feat(p.key));
+      const n = FEATURE_PANELS.filter((p) => feat(p.key)).length;
+      const any = n > 0;
       pillPlusBtn.style.display = any ? "inline-flex" : "none";
+      const cnt = pillPlusBtn.querySelector(".nll-addon-count");
+      if (cnt) cnt.textContent = `${tr("addonsShort")} ${n}`;
       if (!any && featureMenu) {
         featureMenu.remove();
         featureMenu = null;
@@ -5955,7 +5986,8 @@ ${state.ticker} @ ${price}`).then((r) => {
     const pillPlusBtn = document.createElement("button");
     pillPlusBtn.className = "tvd-btn";
     pillPlusBtn.style.display = "none";
-    pillPlusBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>`;
+    pillPlusBtn.style.cssText += ";display:none;gap:4px;padding:0 8px;width:auto;min-width:0;white-space:nowrap;flex-shrink:0;align-items:center;color:#fff;background:#2962ff;border-radius:5px;font-weight:600;font-size:11.5px;";
+    pillPlusBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M17.5 14v7M14 17.5h7"/></svg><span class="nll-addon-count"></span>`;
     pillPlusBtn.title = tr("featuresMenu");
     pillPlusBtn.onclick = () => toggleFeatureMenu(pillPlusBtn);
     statusPill.appendChild(pillPlusBtn);
@@ -16806,6 +16838,7 @@ ${state.ticker} @ ${price}`).then((r) => {
     }
     requestAnimationFrame(frame);
     window.__TV_DRAW_PRO__ = {
+      build: typeof NLL_BUILD !== "undefined" ? NLL_BUILD : "",
       toggle: () => {
         state.visible = !state.visible;
         statusPill.style.display = state.visible && !window.__TV_DRAW_MOBILE__ ? "flex" : "none";
@@ -19805,6 +19838,8 @@ ${state.ticker} @ ${price}`,
     registerFeaturePanel("backgroundPrices", "bgprices", "bgTitle", () => openFloatingPanel("bgprices", tr("bgTitle"), renderBgPanel, { width: 440, live: 3e3 }));
     refreshFeatureLauncher();
     if (typeof refreshFavBar === "function") refreshFavBar();
+    overlayLog("info", "OVERLAY", `Overlay build ${typeof NLL_BUILD !== "undefined" ? NLL_BUILD : "dev"} loaded`);
+    logFeatureState("Add-ons on");
   }
   if (document.body && document.head) {
     startOverlay();

@@ -19,6 +19,10 @@ fn restore_main_window(ctx: &egui::Context) {
 pub fn build_tray_icon(ctx: &egui::Context, vi: bool) -> Option<TrayState> {
     use tray_icon::menu::{Menu, MenuEvent, MenuItem};
     use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    // Lets the window be screenshot-tested on machines without a system tray.
+    if std::env::var_os("NLL_NO_TRAY").is_some() {
+        return None;
+    }
 
     let png_icon = eframe::icon_data::from_png_bytes(&include_bytes!("../../assets/app.ico")[22..]).ok()?;
     let icon = Icon::from_rgba(png_icon.rgba, png_icon.width, png_icon.height).ok()?;
