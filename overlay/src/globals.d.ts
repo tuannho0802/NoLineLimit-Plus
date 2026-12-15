@@ -16,6 +16,8 @@ interface Window {
   tvDrawBridge: any;
   tvDrawLog: any;
   tvDrawStateChanged: any;
+  tvDrawAction: any;
+  __nllActionResult: any;
 }
 
 interface HTMLCanvasElement {

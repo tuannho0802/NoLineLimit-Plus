@@ -2453,6 +2453,78 @@
         break;
       }
 
+      case "sessions": {
+        const tv = frameTv || tvChart();
+        const hits = [];
+        sessionHitCache.set(shape, hits);
+        const resMin = resolutionMinutes(getCurrentResolution());
+        if (!tv || resMin >= 1440) break; // killzones only make sense intraday
+        const boxes = getSessionToolData(shape, tv, chartRect.width);
+        const bw = Math.abs(tv.ts.indexToCoordinate(1) - tv.ts.indexToCoordinate(0)) || 6;
+        const op = shape.sessOpacity ?? 0.12;
+        ctx.setLineDash([]);
+        ctx.lineWidth = 1;
+        ctx.font = `600 11px ${UI_FONT_STACK}`;
+        ctx.textBaseline = "bottom";
+        for (const bx of boxes) {
+          const x0 = tv.ts.indexToCoordinate(bx.i0) - bw / 2;
+          const x1 = tv.ts.indexToCoordinate(bx.i1) + bw / 2;
+          if (!Number.isFinite(x0) || !Number.isFinite(x1) || x1 < 0 || x0 > chartRect.width) continue;
+          const yH = tv.ps.priceToCoordinate(bx.high, tv.fv);
+          const yL = tv.ps.priceToCoordinate(bx.low, tv.fv);
+          const y0 = Math.min(yH, yL);
+          const h = Math.max(1, Math.abs(yL - yH));
+          ctx.globalAlpha = op;
+          ctx.fillStyle = bx.color;
+          ctx.fillRect(x0, y0, x1 - x0, h);
+          ctx.globalAlpha = Math.min(1, op * 5);
+          ctx.strokeStyle = bx.color;
+          ctx.strokeRect(x0, y0, x1 - x0, h);
+          let labelW = 0;
+          if (shape.sessLabels !== false) {
+            ctx.globalAlpha = 0.95;
+            ctx.fillStyle = bx.color;
+            ctx.fillText(bx.name, x0 + 3, y0 - 3);
+            labelW = ctx.measureText(bx.name).width + 6;
+          }
+          hits.push({ x0, y0, x1, y1: y0 + h, labelW });
+        }
+        ctx.textBaseline = "alphabetic";
+        break;
+      }
+
+      case "autolevels": {
+        const tv = frameTv || tvChart();
+        const hits = [];
+        sessionHitCache.set(shape, hits);
+        if (!tv) break;
+        const levels = getSessionToolData(shape, tv, chartRect.width);
+        ctx.font = `600 11px ${UI_FONT_STACK}`;
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = shape.lineWidth || 1;
+        for (const lv of levels) {
+          const y = tv.ps.priceToCoordinate(lv.price, tv.fv);
+          if (!Number.isFinite(y)) continue;
+          const xs = Math.max(0, tv.ts.indexToCoordinate(lv.i0));
+          const lc = (shape.lvColors && shape.lvColors[lv.key]) || (/h$/.test(lv.key) ? "#089981" : /l$/.test(lv.key) ? "#f23645" : col);
+          ctx.strokeStyle = lc;
+          ctx.fillStyle = lc;
+          setLineDash(shape.lineStyle || "dash");
+          ctx.beginPath();
+          ctx.moveTo(xs, y);
+          ctx.lineTo(chartRect.width, y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const txt = `${lv.label} ${formatAnnotationPrice(lv.price)}`;
+          const tw = ctx.measureText(txt).width;
+          ctx.fillText(txt, chartRect.width - tw - 70, y - 8);
+          if (state.config.showPriceLabels && shape.showEndpointPrices !== false) drawAxisPriceTag(y, lv.price, lc);
+          hits.push({ y, x0: xs, x1: chartRect.width });
+        }
+        ctx.textBaseline = "alphabetic";
+        break;
+      }
+
       case "polyline":
       case "pattern":
       case "xabcd":

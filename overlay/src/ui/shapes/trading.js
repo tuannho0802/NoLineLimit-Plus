@@ -17,9 +17,24 @@
     ctx.addRow(tr("accountSizeLabel"), (ctrl) => {
       ctrl.appendChild(mkNum(s.accountSize ?? 1000, "10", (v) => { if (v > 0) s.accountSize = v; }));
     });
+    const spec = getSymbolSpec();
     ctx.addRow(tr("lotSizeLabel"), (ctrl) => {
-      ctrl.appendChild(mkNum(s.lotSize ?? 1, "0.1", (v) => { if (v > 0) s.lotSize = v; }));
-    });
+      // Auto = standard contract of the current symbol (forex 100,000, XAU 100 oz, ...).
+      const inp = mkNum(lotSizeFor(s, spec), "1", (v) => { if (v > 0) { s.lotSize = v; s.lotSizeMode = "manual"; sel.textContent = tr("manualLabel"); } });
+      const sel = document.createElement("button");
+      sel.type = "button";
+      sel.className = "tvd-btn-sec";
+      sel.style.cssText = "min-width:74px;";
+      sel.textContent = s.lotSizeMode === "manual" ? tr("manualLabel") : tr("autoLabel");
+      sel.title = tr("lotSizeHelp");
+      sel.onclick = () => {
+        s.lotSizeMode = s.lotSizeMode === "manual" ? "auto" : "manual";
+        sel.textContent = s.lotSizeMode === "manual" ? tr("manualLabel") : tr("autoLabel");
+        inp.value = String(lotSizeFor(s, spec));
+      };
+      ctrl.appendChild(inp);
+      ctrl.appendChild(sel);
+    }, tr("lotSizeHelp"));
     ctx.addRow(tr("riskLabel"), (ctrl) => {
       ctrl.appendChild(mkNum(s.riskVal ?? 25, "1", (v) => { if (v >= 0) s.riskVal = v; }));
       ctx.addCustomSelect(
@@ -32,13 +47,32 @@
     });
     ctx.addRow(tr("entryPriceLabel"), (ctrl) => {
       const p0 = s.pts[0]?.price;
-      ctrl.appendChild(mkNum(p0 != null ? Number(p0.toFixed(2)) : "", "any", (v) => {
+      ctrl.appendChild(mkNum(p0 != null ? Number(p0.toFixed(Math.max(0, Math.min(8, Math.round(-Math.log10(tickSizeFor(s, spec))))))) : "", "any", (v) => {
         if (s.pts[0]) s.pts[0].price = v;
       }));
     });
     ctx.addRow(tr("leverageLabel"), (ctrl) => {
       ctrl.appendChild(mkNum(s.leverage ?? 10000, "1", (v) => { if (v > 0) s.leverage = v; }));
-    });
+    }, tr("leverageHelp"));
+    ctx.addRow(tr("feePerLotLabel"), (ctrl) => {
+      ctrl.appendChild(mkNum(s.feePerLot ?? 0, "0.1", (v) => { if (v >= 0) s.feePerLot = v; }));
+    }, tr("feePerLotHelp"));
+    ctx.addRow(tr("tickSizeLabel"), (ctrl) => {
+      const inp = mkNum(s.tickSizeOverride ?? "", "any", (v) => { s.tickSizeOverride = v > 0 ? v : undefined; });
+      inp.placeholder = String(spec.tickSize);
+      ctrl.appendChild(inp);
+    }, tr("tickSizeHelp"));
+    {
+      const st = computePositionStats(s, spec);
+      if (st) {
+        const info = document.createElement("div");
+        info.style.cssText = "font-size:12px;color:#b2b5be;margin:4px 0 2px;line-height:1.5;";
+        info.textContent = `${tr("positionSizeLabel")}: ${formatQty(st, spec)} · ${tr("riskLabel")}: ${st.lossAtStop.toFixed(2)} · ${tr("rewardLabel")}: ${st.profitAtTarget.toFixed(2)}` +
+          (st.limitedByLeverage ? ` · ${tr("leverageCapped")}` : "") +
+          (spec.known ? "" : ` · ${tr("specUnknown")}`);
+        ctx.body.appendChild(info);
+      }
+    }
 
     const addSec = (title) => {
       const h = document.createElement("div");
@@ -53,16 +87,18 @@
     const riskAbs = entryP != null && slP != null ? Math.abs(entryP - slP) : null;
     const tpAbs = riskAbs != null ? riskAbs * rr : null;
     const tpP = entryP != null && tpAbs != null ? (isLong ? entryP + tpAbs : entryP - tpAbs) : null;
+    const tick = tickSizeFor(s, spec);
+    const digits = Math.max(0, Math.min(8, Math.round(-Math.log10(tick))));
 
     addSec(tr("profitLevelHeader"));
     ctx.addRow(tr("ticksLabel"), (ctrl) => {
-      const tVal = tpAbs != null ? Math.round(tpAbs * 4) : "";
+      const tVal = tpAbs != null ? Math.round(tpAbs / tick) : "";
       ctrl.appendChild(mkNum(tVal, "1", (v) => {
-        if (riskAbs && riskAbs > 0 && v > 0) s.rrRatio = Math.max(0.01, (v / 4) / riskAbs);
+        if (riskAbs && riskAbs > 0 && v > 0) s.rrRatio = Math.max(0.01, (v * tick) / riskAbs);
       }));
     });
     ctx.addRow(tr("priceLabel"), (ctrl) => {
-      ctrl.appendChild(mkNum(tpP != null ? Number(tpP.toFixed(2)) : "", "any", (v) => {
+      ctrl.appendChild(mkNum(tpP != null ? Number(tpP.toFixed(digits)) : "", "any", (v) => {
         if (entryP != null && riskAbs && riskAbs > 0) {
           const dist = isLong ? v - entryP : entryP - v;
           if (dist > 0) s.rrRatio = Math.max(0.01, dist / riskAbs);
@@ -72,15 +108,15 @@
 
     addSec(tr("stopLevelHeader"));
     ctx.addRow(tr("ticksLabel"), (ctrl) => {
-      const sVal = riskAbs != null ? Math.round(riskAbs * 4) : "";
+      const sVal = riskAbs != null ? Math.round(riskAbs / tick) : "";
       ctrl.appendChild(mkNum(sVal, "1", (v) => {
         if (entryP != null && v > 0 && s.pts[1]) {
-          s.pts[1].price = isLong ? entryP - v / 4 : entryP + v / 4;
+          s.pts[1].price = isLong ? entryP - v * tick : entryP + v * tick;
         }
       }));
     });
     ctx.addRow(tr("priceLabel"), (ctrl) => {
-      ctrl.appendChild(mkNum(slP != null ? Number(slP.toFixed(2)) : "", "any", (v) => {
+      ctrl.appendChild(mkNum(slP != null ? Number(slP.toFixed(digits)) : "", "any", (v) => {
         if (s.pts[1]) s.pts[1].price = v;
       }));
     });
@@ -285,3 +321,110 @@
   for (const t of ["measure", "daterange", "datepricerange"]) {
     SHAPE_STYLE_PANELS[t] = renderRangePanel;
   }
+
+  // ---- Sessions / killzones ----
+  function addTzSelect(ctx, s) {
+    ctx.addRow(tr("timezoneLabel"), (ctrl) => {
+      ctx.addCustomSelect(
+        ctrl,
+        SESSION_TIMEZONES.map((z) => ({ value: z, label: z.replace(/_/g, " ") })),
+        s.sessTz || "America/New_York",
+        (v) => { s.sessTz = v; },
+        "flex:1;",
+      );
+    }, tr("timezoneHelp"));
+  }
+
+  SHAPE_INPUT_PANELS.sessions = (ctx, s) => {
+    if (!Array.isArray(s.sessions)) s.sessions = DEFAULT_SESSIONS.map((x) => ({ ...x }));
+    addTzSelect(ctx, s);
+    for (const sess of s.sessions) {
+      ctx.addRow("", (ctrl) => {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "tvd-checkbox";
+        cb.checked = sess.on !== false;
+        cb.onchange = () => { sess.on = cb.checked; };
+        const name = document.createElement("input");
+        name.type = "text";
+        name.className = "tvd-input";
+        name.style.cssText = "width:92px;";
+        name.value = sess.name;
+        name.onchange = () => { sess.name = name.value.trim() || sess.name; };
+        const mkTime = (val, onCh) => {
+          const t = document.createElement("input");
+          t.type = "time";
+          t.className = "tvd-input";
+          t.style.cssText = "width:84px;";
+          t.value = val;
+          t.onchange = () => { if (/^\d{2}:\d{2}$/.test(t.value)) onCh(t.value); };
+          return t;
+        };
+        ctrl.appendChild(cb);
+        ctrl.appendChild(name);
+        ctrl.appendChild(mkTime(sess.start, (v) => { sess.start = v; }));
+        ctrl.appendChild(mkTime(sess.end, (v) => { sess.end = v; }));
+        ctx.addColorInput(ctrl, sess.color, undefined, (c) => { sess.color = c; });
+      });
+    }
+    ctx.addCheckRow(tr("sessionLabelsLabel"), s.sessLabels !== false, (v) => { s.sessLabels = v; });
+    ctx.addRow(tr("opacityLabel"), (ctrl) => {
+      const rng = document.createElement("input");
+      rng.type = "range";
+      rng.className = "tvd-alpha-slider";
+      rng.min = "0.02";
+      rng.max = "0.6";
+      rng.step = "0.02";
+      rng.value = String(s.sessOpacity ?? 0.12);
+      rng.oninput = () => { s.sessOpacity = Number(rng.value); };
+      ctrl.appendChild(rng);
+    });
+    const reset = document.createElement("button");
+    reset.type = "button";
+    reset.className = "tvd-btn-sec";
+    reset.textContent = tr("sessionsResetIct");
+    reset.onclick = () => {
+      s.sessions = DEFAULT_SESSIONS.map((x) => ({ ...x }));
+      s.sessTz = "America/New_York";
+      renderSettingsModal();
+    };
+    ctx.body.appendChild(reset);
+  };
+  SHAPE_STYLE_PANELS.sessions = (ctx, s) => SHAPE_INPUT_PANELS.sessions(ctx, s);
+
+  // ---- Automatic levels (PDH/PDL, PWH/PWL, opens) ----
+  SHAPE_INPUT_PANELS.autolevels = (ctx, s) => {
+    addTzSelect(ctx, s);
+    const rows = [
+      ["lvPd", tr("lvPdLabel"), true, ["pdh", "pdl"]],
+      ["lvPw", tr("lvPwLabel"), true, ["pwh", "pwl"]],
+      ["lvDayOpen", tr("lvDayOpenLabel"), true, ["do"]],
+      ["lvWeekOpen", tr("lvWeekOpenLabel"), false, ["wo"]],
+    ];
+    for (const [key, label, defOn, colorKeys] of rows) {
+      ctx.addRow(label, (ctrl) => {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "tvd-checkbox";
+        cb.checked = defOn ? s[key] !== false : !!s[key];
+        cb.onchange = () => { s[key] = cb.checked; };
+        ctrl.appendChild(cb);
+        for (const ck of colorKeys) {
+          const def = /h$/.test(ck) ? "#089981" : /l$/.test(ck) ? "#f23645" : (s.color || "#787b86");
+          ctx.addColorInput(ctrl, (s.lvColors && s.lvColors[ck]) || def, undefined, (c) => {
+            s.lvColors = Object.assign({}, s.lvColors, { [ck]: c });
+          });
+        }
+      });
+    }
+    const hint = document.createElement("div");
+    hint.style.cssText = "font-size:11.5px;color:#787b86;margin-top:6px;line-height:1.45;";
+    hint.textContent = tr("autoLevelsHint");
+    ctx.body.appendChild(hint);
+  };
+  SHAPE_STYLE_PANELS.autolevels = (ctx, s) => {
+    ctx.addRow(tr("lineLabel"), (ctrl) => {
+      addLineWidthPicker(ctrl, s.lineWidth || 1, (w) => { s.lineWidth = w; });
+      addLineStylePicker(ctrl, s.lineStyle || "dash", (st) => { s.lineStyle = st; });
+    });
+  };

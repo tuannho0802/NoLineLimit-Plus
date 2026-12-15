@@ -255,17 +255,19 @@
     ctx.stroke();
     const entryP = shape.pts[0]?.price;
     const slP = shape.pts[1]?.price;
-    const riskAbs = entryP != null && slP != null ? Math.abs(entryP - slP) : null;
-    const tpAbs = riskAbs != null ? riskAbs * rr : null;
-    const pctTp = entryP && tpAbs != null ? (tpAbs / entryP) * 100 : null;
-    const pctSl = entryP && riskAbs != null ? (riskAbs / entryP) * 100 : null;
-    const tpTicks = tpAbs != null ? Math.round(tpAbs * 4) : null;
-    const slTicks = riskAbs != null ? Math.round(riskAbs * 4) : null;
+    const spec = getSymbolSpec();
+    const st = computePositionStats(shape, spec);
+    const riskAbs = st ? st.dist : null;
+    const tpAbs = st ? st.dist * rr : null;
+    const pctTp = st ? st.targetPct : null;
+    const pctSl = st ? st.stopPct : null;
+    const tpTicks = st ? st.targetTicks : null;
+    const slTicks = st ? st.stopTicks : null;
     const acct = shape.accountSize ?? 1000;
-    const rVal = shape.riskVal ?? 25;
-    const slUsd = (shape.riskType || "%") === "%" ? (acct * rVal) / 100 : rVal;
-    const tpUsd = slUsd * rr;
-    const qty = riskAbs && riskAbs > 0 ? slUsd / riskAbs : 0;
+    const pd = (v) => (spec.tickSize > 0 ? Math.max(0, Math.min(8, Math.round(-Math.log10(spec.tickSize)))) : 2);
+    const priceDigits = pd();
+    const fmtP = (v) => v.toFixed(priceDigits);
+    const money = (v) => (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString() : v.toFixed(2));
     const fSz = shape.fontSize || 12;
     const txtCol = shape.textColor || "#ffffff";
     const drawBadge = (cx, by, bg, lines, borderCol) => {
@@ -294,19 +296,23 @@
     if (shape.alwaysShowStats || isHovered || isDrafting) {
       const tpLabel = tpAbs != null
         ? (shape.compactStats
-          ? `${tpAbs.toFixed(2)} (${pctTp.toFixed(2)}%)`
-          : `Target: ${tpAbs.toFixed(2)} (${pctTp.toFixed(3)}%) ${tpTicks}, Amount: ${Math.round(acct + tpUsd)}`)
+          ? `${fmtP(tpAbs)} (${pctTp.toFixed(2)}%)`
+          : `Target: ${fmtP(tpAbs)} (${pctTp.toFixed(3)}%) ${tpTicks}, Amount: ${money(st.balanceAtTarget)}`)
         : "Target";
       const slLabel = riskAbs != null
         ? (shape.compactStats
-          ? `${riskAbs.toFixed(2)} (${pctSl.toFixed(2)}%)`
-          : `Stop: ${riskAbs.toFixed(2)} (${pctSl.toFixed(3)}%) ${slTicks}, Amount: ${Math.round(acct - slUsd)}`)
+          ? `${fmtP(riskAbs)} (${pctSl.toFixed(2)}%)`
+          : `Stop: ${fmtP(riskAbs)} (${pctSl.toFixed(3)}%) ${slTicks}, Amount: ${money(st.balanceAtStop)}`)
         : "Stop";
       drawBadge(x + w / 2, isLong ? tpY - (fSz + 16) : tpY + tpPx + 4, tCol, [tpLabel]);
       drawBadge(x + w / 2, isLong ? slY + riskPx + 4 : slY - (fSz + 16), sCol, [slLabel]);
       const midLines = shape.compactStats
-        ? [`R/R: ${rr.toFixed(2)}`]
-        : [`Open PnL: ${tpUsd.toFixed(2)}, Qty: ${qty.toFixed(3)}`, `Risk/reward ratio: ${rr.toFixed(2)}`];
+        ? [`R/R: ${rr.toFixed(2)} · ${formatQty(st, spec)}`]
+        : [
+          `Qty: ${formatQty(st, spec)}${st && st.limitedByLeverage ? " (leverage cap)" : ""}`,
+          `Risk: ${st ? money(st.lossAtStop) : "-"}  Reward: ${st ? money(st.profitAtTarget) : "-"}`,
+          `Risk/reward ratio: ${rr.toFixed(2)}`,
+        ];
       drawBadge(x + w / 2, a.y - (midLines.length * (fSz + 4) + 8) / 2, tCol, midLines, "#ffffff");
     }
     if (shape.showEndpointPrices !== false && state.config.showPriceLabels && entryP != null && slP != null) {
@@ -320,6 +326,7 @@
   }
 
   function drawSelectionHandles(shape, pts, a, b, isSelected) {
+    if (shape.tool === "sessions" || shape.tool === "autolevels") return; // chart-wide, no anchor to drag
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
     ctx.fillStyle = "#131722";

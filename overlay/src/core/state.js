@@ -46,11 +46,15 @@
     toggleLockAll: "",
     toggleHideAll: "",
     openSettings: "",
+    journalSnapshot: "Alt+J",
   };
 
   const GENERAL_SHORTCUT_IDS = Object.keys(DEFAULT_SHORTCUTS);
 
   const DEFAULT_CONFIG = {
+    telegramToken: "",
+    telegramChatId: "",
+    journalToTelegram: false,
     language: "en",
     autoStartExpanded: true,
     defaultMode: "overlay",

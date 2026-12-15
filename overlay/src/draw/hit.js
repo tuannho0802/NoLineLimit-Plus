@@ -69,7 +69,7 @@
     return null;
   }
 
-  const SINGLE_PT_MOVE_TOOLS = new Set(["text", "note", "comment", "pricelabel", "signpost", "flag", "table"]);
+  const SINGLE_PT_MOVE_TOOLS = new Set(["text", "note", "comment", "pricelabel", "signpost", "flag", "table", "sessions", "autolevels"]);
 
   const BOX_BOUNDS_TOOLS = new Set(["box", "ellipse", "measure", "daterange", "datepricerange", "gannbox", "gannfixed", "gannsquare"]);
 
@@ -536,6 +536,18 @@
         const ly = c.y + l * span;
         if (Math.abs(sy - ly) < 6 && sx >= c.x - 6 && sx <= x2 + 6) return true;
       }
+    }
+    if (shape.tool === "sessions" || shape.tool === "autolevels") {
+      const hits = (typeof sessionHitCache !== "undefined" && sessionHitCache.get(shape)) || [];
+      if (shape.tool === "autolevels") return hits.some((h) => Math.abs(sy - h.y) < 6 && sx >= h.x0 - 6);
+      // Session boxes: border and label only, so the chart can still be dragged inside them.
+      return hits.some((h) => {
+        const inX = sx >= h.x0 - 5 && sx <= h.x1 + 5;
+        const inY = sy >= h.y0 - 5 && sy <= h.y1 + 5;
+        const onEdge = inX && inY && (Math.abs(sx - h.x0) < 5 || Math.abs(sx - h.x1) < 5 || Math.abs(sy - h.y0) < 5 || Math.abs(sy - h.y1) < 5);
+        const onLabel = h.labelW > 0 && sx >= h.x0 && sx <= h.x0 + h.labelW && sy >= h.y0 - 16 && sy <= h.y0;
+        return onEdge || onLabel;
+      });
     }
     const drawnHit = hitTestDrawnGeometry(shape, pts, a, b, sx, sy);
     if (drawnHit === true) return true;

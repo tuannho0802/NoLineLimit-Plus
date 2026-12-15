@@ -2,7 +2,7 @@
   const ALERT_CHANNEL_TOOLS = new Set(["channel", "flatchannel", "disjointchannel", "box", "long", "short", "measure", "datepricerange"]);
 
   function isAlertSupportedTool(tool) {
-    return ALERT_LINE_TOOLS.has(tool) || ALERT_CHANNEL_TOOLS.has(tool);
+    return ALERT_LINE_TOOLS.has(tool) || ALERT_CHANNEL_TOOLS.has(tool) || tool === "autolevels";
   }
 
   function isAlertChannelTool(tool) {
@@ -10,6 +10,10 @@
   }
 
   function getShapeAlertBoundsAtTime(shape, t) {
+    if (shape && shape.tool === "autolevels") {
+      const lv = typeof getAutoLevelsForAlerts === "function" ? getAutoLevelsForAlerts(shape) : [];
+      return lv.length ? { type: "levels", levels: lv } : null;
+    }
     if (!shape || !Array.isArray(shape.pts) || !shape.pts.length) return null;
     const pts = shape.pts;
     const p0 = pts[0];
@@ -156,6 +160,14 @@
 
   function checkAlertCondition(cond, bounds, price, prevPrice, prevInside) {
     if (!bounds) return { matched: false, inside: false };
+    if (bounds.type === "levels") {
+      // Any automatic level (PDH, PDL, ...) satisfying the line condition.
+      for (const lv of bounds.levels) {
+        const r = checkAlertCondition(cond, { type: "line", price: lv.price }, price, prevPrice, prevInside);
+        if (r.matched) return { matched: true, inside: false, detail: lv.label };
+      }
+      return { matched: false, inside: false };
+    }
     if (bounds.type === "line") {
       const target = bounds.price;
       let matched = false;
@@ -179,7 +191,7 @@
     return { matched, inside };
   }
 
-  function fireShapeAlert(shape, price, barIdx, now) {
+  function fireShapeAlert(shape, price, barIdx, now, detail) {
     const al = shape.alert;
     if (!al) return;
     const rt = alertRuntime.get(shape.id) || {};
@@ -201,6 +213,12 @@
       try {
         new Notification(al.name || `${state.ticker} Alert`, { body: al.message || trTool(shape.tool) });
       } catch {}
+    }
+    if (al.telegram !== false && typeof telegramTarget === "function" && telegramTarget()) {
+      const label = detail ? ` · ${detail}` : "";
+      sendTelegramText(`🔔 ${al.name || `${state.ticker} · ${trTool(shape.tool)}`}${label}\n${al.message || ""}\n${state.ticker} @ ${price}`).then((r) => {
+        if (!r.ok) overlayLog("error", "TELEGRAM", r.message);
+      });
     }
     if (al.webhookUrl && /^https?:\/\//i.test(al.webhookUrl)) {
       try {
@@ -256,7 +274,7 @@
         if (hasClosedBar && prevBar && Number.isFinite(prevBar[4])) {
           const bClose = getShapeAlertBoundsAtTime(s, prevBar[0]);
           const resClose = checkAlertCondition(al.condition, bClose, prevBar[4], rt.prevPrice, rt.prevInside);
-          if (resClose.matched) fireShapeAlert(s, prevBar[4], lastIdx - 1, now);
+          if (resClose.matched) fireShapeAlert(s, prevBar[4], lastIdx - 1, now, resClose.detail);
           rt.prevPrice = prevBar[4];
           rt.prevInside = resClose.inside;
         }
@@ -264,7 +282,7 @@
       }
       const bounds = getShapeAlertBoundsAtTime(s, curTime);
       const res = checkAlertCondition(al.condition, bounds, curPrice, rt.prevPrice, rt.prevInside);
-      if (res.matched) fireShapeAlert(s, curPrice, lastIdx, now);
+      if (res.matched) fireShapeAlert(s, curPrice, lastIdx, now, res.detail);
       rt.prevPrice = curPrice;
       rt.prevInside = res.inside;
     }

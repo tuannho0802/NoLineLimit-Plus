@@ -227,6 +227,7 @@
       sound: existing.sound || "beep",
       browserNotif: !!existing.browserNotif,
       webhookUrl: existing.webhookUrl || "",
+      telegram: existing.telegram !== false,
     };
 
     modal.className = "tvd-modal";
@@ -375,6 +376,8 @@
         draft.browserNotif = v;
       }
     });
+
+    addChk(tr("alertTelegram"), draft.telegram, (v) => { draft.telegram = v; });
 
     addField(tr("alertWebhook"), (ctrl) => {
       const wh = document.createElement("input");

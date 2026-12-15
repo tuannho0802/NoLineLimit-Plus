@@ -395,6 +395,7 @@
       toggleLockAll: tr("scToggleLockAll"),
       toggleHideAll: tr("scToggleHideAll"),
       openSettings: tr("scOpenSettings"),
+      journalSnapshot: tr("scJournalSnapshot"),
     };
 
     const addShortcutRow = (id, label, removable) => {
@@ -555,6 +556,46 @@
       b.onclick = onClick;
       return b;
     };
+
+    addSection(tr("secTelegram"));
+    addRow(tr("telegramTokenLabel"), (ctrl) => {
+      const inp = document.createElement("input");
+      inp.type = "password";
+      inp.className = "tvd-input";
+      inp.style.cssText = "flex:1;min-width:0;";
+      inp.placeholder = "123456789:AA...";
+      inp.autocomplete = "off";
+      inp.value = state.config.telegramToken || "";
+      inp.onchange = () => { state.config.telegramToken = inp.value.trim(); };
+      ctrl.appendChild(inp);
+    }, tr("telegramTokenHelp"));
+    addRow(tr("telegramChatLabel"), (ctrl) => {
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.className = "tvd-input";
+      inp.style.cssText = "flex:1;min-width:0;";
+      inp.placeholder = "123456789";
+      inp.value = state.config.telegramChatId || "";
+      inp.onchange = () => { state.config.telegramChatId = inp.value.trim(); };
+      ctrl.appendChild(inp);
+      const b = mkActionBtn(tr("telegramTest"), "tvd-btn-sec", async () => {
+        b.disabled = true;
+        const r = await sendTelegramText(`✅ NoLineLimit-Plus: ${tr("telegramTestMessage")} (${state.ticker || ""})`);
+        b.disabled = false;
+        showNotice(r.ok ? tr("telegramTestOk") : r.message, r.ok);
+      });
+      ctrl.appendChild(b);
+    }, tr("telegramChatHelp"));
+    addRow(tr("journalToTelegramLabel"), (ctrl) => {
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "tvd-checkbox";
+      cb.checked = !!state.config.journalToTelegram;
+      cb.onchange = () => { state.config.journalToTelegram = cb.checked; };
+      ctrl.appendChild(cb);
+      const b = mkActionBtn(tr("journalNow"), "tvd-btn-sec", () => { takeJournalSnapshot(); });
+      ctrl.appendChild(b);
+    }, tr("journalHelp"));
 
     addSection(tr("secSyncServer"));
     addRow(tr("syncServerLabel"), (ctrl) => {

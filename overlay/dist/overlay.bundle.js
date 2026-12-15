@@ -48,10 +48,14 @@
       toggleMagnet: "",
       toggleLockAll: "",
       toggleHideAll: "",
-      openSettings: ""
+      openSettings: "",
+      journalSnapshot: "Alt+J"
     };
     const GENERAL_SHORTCUT_IDS = Object.keys(DEFAULT_SHORTCUTS);
     const DEFAULT_CONFIG = {
+      telegramToken: "",
+      telegramChatId: "",
+      journalToTelegram: false,
       language: "en",
       autoStartExpanded: true,
       defaultMode: "overlay",
@@ -1318,12 +1322,16 @@
     const ALERT_LINE_TOOLS = /* @__PURE__ */ new Set(["trend", "ray", "infoline", "ext", "trendangle", "hline", "hray", "cross"]);
     const ALERT_CHANNEL_TOOLS = /* @__PURE__ */ new Set(["channel", "flatchannel", "disjointchannel", "box", "long", "short", "measure", "datepricerange"]);
     function isAlertSupportedTool(tool) {
-      return ALERT_LINE_TOOLS.has(tool) || ALERT_CHANNEL_TOOLS.has(tool);
+      return ALERT_LINE_TOOLS.has(tool) || ALERT_CHANNEL_TOOLS.has(tool) || tool === "autolevels";
     }
     function isAlertChannelTool(tool) {
       return ALERT_CHANNEL_TOOLS.has(tool);
     }
     function getShapeAlertBoundsAtTime(shape, t) {
+      if (shape && shape.tool === "autolevels") {
+        const lv = typeof getAutoLevelsForAlerts === "function" ? getAutoLevelsForAlerts(shape) : [];
+        return lv.length ? { type: "levels", levels: lv } : null;
+      }
       if (!shape || !Array.isArray(shape.pts) || !shape.pts.length) return null;
       const pts = shape.pts;
       const p0 = pts[0];
@@ -1468,6 +1476,13 @@
     let lastAlertBarIdx = null;
     function checkAlertCondition(cond, bounds, price, prevPrice, prevInside) {
       if (!bounds) return { matched: false, inside: false };
+      if (bounds.type === "levels") {
+        for (const lv of bounds.levels) {
+          const r = checkAlertCondition(cond, { type: "line", price: lv.price }, price, prevPrice, prevInside);
+          if (r.matched) return { matched: true, inside: false, detail: lv.label };
+        }
+        return { matched: false, inside: false };
+      }
       if (bounds.type === "line") {
         const target = bounds.price;
         let matched2 = false;
@@ -1490,7 +1505,7 @@
       }
       return { matched, inside };
     }
-    function fireShapeAlert(shape, price, barIdx, now) {
+    function fireShapeAlert(shape, price, barIdx, now, detail) {
       const al = shape.alert;
       if (!al) return;
       const rt = alertRuntime.get(shape.id) || {};
@@ -1513,6 +1528,14 @@
           new Notification(al.name || `${state.ticker} Alert`, { body: al.message || trTool(shape.tool) });
         } catch {
         }
+      }
+      if (al.telegram !== false && typeof telegramTarget === "function" && telegramTarget()) {
+        const label = detail ? ` · ${detail}` : "";
+        sendTelegramText(`🔔 ${al.name || `${state.ticker} · ${trTool(shape.tool)}`}${label}
+${al.message || ""}
+${state.ticker} @ ${price}`).then((r) => {
+          if (!r.ok) overlayLog("error", "TELEGRAM", r.message);
+        });
       }
       if (al.webhookUrl && /^https?:\/\//i.test(al.webhookUrl)) {
         try {
@@ -1568,7 +1591,7 @@
           if (hasClosedBar && prevBar && Number.isFinite(prevBar[4])) {
             const bClose = getShapeAlertBoundsAtTime(s, prevBar[0]);
             const resClose = checkAlertCondition(al.condition, bClose, prevBar[4], rt.prevPrice, rt.prevInside);
-            if (resClose.matched) fireShapeAlert(s, prevBar[4], lastIdx - 1, now);
+            if (resClose.matched) fireShapeAlert(s, prevBar[4], lastIdx - 1, now, resClose.detail);
             rt.prevPrice = prevBar[4];
             rt.prevInside = resClose.inside;
           }
@@ -1576,7 +1599,7 @@
         }
         const bounds = getShapeAlertBoundsAtTime(s, curTime);
         const res = checkAlertCondition(al.condition, bounds, curPrice, rt.prevPrice, rt.prevInside);
-        if (res.matched) fireShapeAlert(s, curPrice, lastIdx, now);
+        if (res.matched) fireShapeAlert(s, curPrice, lastIdx, now, res.detail);
         rt.prevPrice = curPrice;
         rt.prevInside = res.inside;
       }
@@ -2027,7 +2050,52 @@
       elliottDeg_miniscule: "Miniscule",
       secSyncServer: "Cloud sync server",
       syncServerLabel: "Sync server",
-      syncServerHelp: "Where synced drawings are stored. Leave empty for the default server, or enter the URL of your own Cloudflare Worker (see worker/DEPLOY.md)."
+      syncServerHelp: "Where synced drawings are stored. Leave empty for the default server, or enter the URL of your own Cloudflare Worker (see worker/DEPLOY.md).",
+      autoLabel: "Auto",
+      manualLabel: "Manual",
+      lotSizeHelp: "Units per lot. Auto uses the standard contract of the current symbol (forex 100,000 units, gold 100 oz, others 1). Click to switch to a manual value.",
+      leverageHelp: "Caps the position at Account × Leverage, like TradingView. Use a large value to ignore leverage.",
+      feePerLotLabel: "Fee per lot",
+      feePerLotHelp: "Round-turn commission per lot in account currency. It is included in the risk, so the loss at stop equals your chosen risk.",
+      tickSizeLabel: "Tick size",
+      tickSizeHelp: "Taken from the symbol automatically. Enter a value only if your broker uses a different tick.",
+      positionSizeLabel: "Position size",
+      rewardLabel: "Reward",
+      leverageCapped: "limited by leverage",
+      specUnknown: "symbol spec not available, using defaults",
+      launcherRequired: "This needs the NoLineLimit app (it runs the network/disk part).",
+      actionTimeout: "No response from the NoLineLimit app.",
+      telegramNotSet: "Set the Telegram bot token and chat ID in Settings > Data & Sync first.",
+      secTelegram: "Telegram & trade journal",
+      telegramTokenLabel: "Bot token",
+      telegramTokenHelp: "Create a bot with @BotFather in Telegram and paste the token it gives you. Stored only on this computer.",
+      telegramChatLabel: "Chat ID",
+      telegramChatHelp: 'Your user or group ID. Send any message to your bot, then open https://api.telegram.org/bot<token>/getUpdates and copy "chat":{"id":...}.',
+      telegramTest: "Test",
+      telegramTestMessage: "Telegram is connected",
+      telegramTestOk: "Test message sent to Telegram.",
+      journalToTelegramLabel: "Send journal to Telegram",
+      journalNow: "Take snapshot",
+      journalHelp: 'Alt+J (changeable in Shortcuts) saves a chart screenshot + a note with the Long/Short details to the "journal" folder inside the app data folder.',
+      scJournalSnapshot: "Journal snapshot",
+      journalTime: "Time",
+      journalSide: "Side",
+      journalNotes: "Notes",
+      journalSaving: "Taking journal snapshot…",
+      journalSaved: "Journal saved.",
+      alertTelegram: "Send to Telegram",
+      tool_sessions: "Sessions / Killzones",
+      tool_autolevels: "Auto Levels (PDH/PDL)",
+      timezoneLabel: "Time zone",
+      timezoneHelp: "Session times are wall-clock times in this zone; daylight saving is handled automatically.",
+      sessionLabelsLabel: "Session names",
+      opacityLabel: "Opacity",
+      sessionsResetIct: "Reset to ICT killzones (New York time)",
+      lvPdLabel: "Previous day high / low",
+      lvPwLabel: "Previous week high / low",
+      lvDayOpenLabel: "Day open",
+      lvWeekOpenLabel: "Week open",
+      autoLevelsHint: "Levels update automatically from the chart bars. Add an alert on this drawing to be notified when price crosses any of them."
     };
     I18N.vi = {
       settingsTitle: "Cài đặt NoLineLimit",
@@ -2475,7 +2543,52 @@
       elliottDeg_miniscule: "Cực nhỏ (Miniscule)",
       secSyncServer: "Máy chủ đồng bộ",
       syncServerLabel: "Máy chủ đồng bộ",
-      syncServerHelp: "Nơi lưu hình vẽ khi đồng bộ giữa các thiết bị. Để trống để dùng máy chủ mặc định, hoặc nhập URL Cloudflare Worker của riêng bạn (xem worker/DEPLOY.md)."
+      syncServerHelp: "Nơi lưu hình vẽ khi đồng bộ giữa các thiết bị. Để trống để dùng máy chủ mặc định, hoặc nhập URL Cloudflare Worker của riêng bạn (xem worker/DEPLOY.md).",
+      autoLabel: "Tự động",
+      manualLabel: "Thủ công",
+      lotSizeHelp: "Số đơn vị mỗi lot. Tự động dùng hợp đồng chuẩn của mã đang xem (forex 100.000 đơn vị, vàng 100 oz, mã khác 1). Bấm để chuyển sang nhập tay.",
+      leverageHelp: "Giới hạn vị thế ở mức Vốn × Đòn bẩy, giống TradingView. Đặt số lớn để bỏ qua đòn bẩy.",
+      feePerLotLabel: "Phí mỗi lot",
+      feePerLotHelp: "Phí giao dịch khứ hồi cho mỗi lot, theo tiền tài khoản. Phí được tính vào rủi ro để khoản lỗ khi chạm stop đúng bằng mức rủi ro bạn chọn.",
+      tickSizeLabel: "Bước giá (tick)",
+      tickSizeHelp: "Tự lấy theo mã đang xem. Chỉ nhập khi sàn của bạn dùng bước giá khác.",
+      positionSizeLabel: "Khối lượng",
+      rewardLabel: "Lợi nhuận",
+      leverageCapped: "bị giới hạn bởi đòn bẩy",
+      specUnknown: "không đọc được thông số mã, đang dùng mặc định",
+      launcherRequired: "Cần chạy qua app NoLineLimit (app đảm nhận phần mạng/lưu file).",
+      actionTimeout: "App NoLineLimit không phản hồi.",
+      telegramNotSet: "Hãy nhập Bot token và Chat ID trong Cài đặt > Dữ liệu & Đồng bộ trước.",
+      secTelegram: "Telegram & nhật ký giao dịch",
+      telegramTokenLabel: "Bot token",
+      telegramTokenHelp: "Tạo bot bằng @BotFather trên Telegram rồi dán token vào đây. Token chỉ lưu trên máy này.",
+      telegramChatLabel: "Chat ID",
+      telegramChatHelp: 'ID tài khoản hoặc nhóm nhận tin. Nhắn một tin bất kỳ cho bot, rồi mở https://api.telegram.org/bot<token>/getUpdates và chép số trong "chat":{"id":...}.',
+      telegramTest: "Thử",
+      telegramTestMessage: "Đã kết nối Telegram",
+      telegramTestOk: "Đã gửi tin thử lên Telegram.",
+      journalToTelegramLabel: "Gửi nhật ký lên Telegram",
+      journalNow: "Chụp ngay",
+      journalHelp: 'Alt+J (đổi được trong Phím tắt) lưu ảnh chart kèm ghi chú thông số Long/Short vào thư mục "journal" trong thư mục dữ liệu của app.',
+      scJournalSnapshot: "Chụp nhật ký",
+      journalTime: "Thời gian",
+      journalSide: "Hướng",
+      journalNotes: "Ghi chú",
+      journalSaving: "Đang chụp nhật ký…",
+      journalSaved: "Đã lưu nhật ký.",
+      alertTelegram: "Gửi Telegram",
+      tool_sessions: "Phiên giao dịch / Killzones",
+      tool_autolevels: "Mức giá tự động (PDH/PDL)",
+      timezoneLabel: "Múi giờ",
+      timezoneHelp: "Giờ các phiên tính theo múi giờ này; giờ mùa hè được tự điều chỉnh.",
+      sessionLabelsLabel: "Tên phiên",
+      opacityLabel: "Độ mờ",
+      sessionsResetIct: "Đặt lại killzone ICT (giờ New York)",
+      lvPdLabel: "Đỉnh / đáy ngày trước",
+      lvPwLabel: "Đỉnh / đáy tuần trước",
+      lvDayOpenLabel: "Giá mở cửa ngày",
+      lvWeekOpenLabel: "Giá mở cửa tuần",
+      autoLevelsHint: "Các mức tự cập nhật theo nến. Đặt cảnh báo cho hình này để được báo khi giá cắt qua bất kỳ mức nào."
     };
     function tvChart() {
       try {
@@ -2980,6 +3093,443 @@
     }
     function isInsideChart(clientX, clientY) {
       return clientX >= chartRect.left && clientX <= chartRect.right && clientY >= chartRect.top && clientY <= chartRect.bottom;
+    }
+    let symbolSpecCache = { key: "", spec: null };
+    function getSymbolSpec() {
+      const tv = typeof tvChart === "function" ? tvChart() : null;
+      let info = null;
+      let symbol = "";
+      try {
+        symbol = tv && tv.c && typeof tv.c.symbol === "function" ? String(tv.c.symbol() || "") : "";
+        info = tv && tv.series && typeof tv.series.symbolInfo === "function" ? tv.series.symbolInfo() : null;
+      } catch {
+      }
+      const key = symbol + "|" + (info ? `${info.minmov}/${info.pricescale}/${info.pointvalue}` : "");
+      if (symbolSpecCache.key === key && symbolSpecCache.spec) return symbolSpecCache.spec;
+      const spec = buildSymbolSpec(symbol, info);
+      symbolSpecCache = { key, spec };
+      return spec;
+    }
+    function buildSymbolSpec(symbol, info) {
+      const minmov = info && Number(info.minmov) > 0 ? Number(info.minmov) : 1;
+      const pricescale = info && Number(info.pricescale) > 0 ? Number(info.pricescale) : 100;
+      const pointValue = info && Number(info.pointvalue) > 0 ? Number(info.pointvalue) : 1;
+      const type = String(info && info.type || "").toLowerCase();
+      const name = String(symbol || info && (info.name || info.ticker) || "").toUpperCase();
+      const bare = name.includes(":") ? name.split(":").pop() : name;
+      let contract = 1;
+      let unit = "";
+      if (/^XAU/.test(bare)) {
+        contract = 100;
+        unit = "oz";
+      } else if (/^XAG/.test(bare)) {
+        contract = 5e3;
+        unit = "oz";
+      } else if (type === "forex" || /^[A-Z]{6}$/.test(bare)) {
+        contract = 1e5;
+        unit = "";
+      }
+      return {
+        symbol: bare || "",
+        type,
+        tickSize: minmov / pricescale,
+        pointValue,
+        contract,
+        contractUnit: unit,
+        currency: info && (info.currency_code || info.currency_id) || "",
+        known: !!info
+      };
+    }
+    function tickSizeFor(shape, spec) {
+      const o = Number(shape.tickSizeOverride);
+      return o > 0 ? o : spec && spec.tickSize > 0 ? spec.tickSize : 0.01;
+    }
+    function lotSizeFor(shape, spec) {
+      const o = Number(shape.lotSize);
+      if (shape.lotSizeMode === "manual" && o > 0) return o;
+      return spec && spec.contract > 0 ? spec.contract : 1;
+    }
+    function computePositionStats(shape, spec) {
+      const entry = shape.pts && shape.pts[0] ? shape.pts[0].price : null;
+      const stop = shape.pts && shape.pts[1] ? shape.pts[1].price : null;
+      if (entry == null || stop == null) return null;
+      const isLong = shape.tool !== "short";
+      const rr = shape.rrRatio || 2;
+      const dist = Math.abs(entry - stop);
+      const target = isLong ? entry + dist * rr : entry - dist * rr;
+      const tick = tickSizeFor(shape, spec);
+      const pv = spec && spec.pointValue > 0 ? spec.pointValue : 1;
+      const lot = lotSizeFor(shape, spec);
+      const account = shape.accountSize ?? 1e3;
+      const riskVal = shape.riskVal ?? 25;
+      const riskMoney = (shape.riskType || "%") === "%" ? account * riskVal / 100 : riskVal;
+      const leverage = shape.leverage ?? 1e4;
+      const fee = Math.max(0, Number(shape.feePerLot) || 0);
+      const perLotLoss = dist * pv * lot + fee;
+      const qtyRisk = perLotLoss > 0 ? riskMoney / perLotLoss : 0;
+      const qtyLvg = entry > 0 ? account * leverage / entry * pv / lot : Infinity;
+      let qty = Math.min(qtyRisk, qtyLvg);
+      const step = Number(shape.qtyStep) > 0 ? Number(shape.qtyStep) : lot > 1 ? 0.01 : 0;
+      if (step > 0) qty = Math.floor(qty / step + 1e-9) * step;
+      const lossAtStop = qty * (dist * pv * lot + fee);
+      const profitAtTarget = qty * (dist * rr * pv * lot - fee);
+      return {
+        isLong,
+        entry,
+        stop,
+        target,
+        rr,
+        dist,
+        tick,
+        stopTicks: Math.round(dist / tick),
+        targetTicks: Math.round(dist * rr / tick),
+        stopPct: entry ? dist / entry * 100 : 0,
+        targetPct: entry ? dist * rr / entry * 100 : 0,
+        lot,
+        pointValue: pv,
+        fee,
+        account,
+        riskMoney,
+        leverage,
+        qty,
+        units: qty * lot,
+        limitedByLeverage: qtyLvg < qtyRisk,
+        lossAtStop,
+        profitAtTarget,
+        balanceAtStop: account - lossAtStop,
+        balanceAtTarget: account + profitAtTarget,
+        notional: qty * lot * entry * pv
+      };
+    }
+    function formatQty(stats, spec) {
+      if (!stats) return "";
+      const lots = stats.qty;
+      const digits = lots >= 100 ? 0 : lots >= 1 ? 2 : 3;
+      if (stats.lot > 1) {
+        const lotDigits = lots >= 100 ? 0 : 2;
+        const unit = spec && spec.contractUnit ? ` (${Math.round(stats.units).toLocaleString()} ${spec.contractUnit})` : "";
+        return `${lots.toFixed(lotDigits)} lot${unit}`;
+      }
+      return lots.toFixed(digits);
+    }
+    const DEFAULT_SESSIONS = [
+      { key: "asia", name: "Asia", start: "20:00", end: "00:00", color: "#9c27b0", on: true },
+      { key: "london", name: "London", start: "02:00", end: "05:00", color: "#2962ff", on: true },
+      { key: "nyam", name: "NY AM", start: "07:00", end: "10:00", color: "#089981", on: true },
+      { key: "londonclose", name: "London Close", start: "10:00", end: "12:00", color: "#ff9800", on: false },
+      { key: "nypm", name: "NY PM", start: "13:30", end: "16:00", color: "#f23645", on: false }
+    ];
+    const SESSION_TIMEZONES = ["America/New_York", "Europe/London", "Asia/Tokyo", "Asia/Ho_Chi_Minh", "UTC"];
+    const tzFormatters = /* @__PURE__ */ new Map();
+    function tzParts(tSec, tz) {
+      let f = tzFormatters.get(tz);
+      if (!f) {
+        try {
+          f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hourCycle: "h23" });
+        } catch {
+          f = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hourCycle: "h23" });
+        }
+        tzFormatters.set(tz, f);
+      }
+      const o = {};
+      for (const p of f.formatToParts(new Date(tSec * 1e3))) o[p.type] = p.value;
+      const hour = Number(o.hour) % 24;
+      return { date: `${o.year}-${o.month}-${o.day}`, minutes: hour * 60 + Number(o.minute), weekday: o.weekday };
+    }
+    function hhmmToMin(s) {
+      const m = /^(\d{1,2}):?(\d{2})$/.exec(String(s || "").trim());
+      if (!m) return null;
+      return Number(m[1]) % 24 * 60 + Number(m[2]);
+    }
+    function prevDate(dateStr) {
+      const d = /* @__PURE__ */ new Date(dateStr + "T12:00:00Z");
+      d.setUTCDate(d.getUTCDate() - 1);
+      return d.toISOString().slice(0, 10);
+    }
+    function computeSessionBoxes(bars, sessions, tz) {
+      const active = (sessions || []).filter((s) => s && s.on !== false).map((s) => ({ ...s, s0: hhmmToMin(s.start), s1: hhmmToMin(s.end) })).filter((s) => s.s0 !== null && s.s1 !== null && s.s0 !== s.s1);
+      if (!active.length || !bars.length) return [];
+      const open = /* @__PURE__ */ new Map();
+      const out = [];
+      for (const bar of bars) {
+        const { date, minutes } = tzParts(bar.t, tz);
+        for (const s of active) {
+          const wraps = s.s1 <= s.s0;
+          let inside;
+          let sessDate = date;
+          if (!wraps) inside = minutes >= s.s0 && minutes < s.s1;
+          else if (minutes >= s.s0) inside = true;
+          else if (minutes < s.s1) {
+            inside = true;
+            sessDate = prevDate(date);
+          } else inside = false;
+          if (!inside) continue;
+          const id = s.key + "|" + sessDate;
+          let box = open.get(id);
+          if (!box) {
+            box = { key: s.key, name: s.name, color: s.color, date: sessDate, i0: bar.i, i1: bar.i, high: bar.h, low: bar.l, open: bar.o, close: bar.c };
+            open.set(id, box);
+            out.push(box);
+          } else {
+            box.i1 = bar.i;
+            if (bar.h > box.high) box.high = bar.h;
+            if (bar.l < box.low) box.low = bar.l;
+            box.close = bar.c;
+          }
+        }
+      }
+      return out;
+    }
+    function computeAutoLevels(bars, tz, opts) {
+      const o = Object.assign({ pd: true, pw: true, dayOpen: true, weekOpen: false }, opts || {});
+      if (!bars.length) return [];
+      const days = [];
+      let cur = null;
+      for (const bar of bars) {
+        const { date, weekday } = tzParts(bar.t, tz);
+        if (!cur || cur.date !== date) {
+          cur = { date, weekday, i0: bar.i, i1: bar.i, high: bar.h, low: bar.l, open: bar.o };
+          days.push(cur);
+        } else {
+          cur.i1 = bar.i;
+          if (bar.h > cur.high) cur.high = bar.h;
+          if (bar.l < cur.low) cur.low = bar.l;
+        }
+      }
+      const out = [];
+      const today = days[days.length - 1];
+      const yday = days.length >= 2 ? days[days.length - 2] : null;
+      if (o.pd && yday) {
+        out.push({ key: "pdh", label: "PDH", price: yday.high, i0: yday.i0 });
+        out.push({ key: "pdl", label: "PDL", price: yday.low, i0: yday.i0 });
+      }
+      if (o.dayOpen && today) out.push({ key: "do", label: "Day Open", price: today.open, i0: today.i0 });
+      const WD = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
+      const weeks = [];
+      for (const d of days) {
+        const back = WD[d.weekday] ?? 0;
+        const ws = /* @__PURE__ */ new Date(d.date + "T12:00:00Z");
+        ws.setUTCDate(ws.getUTCDate() - back);
+        const wk = ws.toISOString().slice(0, 10);
+        const w = weeks[weeks.length - 1];
+        if (!w || w.key !== wk) {
+          weeks.push({ key: wk, i0: d.i0, high: d.high, low: d.low, open: d.open });
+        } else {
+          if (d.high > w.high) w.high = d.high;
+          if (d.low < w.low) w.low = d.low;
+        }
+      }
+      if (o.pw && weeks.length >= 2) {
+        const pw = weeks[weeks.length - 2];
+        out.push({ key: "pwh", label: "PWH", price: pw.high, i0: pw.i0 });
+        out.push({ key: "pwl", label: "PWL", price: pw.low, i0: pw.i0 });
+      }
+      if (o.weekOpen && weeks.length) out.push({ key: "wo", label: "Week Open", price: weeks[weeks.length - 1].open, i0: weeks[weeks.length - 1].i0 });
+      return out;
+    }
+    function resolutionMinutes(res) {
+      const s = String(res || "").toUpperCase();
+      if (!s) return 0;
+      if (/^\d+$/.test(s)) return Number(s);
+      const n = parseInt(s, 10) || 1;
+      if (s.endsWith("S")) return n / 60;
+      if (s.endsWith("H")) return n * 60;
+      if (s.endsWith("D")) return n * 1440;
+      if (s.endsWith("W")) return n * 10080;
+      if (s.endsWith("M")) return n * 43200;
+      return 0;
+    }
+    function readBars(tv, from, to) {
+      const out = [];
+      try {
+        const bars = tv.series.bars();
+        const first = Math.max(from, bars.firstIndex());
+        const last = Math.min(to, bars.lastIndex());
+        for (let i = first; i <= last; i++) {
+          const v = bars.valueAt(i);
+          if (!v || typeof v[2] !== "number") continue;
+          out.push({ i, t: v[0], o: v[1], h: v[2], l: v[3], c: v[4] });
+        }
+      } catch {
+      }
+      return out;
+    }
+    const sessionCalcCache = /* @__PURE__ */ new WeakMap();
+    const sessionHitCache = /* @__PURE__ */ new WeakMap();
+    function autoLevelOptions(shape, resMin) {
+      const intraday = resMin === 0 || resMin < 1440;
+      const belowWeekly = resMin === 0 || resMin < 10080;
+      return {
+        pd: intraday && shape.lvPd !== false,
+        dayOpen: intraday && shape.lvDayOpen !== false,
+        pw: belowWeekly && shape.lvPw !== false,
+        weekOpen: belowWeekly && !!shape.lvWeekOpen
+      };
+    }
+    function getSessionToolData(shape, tv, width) {
+      const resMin = resolutionMinutes(typeof getCurrentResolution === "function" ? getCurrentResolution() : "");
+      const tz = shape.sessTz || "America/New_York";
+      let bars;
+      try {
+        bars = tv.series.bars();
+      } catch {
+        return [];
+      }
+      const lastIdx = bars.lastIndex();
+      const firstIdx = bars.firstIndex();
+      let first;
+      let last;
+      if (shape.tool === "autolevels") {
+        const per = resMin > 0 ? Math.ceil(15 * 1440 / resMin) : 3e3;
+        first = Math.max(firstIdx, lastIdx - Math.min(per, 2e4));
+        last = lastIdx;
+      } else {
+        const pad = resMin > 0 ? Math.ceil(1440 / resMin) : 300;
+        first = Math.floor(tv.ts.coordinateToFloatIndex(0)) - 2 - pad;
+        last = Math.min(lastIdx, Math.ceil(tv.ts.coordinateToFloatIndex(width)) + 2);
+        if (last - first > 8e3) first = last - 8e3;
+      }
+      const lastBar = bars.valueAt(lastIdx) || [];
+      const opts = shape.tool === "autolevels" ? autoLevelOptions(shape, resMin) : null;
+      const key = [first, last, lastBar[0], lastBar[2], lastBar[3], tz, resMin, JSON.stringify(shape.sessions || null), JSON.stringify(opts)].join("|");
+      const cached = sessionCalcCache.get(shape);
+      if (cached && cached.key === key) return cached.data;
+      const rows = readBars(tv, first, last);
+      const data = shape.tool === "autolevels" ? computeAutoLevels(rows, tz, opts) : computeSessionBoxes(rows, shape.sessions || DEFAULT_SESSIONS, tz);
+      sessionCalcCache.set(shape, { key, data });
+      return data;
+    }
+    function getAutoLevelsForAlerts(shape) {
+      const c = sessionCalcCache.get(shape);
+      return c && Array.isArray(c.data) ? c.data : [];
+    }
+    const pendingActions = /* @__PURE__ */ new Map();
+    let actionSeq = 0;
+    window.__nllActionResult = (r) => {
+      if (!r || !r.reqId) return;
+      const p = pendingActions.get(r.reqId);
+      if (!p) return;
+      pendingActions.delete(r.reqId);
+      clearTimeout(p.timer);
+      p.resolve({ ok: !!r.ok, message: String(r.message || "") });
+    };
+    function launcherActionsAvailable() {
+      return typeof window.tvDrawAction === "function";
+    }
+    function runLauncherAction(payload, timeoutMs = 3e4) {
+      if (!launcherActionsAvailable()) {
+        return Promise.resolve({ ok: false, message: tr("launcherRequired") });
+      }
+      const reqId = `a${Date.now().toString(36)}${(actionSeq++).toString(36)}`;
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          pendingActions.delete(reqId);
+          resolve({ ok: false, message: tr("actionTimeout") });
+        }, timeoutMs);
+        pendingActions.set(reqId, { resolve, timer });
+        try {
+          window.tvDrawAction(JSON.stringify(Object.assign({ req_id: reqId }, payload)));
+        } catch (e) {
+          clearTimeout(timer);
+          pendingActions.delete(reqId);
+          resolve({ ok: false, message: String(e && e.message ? e.message : e) });
+        }
+      });
+    }
+    function telegramTarget() {
+      const token = String(state.config.telegramToken || "").trim();
+      const chat = String(state.config.telegramChatId || "").trim();
+      return token && chat ? { token, chat } : null;
+    }
+    function sendTelegramText(text) {
+      const t = telegramTarget();
+      if (!t) return Promise.resolve({ ok: false, message: tr("telegramNotSet") });
+      return runLauncherAction({ action: "telegram", telegram: t, text });
+    }
+    let noticeWrap = null;
+    function showNotice(text, ok = true) {
+      if (!noticeWrap) {
+        noticeWrap = document.createElement("div");
+        noticeWrap.className = "tvd-alert-toast-wrap";
+        noticeWrap.style.bottom = "auto";
+        noticeWrap.style.top = "64px";
+        document.body.appendChild(noticeWrap);
+      }
+      const card = document.createElement("div");
+      card.className = "tvd-alert-toast";
+      card.style.borderLeft = `3px solid ${ok ? "#089981" : "#f23645"}`;
+      const body = document.createElement("div");
+      body.className = "tvd-alert-toast-msg";
+      body.textContent = text;
+      card.appendChild(body);
+      noticeWrap.appendChild(card);
+      setTimeout(() => {
+        if (card.parentNode) card.remove();
+      }, ok ? 5e3 : 9e3);
+    }
+    function pad2(n) {
+      return String(n).padStart(2, "0");
+    }
+    function journalPositionShape() {
+      const shapes = typeof getShapes === "function" ? getShapes() : [];
+      const sel = typeof getSelectedShape === "function" ? getSelectedShape() : null;
+      if (sel && (sel.tool === "long" || sel.tool === "short")) return sel;
+      for (let i = shapes.length - 1; i >= 0; i--) {
+        if (shapes[i].tool === "long" || shapes[i].tool === "short") return shapes[i];
+      }
+      return null;
+    }
+    function buildJournalNote(now) {
+      const symbol = state.ticker || "";
+      const res = typeof getCurrentResolution === "function" ? getCurrentResolution() : "";
+      const when = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+      const lines = [`# ${symbol} ${res}`.trim(), "", `- ${tr("journalTime")}: ${when}`];
+      const capLines = [`${symbol} ${res} · ${when}`];
+      const pos = journalPositionShape();
+      if (pos) {
+        const spec = getSymbolSpec();
+        const st = computePositionStats(pos, spec);
+        if (st) {
+          const d = Math.max(0, Math.min(8, Math.round(-Math.log10(st.tick))));
+          const side = st.isLong ? "LONG" : "SHORT";
+          lines.push(
+            `- ${tr("journalSide")}: ${side}`,
+            `- Entry: ${st.entry.toFixed(d)}`,
+            `- Stop: ${st.stop.toFixed(d)}`,
+            `- Target: ${st.target.toFixed(d)}`,
+            `- R/R: ${st.rr.toFixed(2)}`,
+            `- ${tr("positionSizeLabel")}: ${formatQty(st, spec)}`,
+            `- ${tr("riskLabel")}: ${st.lossAtStop.toFixed(2)} · ${tr("rewardLabel")}: ${st.profitAtTarget.toFixed(2)}`
+          );
+          capLines.push(`${side} @ ${st.entry.toFixed(d)} · SL ${st.stop.toFixed(d)} · TP ${st.target.toFixed(d)} · R/R ${st.rr.toFixed(2)} · ${formatQty(st, spec)}`);
+        }
+      }
+      lines.push("", `## ${tr("journalNotes")}`, "");
+      return { markdown: lines.join("\n"), caption: capLines.join("\n"), when };
+    }
+    function journalClip() {
+      const el = document.querySelector(".layout__area--center") || document.querySelector(".chart-container");
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width < 50 || r.height < 50) return null;
+      return { x: Math.max(0, r.left + window.scrollX), y: Math.max(0, r.top + window.scrollY), width: r.width, height: r.height };
+    }
+    async function takeJournalSnapshot() {
+      const now = /* @__PURE__ */ new Date();
+      const note = buildJournalNote(now);
+      const stem = `${note.when.replace(/:/g, "-")} ${state.ticker || "chart"} ${typeof getCurrentResolution === "function" ? getCurrentResolution() : ""}`.trim();
+      const t = state.config.journalToTelegram ? telegramTarget() : null;
+      showNotice(tr("journalSaving"));
+      const res = await runLauncherAction({
+        action: "journal",
+        clip: journalClip(),
+        file_stem: stem,
+        markdown: note.markdown,
+        caption: note.caption,
+        telegram: t
+      }, 45e3);
+      showNotice(res.ok ? `${tr("journalSaved")} ${res.message}` : res.message, res.ok);
+      return res;
     }
     const QR_GF_EXP = new Uint8Array(512);
     const QR_GF_LOG = new Uint8Array(256);
@@ -3875,6 +4425,8 @@
         anchoredvp: [['[data-name*="AnchoredVolumeProfile" i] svg', '[aria-label*="Anchored volume" i] svg'], `<line x1="6" y1="5" x2="6" y2="23"/><circle cx="6" cy="14" r="2"/><rect x="14" y="7" width="8" height="2.5"/><rect x="10" y="11" width="12" height="2.5"/><rect x="13" y="15" width="9" height="2.5"/>`],
         measure: [['[data-name*="PriceRange" i] svg', '[aria-label*="Price range" i] svg'], `<line x1="14" y1="5" x2="14" y2="23"/><polyline points="10.5 8.5 14 5 17.5 8.5"/><polyline points="10.5 19.5 14 23 17.5 19.5"/>`],
         daterange: [['[data-name*="DateRange" i] svg', '[aria-label*="Date range" i] svg'], `<line x1="5" y1="14" x2="23" y2="14"/><polyline points="8.5 10.5 5 14 8.5 17.5"/><polyline points="19.5 10.5 23 14 19.5 17.5"/>`],
+        sessions: [[], `<rect x="4" y="9" width="7" height="10" rx="1"/><rect x="13" y="6" width="5" height="8" rx="1"/><rect x="19.5" y="11" width="4.5" height="9" rx="1"/>`],
+        autolevels: [[], `<line x1="4" y1="8" x2="24" y2="8" stroke-dasharray="3 2"/><line x1="4" y1="20" x2="24" y2="20" stroke-dasharray="3 2"/><polyline points="5 17 10 12 14 15 19 10 23 13"/>`],
         datepricerange: [['[data-name*="DateAndPrice" i] svg', '[aria-label*="Date and price" i] svg'], `<rect x="6" y="6" width="16" height="16"/><line x1="6" y1="22" x2="22" y2="6"/>`],
         text: [['[data-name*="LineToolText" i] svg', '[aria-label="Text" i] svg'], `<path d="M8 7h12M14 7v14M10.5 21h7"/>`],
         textnote: [['[data-name*="TextNote" i] svg', '[aria-label*="Text note" i] svg'], `<circle cx="6.5" cy="20.5" r="2"/><line x1="8" y1="19" x2="14" y2="13"/><rect x="13" y="6.5" width="10.5" height="8" rx="2"/>`],
@@ -3898,7 +4450,7 @@
       { key: "grpLines", tools: ["trend", "ray", "infoline", "ext", "trendangle", "hline", "hray", "vline", "cross", "channel", "flatchannel", "disjointchannel", "regression", "pitchfork", "schiff", "modschiff", "inside"] },
       { key: "grpFibGann", tools: ["fibo", "fibext", "fibchannel", "fibfan", "fibarcs", "fibcircles", "fibspiral", "fibwedge", "fibtimeext", "pitchfan", "fibtime", "gannbox", "gannfixed", "gannsquare", "gannfan", "cyclic", "timecycles", "sineline"] },
       { key: "grpShapes", tools: ["box", "rotatedrect", "circle", "ellipse", "triangle", "arc", "curve", "doublecurve", "sector", "path", "polyline", "brush", "highlighter", "xabcd", "cypher", "abcd", "headshoulders", "threedrives", "elliott12345", "elliottabc", "elliottabcde", "elliottwxy", "elliottwxyxz"] },
-      { key: "grpTrading", tools: ["long", "short", "forecast", "anchoredvwap", "frvp", "anchoredvp", "barspattern", "ghostfeed", "measure", "daterange", "datepricerange"] },
+      { key: "grpTrading", tools: ["long", "short", "forecast", "anchoredvwap", "frvp", "anchoredvp", "barspattern", "ghostfeed", "measure", "daterange", "datepricerange", "sessions", "autolevels"] },
       { key: "grpAnnotation", tools: ["text", "textnote", "pricenote", "note", "table", "callout", "comment", "pricelabel", "signpost", "flag", "arrow", "arrowup", "arrowdown", "eraser"] }
     ];
     const TOOL_NAMES = {
@@ -3939,6 +4491,8 @@
       measure: "Price range",
       daterange: "Date range",
       datepricerange: "Date and price range",
+      sessions: "Sessions / Killzones",
+      autolevels: "Auto levels (PDH/PDL)",
       brush: "Brush",
       highlighter: "Highlighter",
       path: "Path",
@@ -6849,11 +7403,29 @@
           if (v > 0) s.accountSize = v;
         }));
       });
+      const spec = getSymbolSpec();
       ctx2.addRow(tr("lotSizeLabel"), (ctrl) => {
-        ctrl.appendChild(mkNum(s.lotSize ?? 1, "0.1", (v) => {
-          if (v > 0) s.lotSize = v;
-        }));
-      });
+        const inp = mkNum(lotSizeFor(s, spec), "1", (v) => {
+          if (v > 0) {
+            s.lotSize = v;
+            s.lotSizeMode = "manual";
+            sel.textContent = tr("manualLabel");
+          }
+        });
+        const sel = document.createElement("button");
+        sel.type = "button";
+        sel.className = "tvd-btn-sec";
+        sel.style.cssText = "min-width:74px;";
+        sel.textContent = s.lotSizeMode === "manual" ? tr("manualLabel") : tr("autoLabel");
+        sel.title = tr("lotSizeHelp");
+        sel.onclick = () => {
+          s.lotSizeMode = s.lotSizeMode === "manual" ? "auto" : "manual";
+          sel.textContent = s.lotSizeMode === "manual" ? tr("manualLabel") : tr("autoLabel");
+          inp.value = String(lotSizeFor(s, spec));
+        };
+        ctrl.appendChild(inp);
+        ctrl.appendChild(sel);
+      }, tr("lotSizeHelp"));
       ctx2.addRow(tr("riskLabel"), (ctrl) => {
         ctrl.appendChild(mkNum(s.riskVal ?? 25, "1", (v) => {
           if (v >= 0) s.riskVal = v;
@@ -6870,7 +7442,7 @@
       });
       ctx2.addRow(tr("entryPriceLabel"), (ctrl) => {
         const p0 = s.pts[0]?.price;
-        ctrl.appendChild(mkNum(p0 != null ? Number(p0.toFixed(2)) : "", "any", (v) => {
+        ctrl.appendChild(mkNum(p0 != null ? Number(p0.toFixed(Math.max(0, Math.min(8, Math.round(-Math.log10(tickSizeFor(s, spec))))))) : "", "any", (v) => {
           if (s.pts[0]) s.pts[0].price = v;
         }));
       });
@@ -6878,7 +7450,28 @@
         ctrl.appendChild(mkNum(s.leverage ?? 1e4, "1", (v) => {
           if (v > 0) s.leverage = v;
         }));
-      });
+      }, tr("leverageHelp"));
+      ctx2.addRow(tr("feePerLotLabel"), (ctrl) => {
+        ctrl.appendChild(mkNum(s.feePerLot ?? 0, "0.1", (v) => {
+          if (v >= 0) s.feePerLot = v;
+        }));
+      }, tr("feePerLotHelp"));
+      ctx2.addRow(tr("tickSizeLabel"), (ctrl) => {
+        const inp = mkNum(s.tickSizeOverride ?? "", "any", (v) => {
+          s.tickSizeOverride = v > 0 ? v : void 0;
+        });
+        inp.placeholder = String(spec.tickSize);
+        ctrl.appendChild(inp);
+      }, tr("tickSizeHelp"));
+      {
+        const st = computePositionStats(s, spec);
+        if (st) {
+          const info = document.createElement("div");
+          info.style.cssText = "font-size:12px;color:#b2b5be;margin:4px 0 2px;line-height:1.5;";
+          info.textContent = `${tr("positionSizeLabel")}: ${formatQty(st, spec)} · ${tr("riskLabel")}: ${st.lossAtStop.toFixed(2)} · ${tr("rewardLabel")}: ${st.profitAtTarget.toFixed(2)}` + (st.limitedByLeverage ? ` · ${tr("leverageCapped")}` : "") + (spec.known ? "" : ` · ${tr("specUnknown")}`);
+          ctx2.body.appendChild(info);
+        }
+      }
       const addSec = (title) => {
         const h = document.createElement("div");
         h.style.cssText = "font-size:11px;font-weight:700;color:#787b86;letter-spacing:0.6px;margin:8px 0 2px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08);";
@@ -6891,15 +7484,17 @@
       const riskAbs = entryP != null && slP != null ? Math.abs(entryP - slP) : null;
       const tpAbs = riskAbs != null ? riskAbs * rr : null;
       const tpP = entryP != null && tpAbs != null ? isLong ? entryP + tpAbs : entryP - tpAbs : null;
+      const tick = tickSizeFor(s, spec);
+      const digits = Math.max(0, Math.min(8, Math.round(-Math.log10(tick))));
       addSec(tr("profitLevelHeader"));
       ctx2.addRow(tr("ticksLabel"), (ctrl) => {
-        const tVal = tpAbs != null ? Math.round(tpAbs * 4) : "";
+        const tVal = tpAbs != null ? Math.round(tpAbs / tick) : "";
         ctrl.appendChild(mkNum(tVal, "1", (v) => {
-          if (riskAbs && riskAbs > 0 && v > 0) s.rrRatio = Math.max(0.01, v / 4 / riskAbs);
+          if (riskAbs && riskAbs > 0 && v > 0) s.rrRatio = Math.max(0.01, v * tick / riskAbs);
         }));
       });
       ctx2.addRow(tr("priceLabel"), (ctrl) => {
-        ctrl.appendChild(mkNum(tpP != null ? Number(tpP.toFixed(2)) : "", "any", (v) => {
+        ctrl.appendChild(mkNum(tpP != null ? Number(tpP.toFixed(digits)) : "", "any", (v) => {
           if (entryP != null && riskAbs && riskAbs > 0) {
             const dist = isLong ? v - entryP : entryP - v;
             if (dist > 0) s.rrRatio = Math.max(0.01, dist / riskAbs);
@@ -6908,15 +7503,15 @@
       });
       addSec(tr("stopLevelHeader"));
       ctx2.addRow(tr("ticksLabel"), (ctrl) => {
-        const sVal = riskAbs != null ? Math.round(riskAbs * 4) : "";
+        const sVal = riskAbs != null ? Math.round(riskAbs / tick) : "";
         ctrl.appendChild(mkNum(sVal, "1", (v) => {
           if (entryP != null && v > 0 && s.pts[1]) {
-            s.pts[1].price = isLong ? entryP - v / 4 : entryP + v / 4;
+            s.pts[1].price = isLong ? entryP - v * tick : entryP + v * tick;
           }
         }));
       });
       ctx2.addRow(tr("priceLabel"), (ctrl) => {
-        ctrl.appendChild(mkNum(slP != null ? Number(slP.toFixed(2)) : "", "any", (v) => {
+        ctrl.appendChild(mkNum(slP != null ? Number(slP.toFixed(digits)) : "", "any", (v) => {
           if (s.pts[1]) s.pts[1].price = v;
         }));
       });
@@ -7161,6 +7756,132 @@
     for (const t of ["measure", "daterange", "datepricerange"]) {
       SHAPE_STYLE_PANELS[t] = renderRangePanel;
     }
+    function addTzSelect(ctx2, s) {
+      ctx2.addRow(tr("timezoneLabel"), (ctrl) => {
+        ctx2.addCustomSelect(
+          ctrl,
+          SESSION_TIMEZONES.map((z) => ({ value: z, label: z.replace(/_/g, " ") })),
+          s.sessTz || "America/New_York",
+          (v) => {
+            s.sessTz = v;
+          },
+          "flex:1;"
+        );
+      }, tr("timezoneHelp"));
+    }
+    SHAPE_INPUT_PANELS.sessions = (ctx2, s) => {
+      if (!Array.isArray(s.sessions)) s.sessions = DEFAULT_SESSIONS.map((x) => ({ ...x }));
+      addTzSelect(ctx2, s);
+      for (const sess of s.sessions) {
+        ctx2.addRow("", (ctrl) => {
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.className = "tvd-checkbox";
+          cb.checked = sess.on !== false;
+          cb.onchange = () => {
+            sess.on = cb.checked;
+          };
+          const name = document.createElement("input");
+          name.type = "text";
+          name.className = "tvd-input";
+          name.style.cssText = "width:92px;";
+          name.value = sess.name;
+          name.onchange = () => {
+            sess.name = name.value.trim() || sess.name;
+          };
+          const mkTime = (val, onCh) => {
+            const t = document.createElement("input");
+            t.type = "time";
+            t.className = "tvd-input";
+            t.style.cssText = "width:84px;";
+            t.value = val;
+            t.onchange = () => {
+              if (/^\d{2}:\d{2}$/.test(t.value)) onCh(t.value);
+            };
+            return t;
+          };
+          ctrl.appendChild(cb);
+          ctrl.appendChild(name);
+          ctrl.appendChild(mkTime(sess.start, (v) => {
+            sess.start = v;
+          }));
+          ctrl.appendChild(mkTime(sess.end, (v) => {
+            sess.end = v;
+          }));
+          ctx2.addColorInput(ctrl, sess.color, void 0, (c) => {
+            sess.color = c;
+          });
+        });
+      }
+      ctx2.addCheckRow(tr("sessionLabelsLabel"), s.sessLabels !== false, (v) => {
+        s.sessLabels = v;
+      });
+      ctx2.addRow(tr("opacityLabel"), (ctrl) => {
+        const rng = document.createElement("input");
+        rng.type = "range";
+        rng.className = "tvd-alpha-slider";
+        rng.min = "0.02";
+        rng.max = "0.6";
+        rng.step = "0.02";
+        rng.value = String(s.sessOpacity ?? 0.12);
+        rng.oninput = () => {
+          s.sessOpacity = Number(rng.value);
+        };
+        ctrl.appendChild(rng);
+      });
+      const reset = document.createElement("button");
+      reset.type = "button";
+      reset.className = "tvd-btn-sec";
+      reset.textContent = tr("sessionsResetIct");
+      reset.onclick = () => {
+        s.sessions = DEFAULT_SESSIONS.map((x) => ({ ...x }));
+        s.sessTz = "America/New_York";
+        renderSettingsModal();
+      };
+      ctx2.body.appendChild(reset);
+    };
+    SHAPE_STYLE_PANELS.sessions = (ctx2, s) => SHAPE_INPUT_PANELS.sessions(ctx2, s);
+    SHAPE_INPUT_PANELS.autolevels = (ctx2, s) => {
+      addTzSelect(ctx2, s);
+      const rows = [
+        ["lvPd", tr("lvPdLabel"), true, ["pdh", "pdl"]],
+        ["lvPw", tr("lvPwLabel"), true, ["pwh", "pwl"]],
+        ["lvDayOpen", tr("lvDayOpenLabel"), true, ["do"]],
+        ["lvWeekOpen", tr("lvWeekOpenLabel"), false, ["wo"]]
+      ];
+      for (const [key, label, defOn, colorKeys] of rows) {
+        ctx2.addRow(label, (ctrl) => {
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.className = "tvd-checkbox";
+          cb.checked = defOn ? s[key] !== false : !!s[key];
+          cb.onchange = () => {
+            s[key] = cb.checked;
+          };
+          ctrl.appendChild(cb);
+          for (const ck of colorKeys) {
+            const def = /h$/.test(ck) ? "#089981" : /l$/.test(ck) ? "#f23645" : s.color || "#787b86";
+            ctx2.addColorInput(ctrl, s.lvColors && s.lvColors[ck] || def, void 0, (c) => {
+              s.lvColors = Object.assign({}, s.lvColors, { [ck]: c });
+            });
+          }
+        });
+      }
+      const hint = document.createElement("div");
+      hint.style.cssText = "font-size:11.5px;color:#787b86;margin-top:6px;line-height:1.45;";
+      hint.textContent = tr("autoLevelsHint");
+      ctx2.body.appendChild(hint);
+    };
+    SHAPE_STYLE_PANELS.autolevels = (ctx2, s) => {
+      ctx2.addRow(tr("lineLabel"), (ctrl) => {
+        addLineWidthPicker(ctrl, s.lineWidth || 1, (w) => {
+          s.lineWidth = w;
+        });
+        addLineStylePicker(ctrl, s.lineStyle || "dash", (st) => {
+          s.lineStyle = st;
+        });
+      });
+    };
     const modalBackdrop = document.createElement("div");
     modalBackdrop.className = "tvd-modal-backdrop";
     const modal = document.createElement("div");
@@ -7535,7 +8256,8 @@
         toggleMagnet: tr("scToggleMagnet"),
         toggleLockAll: tr("scToggleLockAll"),
         toggleHideAll: tr("scToggleHideAll"),
-        openSettings: tr("scOpenSettings")
+        openSettings: tr("scOpenSettings"),
+        journalSnapshot: tr("scJournalSnapshot")
       };
       const addShortcutRow = (id, label, removable) => {
         addRow(label, (ctrl) => {
@@ -7690,6 +8412,53 @@
         b.onclick = onClick;
         return b;
       };
+      addSection(tr("secTelegram"));
+      addRow(tr("telegramTokenLabel"), (ctrl) => {
+        const inp = document.createElement("input");
+        inp.type = "password";
+        inp.className = "tvd-input";
+        inp.style.cssText = "flex:1;min-width:0;";
+        inp.placeholder = "123456789:AA...";
+        inp.autocomplete = "off";
+        inp.value = state.config.telegramToken || "";
+        inp.onchange = () => {
+          state.config.telegramToken = inp.value.trim();
+        };
+        ctrl.appendChild(inp);
+      }, tr("telegramTokenHelp"));
+      addRow(tr("telegramChatLabel"), (ctrl) => {
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.className = "tvd-input";
+        inp.style.cssText = "flex:1;min-width:0;";
+        inp.placeholder = "123456789";
+        inp.value = state.config.telegramChatId || "";
+        inp.onchange = () => {
+          state.config.telegramChatId = inp.value.trim();
+        };
+        ctrl.appendChild(inp);
+        const b = mkActionBtn(tr("telegramTest"), "tvd-btn-sec", async () => {
+          b.disabled = true;
+          const r = await sendTelegramText(`✅ NoLineLimit-Plus: ${tr("telegramTestMessage")} (${state.ticker || ""})`);
+          b.disabled = false;
+          showNotice(r.ok ? tr("telegramTestOk") : r.message, r.ok);
+        });
+        ctrl.appendChild(b);
+      }, tr("telegramChatHelp"));
+      addRow(tr("journalToTelegramLabel"), (ctrl) => {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "tvd-checkbox";
+        cb.checked = !!state.config.journalToTelegram;
+        cb.onchange = () => {
+          state.config.journalToTelegram = cb.checked;
+        };
+        ctrl.appendChild(cb);
+        const b = mkActionBtn(tr("journalNow"), "tvd-btn-sec", () => {
+          takeJournalSnapshot();
+        });
+        ctrl.appendChild(b);
+      }, tr("journalHelp"));
       addSection(tr("secSyncServer"));
       addRow(tr("syncServerLabel"), (ctrl) => {
         const inp = document.createElement("input");
@@ -8994,7 +9763,8 @@
         playSound: existing.playSound !== false,
         sound: existing.sound || "beep",
         browserNotif: !!existing.browserNotif,
-        webhookUrl: existing.webhookUrl || ""
+        webhookUrl: existing.webhookUrl || "",
+        telegram: existing.telegram !== false
       };
       modal.className = "tvd-modal";
       modal.innerHTML = "";
@@ -9148,6 +9918,9 @@
           draft.browserNotif = v;
         }
       });
+      addChk(tr("alertTelegram"), draft.telegram, (v) => {
+        draft.telegram = v;
+      });
       addField(tr("alertWebhook"), (ctrl) => {
         const wh = document.createElement("input");
         wh.type = "text";
@@ -9263,7 +10036,7 @@
       }
       return null;
     }
-    const SINGLE_PT_MOVE_TOOLS = /* @__PURE__ */ new Set(["text", "note", "comment", "pricelabel", "signpost", "flag", "table"]);
+    const SINGLE_PT_MOVE_TOOLS = /* @__PURE__ */ new Set(["text", "note", "comment", "pricelabel", "signpost", "flag", "table", "sessions", "autolevels"]);
     const BOX_BOUNDS_TOOLS = /* @__PURE__ */ new Set(["box", "ellipse", "measure", "daterange", "datepricerange", "gannbox", "gannfixed", "gannsquare"]);
     function getLongShortBounds(a, b, rrRatio, isLong) {
       const x = Math.min(a.x, b.x);
@@ -9693,6 +10466,17 @@
           const ly = c.y + l * span;
           if (Math.abs(sy - ly) < 6 && sx >= c.x - 6 && sx <= x2 + 6) return true;
         }
+      }
+      if (shape.tool === "sessions" || shape.tool === "autolevels") {
+        const hits = typeof sessionHitCache !== "undefined" && sessionHitCache.get(shape) || [];
+        if (shape.tool === "autolevels") return hits.some((h) => Math.abs(sy - h.y) < 6 && sx >= h.x0 - 6);
+        return hits.some((h) => {
+          const inX = sx >= h.x0 - 5 && sx <= h.x1 + 5;
+          const inY = sy >= h.y0 - 5 && sy <= h.y1 + 5;
+          const onEdge = inX && inY && (Math.abs(sx - h.x0) < 5 || Math.abs(sx - h.x1) < 5 || Math.abs(sy - h.y0) < 5 || Math.abs(sy - h.y1) < 5);
+          const onLabel = h.labelW > 0 && sx >= h.x0 && sx <= h.x0 + h.labelW && sy >= h.y0 - 16 && sy <= h.y0;
+          return onEdge || onLabel;
+        });
       }
       const drawnHit = hitTestDrawnGeometry(shape, pts, a, b, sx, sy);
       if (drawnHit === true) return true;
@@ -10320,17 +11104,19 @@
       ctx.stroke();
       const entryP = shape.pts[0]?.price;
       const slP = shape.pts[1]?.price;
-      const riskAbs = entryP != null && slP != null ? Math.abs(entryP - slP) : null;
-      const tpAbs = riskAbs != null ? riskAbs * rr : null;
-      const pctTp = entryP && tpAbs != null ? tpAbs / entryP * 100 : null;
-      const pctSl = entryP && riskAbs != null ? riskAbs / entryP * 100 : null;
-      const tpTicks = tpAbs != null ? Math.round(tpAbs * 4) : null;
-      const slTicks = riskAbs != null ? Math.round(riskAbs * 4) : null;
+      const spec = getSymbolSpec();
+      const st = computePositionStats(shape, spec);
+      const riskAbs = st ? st.dist : null;
+      const tpAbs = st ? st.dist * rr : null;
+      const pctTp = st ? st.targetPct : null;
+      const pctSl = st ? st.stopPct : null;
+      const tpTicks = st ? st.targetTicks : null;
+      const slTicks = st ? st.stopTicks : null;
       const acct = shape.accountSize ?? 1e3;
-      const rVal = shape.riskVal ?? 25;
-      const slUsd = (shape.riskType || "%") === "%" ? acct * rVal / 100 : rVal;
-      const tpUsd = slUsd * rr;
-      const qty = riskAbs && riskAbs > 0 ? slUsd / riskAbs : 0;
+      const pd = (v) => spec.tickSize > 0 ? Math.max(0, Math.min(8, Math.round(-Math.log10(spec.tickSize)))) : 2;
+      const priceDigits = pd();
+      const fmtP = (v) => v.toFixed(priceDigits);
+      const money = (v) => Math.abs(v) >= 1e3 ? Math.round(v).toLocaleString() : v.toFixed(2);
       const fSz = shape.fontSize || 12;
       const txtCol = shape.textColor || "#ffffff";
       const drawBadge = (cx, by, bg, lines, borderCol) => {
@@ -10357,11 +11143,15 @@
         ctx.textAlign = "start";
       };
       if (shape.alwaysShowStats || isHovered || isDrafting) {
-        const tpLabel = tpAbs != null ? shape.compactStats ? `${tpAbs.toFixed(2)} (${pctTp.toFixed(2)}%)` : `Target: ${tpAbs.toFixed(2)} (${pctTp.toFixed(3)}%) ${tpTicks}, Amount: ${Math.round(acct + tpUsd)}` : "Target";
-        const slLabel = riskAbs != null ? shape.compactStats ? `${riskAbs.toFixed(2)} (${pctSl.toFixed(2)}%)` : `Stop: ${riskAbs.toFixed(2)} (${pctSl.toFixed(3)}%) ${slTicks}, Amount: ${Math.round(acct - slUsd)}` : "Stop";
+        const tpLabel = tpAbs != null ? shape.compactStats ? `${fmtP(tpAbs)} (${pctTp.toFixed(2)}%)` : `Target: ${fmtP(tpAbs)} (${pctTp.toFixed(3)}%) ${tpTicks}, Amount: ${money(st.balanceAtTarget)}` : "Target";
+        const slLabel = riskAbs != null ? shape.compactStats ? `${fmtP(riskAbs)} (${pctSl.toFixed(2)}%)` : `Stop: ${fmtP(riskAbs)} (${pctSl.toFixed(3)}%) ${slTicks}, Amount: ${money(st.balanceAtStop)}` : "Stop";
         drawBadge(x + w / 2, isLong ? tpY - (fSz + 16) : tpY + tpPx + 4, tCol, [tpLabel]);
         drawBadge(x + w / 2, isLong ? slY + riskPx + 4 : slY - (fSz + 16), sCol, [slLabel]);
-        const midLines = shape.compactStats ? [`R/R: ${rr.toFixed(2)}`] : [`Open PnL: ${tpUsd.toFixed(2)}, Qty: ${qty.toFixed(3)}`, `Risk/reward ratio: ${rr.toFixed(2)}`];
+        const midLines = shape.compactStats ? [`R/R: ${rr.toFixed(2)} · ${formatQty(st, spec)}`] : [
+          `Qty: ${formatQty(st, spec)}${st && st.limitedByLeverage ? " (leverage cap)" : ""}`,
+          `Risk: ${st ? money(st.lossAtStop) : "-"}  Reward: ${st ? money(st.profitAtTarget) : "-"}`,
+          `Risk/reward ratio: ${rr.toFixed(2)}`
+        ];
         drawBadge(x + w / 2, a.y - (midLines.length * (fSz + 4) + 8) / 2, tCol, midLines, "#ffffff");
       }
       if (shape.showEndpointPrices !== false && state.config.showPriceLabels && entryP != null && slP != null) {
@@ -10374,6 +11164,7 @@
       }
     }
     function drawSelectionHandles(shape, pts, a, b, isSelected) {
+      if (shape.tool === "sessions" || shape.tool === "autolevels") return;
       ctx.globalAlpha = 1;
       ctx.setLineDash([]);
       ctx.fillStyle = "#131722";
@@ -12853,6 +13644,76 @@
           ctx.restore();
           break;
         }
+        case "sessions": {
+          const tv = frameTv || tvChart();
+          const hits = [];
+          sessionHitCache.set(shape, hits);
+          const resMin = resolutionMinutes(getCurrentResolution());
+          if (!tv || resMin >= 1440) break;
+          const boxes = getSessionToolData(shape, tv, chartRect.width);
+          const bw = Math.abs(tv.ts.indexToCoordinate(1) - tv.ts.indexToCoordinate(0)) || 6;
+          const op = shape.sessOpacity ?? 0.12;
+          ctx.setLineDash([]);
+          ctx.lineWidth = 1;
+          ctx.font = `600 11px ${UI_FONT_STACK}`;
+          ctx.textBaseline = "bottom";
+          for (const bx of boxes) {
+            const x0 = tv.ts.indexToCoordinate(bx.i0) - bw / 2;
+            const x1 = tv.ts.indexToCoordinate(bx.i1) + bw / 2;
+            if (!Number.isFinite(x0) || !Number.isFinite(x1) || x1 < 0 || x0 > chartRect.width) continue;
+            const yH = tv.ps.priceToCoordinate(bx.high, tv.fv);
+            const yL = tv.ps.priceToCoordinate(bx.low, tv.fv);
+            const y0 = Math.min(yH, yL);
+            const h = Math.max(1, Math.abs(yL - yH));
+            ctx.globalAlpha = op;
+            ctx.fillStyle = bx.color;
+            ctx.fillRect(x0, y0, x1 - x0, h);
+            ctx.globalAlpha = Math.min(1, op * 5);
+            ctx.strokeStyle = bx.color;
+            ctx.strokeRect(x0, y0, x1 - x0, h);
+            let labelW = 0;
+            if (shape.sessLabels !== false) {
+              ctx.globalAlpha = 0.95;
+              ctx.fillStyle = bx.color;
+              ctx.fillText(bx.name, x0 + 3, y0 - 3);
+              labelW = ctx.measureText(bx.name).width + 6;
+            }
+            hits.push({ x0, y0, x1, y1: y0 + h, labelW });
+          }
+          ctx.textBaseline = "alphabetic";
+          break;
+        }
+        case "autolevels": {
+          const tv = frameTv || tvChart();
+          const hits = [];
+          sessionHitCache.set(shape, hits);
+          if (!tv) break;
+          const levels = getSessionToolData(shape, tv, chartRect.width);
+          ctx.font = `600 11px ${UI_FONT_STACK}`;
+          ctx.textBaseline = "middle";
+          ctx.lineWidth = shape.lineWidth || 1;
+          for (const lv of levels) {
+            const y = tv.ps.priceToCoordinate(lv.price, tv.fv);
+            if (!Number.isFinite(y)) continue;
+            const xs = Math.max(0, tv.ts.indexToCoordinate(lv.i0));
+            const lc = shape.lvColors && shape.lvColors[lv.key] || (/h$/.test(lv.key) ? "#089981" : /l$/.test(lv.key) ? "#f23645" : col);
+            ctx.strokeStyle = lc;
+            ctx.fillStyle = lc;
+            setLineDash(shape.lineStyle || "dash");
+            ctx.beginPath();
+            ctx.moveTo(xs, y);
+            ctx.lineTo(chartRect.width, y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            const txt = `${lv.label} ${formatAnnotationPrice(lv.price)}`;
+            const tw = ctx.measureText(txt).width;
+            ctx.fillText(txt, chartRect.width - tw - 70, y - 8);
+            if (state.config.showPriceLabels && shape.showEndpointPrices !== false) drawAxisPriceTag(y, lv.price, lc);
+            hits.push({ y, x0: xs, x1: chartRect.width });
+          }
+          ctx.textBaseline = "alphabetic";
+          break;
+        }
         case "polyline":
         case "pattern":
         case "xabcd":
@@ -13517,7 +14378,7 @@
         if (!state.config.stayInDrawingMode) selectTool("cursor");
         return;
       }
-      if (["hline", "hray", "vline", "cross", "arrowup", "arrowdown", "pricelabel", "anchoredvwap", "anchoredvp", "text", "note", "comment", "signpost", "flag", "table"].includes(state.tool)) {
+      if (["hline", "hray", "vline", "cross", "arrowup", "arrowdown", "pricelabel", "anchoredvwap", "anchoredvp", "text", "note", "comment", "signpost", "flag", "table", "sessions", "autolevels"].includes(state.tool)) {
         pushHistory();
         const placePt = state.tool === "signpost" ? snapSignpostToCandle(rawX, rawY) : { x, y };
         const s2 = buildShapeFromPreset(state.tool, [toChartPt(placePt.x, placePt.y)]);
@@ -14211,6 +15072,12 @@
           e.preventDefault();
           e.stopImmediatePropagation();
           openSettingsModal(null);
+          return;
+        }
+        if (matchSc("journalSnapshot")) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          takeJournalSnapshot();
           return;
         }
         if (matchSc("toggleStay")) {
@@ -14909,6 +15776,9 @@
       },
       openSettings: () => {
         openSettingsModal(getSelectedShape());
+      },
+      journalSnapshot: () => {
+        takeJournalSnapshot();
       },
       openQrShare: () => {
         if (typeof openQrShareModal === "function") openQrShareModal();

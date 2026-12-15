@@ -1,3 +1,4 @@
+use crate::actions::{self, ActionRequest};
 use crate::config::storage_path;
 use crate::launcher::{spawn_launch_tradingview, web_cdp_port};
 use crate::platform::is_tradingview_process_running;
@@ -5,7 +6,7 @@ use crate::state::{LogLevel, SharedState};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 use tokio::sync::Mutex;
@@ -120,13 +121,14 @@ async fn attach_and_inject(
         json!({ "id": next_id + 1, "method": "Runtime.enable" }),
         json!({ "id": next_id + 2, "method": "Runtime.addBinding", "params": { "name": "tvDrawBridge" } }),
         json!({ "id": next_id + 3, "method": "Runtime.addBinding", "params": { "name": "tvDrawLog" } }),
+        json!({ "id": next_id + 4, "method": "Runtime.addBinding", "params": { "name": "tvDrawAction" } }),
         json!({
-            "id": next_id + 4,
+            "id": next_id + 5,
             "method": "Page.addScriptToEvaluateOnNewDocument",
             "params": { "source": bootstrap }
         }),
     ];
-    next_id += 5;
+    next_id += 6;
 
     for cmd in init_cmds {
         if let Err(e) = write.send(Message::Text(cmd.to_string())).await {
@@ -159,6 +161,11 @@ async fn attach_and_inject(
         st.log(LogLevel::Success, "CDP", format!("Injected: {} ({})", target.title, target.url));
     }
 
+    // Journal screenshots waiting for their Page.captureScreenshot response, by command id.
+    let mut pending_captures: HashMap<u64, ActionRequest> = HashMap::new();
+    let http = actions::http_client();
+    next_id += 1;
+
     while let Some(msg) = read.next().await {
         let txt = match msg {
             Ok(Message::Text(t)) => t,
@@ -173,6 +180,19 @@ async fn attach_and_inject(
         let Ok(val) = serde_json::from_str::<Value>(&txt) else {
             continue;
         };
+        // Response to a screenshot we requested for a journal entry.
+        if let Some(id) = val.get("id").and_then(|i| i.as_u64()) {
+            if let Some(req) = pending_captures.remove(&id) {
+                let outcome = finish_journal(&http, req.clone(), &val).await;
+                let req_id = match &req {
+                    ActionRequest::Journal { req_id, .. } | ActionRequest::Telegram { req_id, .. } => req_id.clone(),
+                };
+                log_action(&shared, "JOURNAL", &outcome);
+                let _ = write.send(Message::Text(action_result_cmd(next_id, &req_id, &outcome).to_string())).await;
+                next_id += 1;
+                continue;
+            }
+        }
         if val.get("method").and_then(|m| m.as_str()) == Some("Runtime.bindingCalled") {
             let params = &val["params"];
             let bname = params.get("name").and_then(|n| n.as_str());
@@ -191,6 +211,35 @@ async fn attach_and_inject(
                         }
                     }
                 }
+            } else if bname == Some("tvDrawAction") {
+                let payload = params.get("payload").and_then(|p| p.as_str()).unwrap_or("");
+                match serde_json::from_str::<ActionRequest>(payload) {
+                    Ok(ActionRequest::Telegram { req_id, telegram, text }) => {
+                        let outcome = actions::telegram_send_message(&http, &telegram, &text)
+                            .await
+                            .map(|_| "Telegram message sent".to_string());
+                        log_action(&shared, "TELEGRAM", &outcome);
+                        let _ = write.send(Message::Text(action_result_cmd(next_id, &req_id, &outcome).to_string())).await;
+                        next_id += 1;
+                    }
+                    Ok(req @ ActionRequest::Journal { .. }) => {
+                        let clip = match &req {
+                            ActionRequest::Journal { clip: Some(c), .. } if c.width > 1.0 && c.height > 1.0 => Some(json!({
+                                "x": c.x, "y": c.y, "width": c.width, "height": c.height, "scale": 1
+                            })),
+                            _ => None,
+                        };
+                        let mut params = json!({ "format": "png", "fromSurface": true });
+                        if let Some(c) = clip {
+                            params["clip"] = c;
+                        }
+                        let cmd = json!({ "id": next_id, "method": "Page.captureScreenshot", "params": params });
+                        pending_captures.insert(next_id, req);
+                        next_id += 1;
+                        let _ = write.send(Message::Text(cmd.to_string())).await;
+                    }
+                    Err(e) => log_action(&shared, "ACTION", &Err(format!("bad request: {e}"))),
+                }
             } else if bname == Some("tvDrawLog") {
                 if let Some(payload) = params.get("payload").and_then(|p| p.as_str()) {
                     if let Ok(mut st) = shared.lock() {
@@ -206,6 +255,49 @@ async fn attach_and_inject(
         st.connected_count = st.connected_count.saturating_sub(1);
         st.log(LogLevel::Warn, "CDP", format!("Detached: {}", target.title));
     }
+}
+
+fn log_action(shared: &Arc<StdMutex<SharedState>>, tag: &str, outcome: &Result<String, String>) {
+    if let Ok(mut st) = shared.lock() {
+        match outcome {
+            Ok(m) => st.log(LogLevel::Success, tag, m.clone()),
+            Err(e) => st.log(LogLevel::Error, tag, e.clone()),
+        }
+    }
+}
+
+/// Runtime.evaluate that reports an action outcome back to the overlay.
+fn action_result_cmd(id: u64, req_id: &str, outcome: &Result<String, String>) -> Value {
+    let (ok, msg) = match outcome {
+        Ok(m) => (true, m.as_str()),
+        Err(e) => (false, e.as_str()),
+    };
+    let arg = json!({ "reqId": req_id, "ok": ok, "message": msg });
+    json!({
+        "id": id,
+        "method": "Runtime.evaluate",
+        "params": { "expression": format!("window.__nllActionResult && window.__nllActionResult({arg})") }
+    })
+}
+
+async fn finish_journal(http: &reqwest::Client, req: ActionRequest, resp: &Value) -> Result<String, String> {
+    let ActionRequest::Journal { file_stem, markdown, caption, telegram, .. } = req else {
+        return Err("unexpected request".into());
+    };
+    if let Some(err) = resp.get("error") {
+        return Err(format!("screenshot failed: {err}"));
+    }
+    let data = resp["result"]["data"].as_str().ok_or("screenshot returned no data")?;
+    let png = actions::b64_decode(data).ok_or("screenshot data is not valid base64")?;
+    let path = actions::save_journal(&file_stem, &png, &markdown).await?;
+    let mut msg = format!("Saved {}", path.display());
+    if let Some(t) = telegram.filter(|t| t.is_set()) {
+        match actions::telegram_send_photo(http, &t, &caption, &png).await {
+            Ok(()) => msg.push_str(" · sent to Telegram"),
+            Err(e) => msg.push_str(&format!(" · Telegram failed: {e}")),
+        }
+    }
+    Ok(msg)
 }
 
 pub fn start_cdp_watcher(shared: Arc<StdMutex<SharedState>>, start_hidden: bool) {

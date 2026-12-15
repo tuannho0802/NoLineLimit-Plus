@@ -575,7 +575,7 @@ overlay.addEventListener("mousedown", (e) => {
     return;
   }
 
-  if (["hline", "hray", "vline", "cross", "arrowup", "arrowdown", "pricelabel", "anchoredvwap", "anchoredvp", "text", "note", "comment", "signpost", "flag", "table"].includes(state.tool)) {
+  if (["hline", "hray", "vline", "cross", "arrowup", "arrowdown", "pricelabel", "anchoredvwap", "anchoredvp", "text", "note", "comment", "signpost", "flag", "table", "sessions", "autolevels"].includes(state.tool)) {
     pushHistory();
     const placePt = state.tool === "signpost" ? snapSignpostToCandle(rawX, rawY) : { x, y };
     const s = buildShapeFromPreset(state.tool, [toChartPt(placePt.x, placePt.y)]);
@@ -1294,6 +1294,12 @@ window.addEventListener(
       openSettingsModal(null);
       return;
     }
+    if (matchSc("journalSnapshot")) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      takeJournalSnapshot();
+      return;
+    }
     if (matchSc("toggleStay")) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -2006,6 +2012,9 @@ window.__TV_DRAW_PRO__ = {
   },
   openSettings: () => {
     openSettingsModal(getSelectedShape());
+  },
+  journalSnapshot: () => {
+    takeJournalSnapshot();
   },
   openQrShare: () => {
     if (typeof openQrShareModal === "function") openQrShareModal();
