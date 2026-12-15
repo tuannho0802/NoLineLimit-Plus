@@ -476,7 +476,7 @@
       popover.style.maxHeight = "260px";
       popover.style.overflowY = "auto";
       const available = Object.keys(TOOL_NAMES).filter(
-        (tid) => tid !== "cursor" && state.config.shortcuts[tid] === undefined
+        (tid) => tid !== "cursor" && state.config.shortcuts[tid] === undefined && isToolEnabled(tid)
       );
       if (!available.length) {
         const empty = document.createElement("div");

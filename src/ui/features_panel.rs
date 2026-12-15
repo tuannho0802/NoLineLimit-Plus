@@ -84,8 +84,8 @@ impl NoLineLimitApp {
             ui.label(
                 egui::RichText::new(tr(
                     vi,
-                    "Everything here is off by default so drawing stays clean. Changes apply to TradingView immediately.",
-                    "Mặc định tắt hết để việc vẽ phân tích không bị rối. Bật/tắt có hiệu lực ngay trên TradingView.",
+                    "Everything here is off by default so drawing stays clean. Changes apply to TradingView immediately. Settings of each add-on open from the ⊕ button in the overlay's status bar; Auto FVG / Order Blocks appears in the tool list.",
+                    "Mặc định tắt hết để việc vẽ phân tích không bị rối. Bật/tắt có hiệu lực ngay trên TradingView. Cài đặt của từng tính năng mở từ nút ⊕ trên thanh trạng thái của overlay; FVG / Order Block tự động nằm trong danh sách công cụ.",
                 ))
                 .size(11.0)
                 .color(theme::TEXT_MUTED),

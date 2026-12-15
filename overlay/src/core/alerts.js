@@ -2,7 +2,7 @@
   const ALERT_CHANNEL_TOOLS = new Set(["channel", "flatchannel", "disjointchannel", "box", "long", "short", "measure", "datepricerange"]);
 
   function isAlertSupportedTool(tool) {
-    return ALERT_LINE_TOOLS.has(tool) || ALERT_CHANNEL_TOOLS.has(tool) || tool === "autolevels";
+    return ALERT_LINE_TOOLS.has(tool) || ALERT_CHANNEL_TOOLS.has(tool) || tool === "autolevels" || tool === "autofvg";
   }
 
   function isAlertChannelTool(tool) {
@@ -12,6 +12,10 @@
   function getShapeAlertBoundsAtTime(shape, t) {
     if (shape && shape.tool === "autolevels") {
       const lv = typeof getAutoLevelsForAlerts === "function" ? getAutoLevelsForAlerts(shape) : [];
+      return lv.length ? { type: "levels", levels: lv } : null;
+    }
+    if (shape && shape.tool === "autofvg") {
+      const lv = typeof getFvgAlertLevels === "function" ? getFvgAlertLevels(shape) : [];
       return lv.length ? { type: "levels", levels: lv } : null;
     }
     if (!shape || !Array.isArray(shape.pts) || !shape.pts.length) return null;

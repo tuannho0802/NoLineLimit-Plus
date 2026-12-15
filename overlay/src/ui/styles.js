@@ -119,6 +119,7 @@
       daterange: [['[data-name*="DateRange" i] svg', '[aria-label*="Date range" i] svg'], `<line x1="5" y1="14" x2="23" y2="14"/><polyline points="8.5 10.5 5 14 8.5 17.5"/><polyline points="19.5 10.5 23 14 19.5 17.5"/>`],
       sessions: [[], `<rect x="4" y="9" width="7" height="10" rx="1"/><rect x="13" y="6" width="5" height="8" rx="1"/><rect x="19.5" y="11" width="4.5" height="9" rx="1"/>`],
       autolevels: [[], `<line x1="4" y1="8" x2="24" y2="8" stroke-dasharray="3 2"/><line x1="4" y1="20" x2="24" y2="20" stroke-dasharray="3 2"/><polyline points="5 17 10 12 14 15 19 10 23 13"/>`],
+      autofvg: [[], `<rect x="4" y="6" width="20" height="5" rx="1"/><rect x="4" y="17" width="14" height="5" rx="1" stroke-dasharray="3 2"/><line x1="8" y1="3" x2="8" y2="25"/>`],
       datepricerange: [['[data-name*="DateAndPrice" i] svg', '[aria-label*="Date and price" i] svg'], `<rect x="6" y="6" width="16" height="16"/><line x1="6" y1="22" x2="22" y2="6"/>`],
       text: [['[data-name*="LineToolText" i] svg', '[aria-label="Text" i] svg'], `<path d="M8 7h12M14 7v14M10.5 21h7"/>`],
       textnote: [['[data-name*="TextNote" i] svg', '[aria-label*="Text note" i] svg'], `<circle cx="6.5" cy="20.5" r="2"/><line x1="8" y1="19" x2="14" y2="13"/><rect x="13" y="6.5" width="10.5" height="8" rx="2"/>`],

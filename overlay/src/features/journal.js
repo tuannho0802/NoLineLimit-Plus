@@ -204,7 +204,8 @@
       const trd = tradeFromShape(s, spec);
       if (!trd) continue;
       const jx = s.jx || {};
-      let res = evaluateTrade(trd, bars, { sameCandle: jrCfg().sameCandle });
+      const cut = featureHooks.practiceCut ? featureHooks.practiceCut(s) : null;
+      let res = evaluateTrade(trd, cut != null ? bars.filter((b) => b.t <= cut) : bars, { sameCandle: jrCfg().sameCandle });
       if (jx.manual && jx.manual.status) res = Object.assign({}, res, { status: jx.manual.status, r: Number(jx.manual.r) || 0, manual: true });
       const rec = {
         id: s.id, symbol: state.ticker, side: trd.side, entry: trd.entry, stop: trd.stop, target: trd.target, rr: trd.rr,
@@ -225,7 +226,7 @@
   }
 
   frameHooks.push((tv) => {
-    if (tv && (feat("journalStats") || feat("tradeBoard") || feat("propRisk") || feat("dailyReport"))) evaluateCurrentTrades(tv, false);
+    if (tv && (feat("journalStats") || feat("tradeBoard") || feat("propRisk") || feat("dailyReport") || feat("replayPractice"))) evaluateCurrentTrades(tv, false);
   });
 
   // ---- Filters ----

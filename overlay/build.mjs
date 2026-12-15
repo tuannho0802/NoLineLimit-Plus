@@ -45,6 +45,11 @@ const FILES = [
   "src/features/prop.js",
   "src/features/trade_board.js",
   "src/features/measure_plus.js",
+  "src/features/fvg_ob.js",
+  "src/features/mtf_layers.js",
+  "src/features/setups_palette.js",
+  "src/features/practice_report.js",
+  "src/features/bg_prices.js",
   "src/features/init.js",
 ];
 

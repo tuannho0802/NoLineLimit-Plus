@@ -223,7 +223,7 @@ async fn attach_and_inject(
             if let Some(req) = pending_captures.remove(&id) {
                 let outcome = finish_journal(&http, req.clone(), &val).await;
                 let req_id = match &req {
-                    ActionRequest::Journal { req_id, .. } | ActionRequest::Telegram { req_id, .. } => req_id.clone(),
+                    ActionRequest::Journal { req_id, .. } | ActionRequest::Telegram { req_id, .. } | ActionRequest::Prices { req_id, .. } => req_id.clone(),
                 };
                 log_action(&shared, "JOURNAL", &outcome);
                 let _ = write.send(Message::Text(action_result_cmd(next_id, &req_id, &outcome).to_string())).await;
@@ -275,6 +275,14 @@ async fn attach_and_inject(
                         pending_captures.insert(next_id, req);
                         next_id += 1;
                         let _ = write.send(Message::Text(cmd.to_string())).await;
+                    }
+                    Ok(ActionRequest::Prices { req_id, spot, futures }) => {
+                        let outcome = actions::binance_prices(&http, &spot, &futures).await;
+                        if let Err(e) = &outcome {
+                            log_action(&shared, "PRICES", &Err(e.clone()));
+                        }
+                        let _ = write.send(Message::Text(action_result_cmd(next_id, &req_id, &outcome).to_string())).await;
+                        next_id += 1;
                     }
                     Err(e) => log_action(&shared, "ACTION", &Err(format!("bad request: {e}"))),
                 }

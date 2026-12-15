@@ -2,7 +2,7 @@
     { key: "grpLines", tools: ["trend", "ray", "infoline", "ext", "trendangle", "hline", "hray", "vline", "cross", "channel", "flatchannel", "disjointchannel", "regression", "pitchfork", "schiff", "modschiff", "inside"] },
     { key: "grpFibGann", tools: ["fibo", "fibext", "fibchannel", "fibfan", "fibarcs", "fibcircles", "fibspiral", "fibwedge", "fibtimeext", "pitchfan", "fibtime", "gannbox", "gannfixed", "gannsquare", "gannfan", "cyclic", "timecycles", "sineline"] },
     { key: "grpShapes", tools: ["box", "rotatedrect", "circle", "ellipse", "triangle", "arc", "curve", "doublecurve", "sector", "path", "polyline", "brush", "highlighter", "xabcd", "cypher", "abcd", "headshoulders", "threedrives", "elliott12345", "elliottabc", "elliottabcde", "elliottwxy", "elliottwxyxz"] },
-    { key: "grpTrading", tools: ["long", "short", "forecast", "anchoredvwap", "frvp", "anchoredvp", "barspattern", "ghostfeed", "measure", "daterange", "datepricerange", "sessions", "autolevels"] },
+    { key: "grpTrading", tools: ["long", "short", "forecast", "anchoredvwap", "frvp", "anchoredvp", "barspattern", "ghostfeed", "measure", "daterange", "datepricerange", "sessions", "autolevels", "autofvg"] },
     { key: "grpAnnotation", tools: ["text", "textnote", "pricenote", "note", "table", "callout", "comment", "pricelabel", "signpost", "flag", "arrow", "arrowup", "arrowdown", "eraser"] },
   ];
 
@@ -46,6 +46,7 @@
     datepricerange: "Date and price range",
     sessions: "Sessions / Killzones",
     autolevels: "Auto levels (PDH/PDL)",
+    autofvg: "Auto FVG / Order blocks",
     brush: "Brush",
     highlighter: "Highlighter",
     path: "Path",

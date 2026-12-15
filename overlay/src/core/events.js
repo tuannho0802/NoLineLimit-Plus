@@ -162,6 +162,7 @@ for (const evtName of ["pointerdown", "mousedown", "pointerup", "mouseup", "clic
 }
 
 function selectTool(id) {
+  if (!isToolEnabled(id)) id = "cursor";
   if (state.tool !== id) nllLog(`Tool: ${id}`);
   state.tool = id;
   state.pathDraft = null;
@@ -575,7 +576,7 @@ overlay.addEventListener("mousedown", (e) => {
     return;
   }
 
-  if (["hline", "hray", "vline", "cross", "arrowup", "arrowdown", "pricelabel", "anchoredvwap", "anchoredvp", "text", "note", "comment", "signpost", "flag", "table", "sessions", "autolevels"].includes(state.tool)) {
+  if (["hline", "hray", "vline", "cross", "arrowup", "arrowdown", "pricelabel", "anchoredvwap", "anchoredvp", "text", "note", "comment", "signpost", "flag", "table", "sessions", "autolevels", "autofvg"].includes(state.tool)) {
     pushHistory();
     const placePt = state.tool === "signpost" ? snapSignpostToCandle(rawX, rawY) : { x, y };
     const s = buildShapeFromPreset(state.tool, [toChartPt(placePt.x, placePt.y)]);

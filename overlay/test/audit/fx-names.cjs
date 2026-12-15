@@ -10,3 +10,7 @@ module.exports.push(
   "computePropStatus", "propRiskCap", "propDayKey", "featureHooks",
   "buildTradeBoard", "measurePlusLines", "computeAtr",
 );
+module.exports.push(
+  "detectFvgOb", "mtfRule", "layerHides", "makeSetupTemplate", "placeSetupTemplate",
+  "binanceSymbolFor", "buildDailyReport", "lyCfg",
+);

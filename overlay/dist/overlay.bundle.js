@@ -1324,7 +1324,7 @@
     const ALERT_LINE_TOOLS = /* @__PURE__ */ new Set(["trend", "ray", "infoline", "ext", "trendangle", "hline", "hray", "cross"]);
     const ALERT_CHANNEL_TOOLS = /* @__PURE__ */ new Set(["channel", "flatchannel", "disjointchannel", "box", "long", "short", "measure", "datepricerange"]);
     function isAlertSupportedTool(tool) {
-      return ALERT_LINE_TOOLS.has(tool) || ALERT_CHANNEL_TOOLS.has(tool) || tool === "autolevels";
+      return ALERT_LINE_TOOLS.has(tool) || ALERT_CHANNEL_TOOLS.has(tool) || tool === "autolevels" || tool === "autofvg";
     }
     function isAlertChannelTool(tool) {
       return ALERT_CHANNEL_TOOLS.has(tool);
@@ -1332,6 +1332,10 @@
     function getShapeAlertBoundsAtTime(shape, t) {
       if (shape && shape.tool === "autolevels") {
         const lv = typeof getAutoLevelsForAlerts === "function" ? getAutoLevelsForAlerts(shape) : [];
+        return lv.length ? { type: "levels", levels: lv } : null;
+      }
+      if (shape && shape.tool === "autofvg") {
+        const lv = typeof getFvgAlertLevels === "function" ? getFvgAlertLevels(shape) : [];
         return lv.length ? { type: "levels", levels: lv } : null;
       }
       if (!shape || !Array.isArray(shape.pts) || !shape.pts.length) return null;
@@ -2833,7 +2837,109 @@ ${state.ticker} @ ${price}`).then((r) => {
       mp_atr: "Multiple of ATR",
       mp_bars: "Bars",
       mp_duration: "Duration",
-      mp_volume: "Volume"
+      mp_volume: "Volume",
+      tool_autofvg: "Auto FVG / Order blocks",
+      fvgShowFvg: "Fair value gaps",
+      fvgShowOb: "Order blocks",
+      fvgObBody: "Order block from candle bodies",
+      fvgMinAtr: "Min gap (× ATR14)",
+      fvgMitigation: "Mitigated when price",
+      fvgMitTouch: "touches the zone",
+      fvgMitMid: "reaches 50%",
+      fvgMitFull: "fills the zone",
+      fvgHideMitigated: "Hide mitigated zones",
+      fvgLookback: "Look back (bars)",
+      fvgMaxZones: "Max zones of each kind",
+      fvgOpacity: "Fill opacity",
+      fvgExtend: "Extend",
+      fvgExtUntil: "until mitigated",
+      fvgExtAlways: "to the right edge",
+      fvgHint: "Zones come from the timeframe on screen. Alerts on this drawing watch the nearest live zones.",
+      mtfTitle: "Timeframe rules",
+      mtfMode: "New drawings show on",
+      mtfAll: "All timeframes",
+      mtfSameLower: "Their timeframe and lower",
+      mtfSameOnly: "Only their timeframe",
+      mtfDim: "Opacity on lower timeframes",
+      mtfBadge: "Timeframe badge on lower TFs",
+      mtfSelected: "Selected drawings",
+      mtfSelectHint: "Select drawings to change their timeframe.",
+      mtfOrigin: "Drawn on",
+      mtfIgnore: "Ignore these rules",
+      mtfNote: "Applies to drawings made while this add-on is on (older ones stay as they are unless you set their timeframe here).",
+      lyTitle: "Layers",
+      lyClean: "Clean chart",
+      lyCleanToggle: "Toggle clean chart",
+      lyCleanOn: "Clean chart on",
+      lyCleanOff: "Clean chart off",
+      lyCleanKeep: "Clean chart keeps",
+      lyCleanKeepAlerts: "drawings with alerts, and tools:",
+      lyLayers: "Layers",
+      lyActive: "Active",
+      lyVisible: "Visible",
+      lyLocked: "Locked",
+      lyKeepClean: "Keep in clean",
+      lyMoveHere: "Move selection here",
+      lyAdd: "Add layer",
+      lyLayer: "Layer",
+      lyNote: "New drawings go into the active layer. Drawings made before the add-on was on are in Main.",
+      stTitle: "Setup templates",
+      stTime: "Keep spacing in",
+      stBars: "bars",
+      stClock: "clock time",
+      stPct: "% of price",
+      stAbs: "price points",
+      stSave: "Save selection",
+      stName: "Name",
+      stSaveBtn: "Save",
+      stSelectFirst: "Select the drawings of the setup first.",
+      stList: "Saved setups",
+      stAtClick: "Place at click",
+      stClickChart: "Click on the chart to place the setup.",
+      stAtLast: "At last candle",
+      stEmpty: "Nothing saved yet.",
+      stImport: "Import JSON",
+      stBadFile: "Not a setup file.",
+      palTitle: "Colour palette",
+      palApply: "Apply to selected drawings",
+      palApplyBtn: "Apply",
+      palDefault: "Default",
+      palDefaultSet: "Default drawing colour set",
+      palAdd: "Add colour",
+      palColor: "Colour",
+      palAlsoFill: "Also set fill colour",
+      palKeys: "Shortcut prefix",
+      palSelectFirst: "Select drawings first.",
+      rpTitle: "Replay practice",
+      rpAutoFlag: "Mark Long/Short drawn in replay as practice",
+      rpHide: "Show results only when closed",
+      rpActive: "Replay is running — results use only the candles shown.",
+      rpInactive: "Start Replay (the replay bar) to practise.",
+      rpSession: "This session",
+      rpEmpty: "No practice trades yet.",
+      rpClear: "Delete practice drawings on this symbol",
+      rpNote: "Practice trades are kept apart from real ones in the journal (filter: Practice).",
+      drPanelTitle: "Daily Telegram report",
+      drTitle: "Daily report",
+      drTime: "Send at",
+      drWeekdays: "weekdays only",
+      dr_journal: "Today's closed trades",
+      dr_open: "Open trades",
+      dr_prop: "Prop-firm status",
+      dr_alerts: "Alerts fired today",
+      dr_sessions: "Next session",
+      dr_screenshot: "Attach a chart screenshot",
+      drAlerts: "Alerts today",
+      drNextSession: "Next",
+      drPreview: "Preview",
+      drSendNow: "Send now",
+      bgTitle: "Background prices (crypto)",
+      bgInterval: "Check every (sec)",
+      bgBare: "Treat pairs without exchange as Binance",
+      bgWatching: "Watched alerts",
+      bgNone: "No alerts on Binance symbols outside the open chart.",
+      bgLastOk: "Last check",
+      bgNote: "Uses Binance's public last-price API through the launcher (no API key). Only line and channel alerts with the basic conditions; forex, gold, indices and stocks still need their chart open."
     });
     Object.assign(I18N.vi, {
       featuresMenu: "Bảng tính năng mở rộng",
@@ -3062,7 +3168,109 @@ ${state.ticker} @ ${price}`).then((r) => {
       mp_atr: "Bội số ATR",
       mp_bars: "Số nến",
       mp_duration: "Thời gian",
-      mp_volume: "Khối lượng"
+      mp_volume: "Khối lượng",
+      tool_autofvg: "FVG / Order block tự động",
+      fvgShowFvg: "Fair value gap (FVG)",
+      fvgShowOb: "Order block (OB)",
+      fvgObBody: "OB theo thân nến",
+      fvgMinAtr: "Khoảng trống tối thiểu (× ATR14)",
+      fvgMitigation: "Coi là đã lấp khi giá",
+      fvgMitTouch: "chạm vùng",
+      fvgMitMid: "tới 50%",
+      fvgMitFull: "lấp hết vùng",
+      fvgHideMitigated: "Ẩn vùng đã lấp",
+      fvgLookback: "Quét lại (nến)",
+      fvgMaxZones: "Số vùng tối đa mỗi loại",
+      fvgOpacity: "Độ đậm nền",
+      fvgExtend: "Kéo dài",
+      fvgExtUntil: "tới khi bị lấp",
+      fvgExtAlways: "tới mép phải",
+      fvgHint: "Vùng được tính theo khung đang xem. Cảnh báo trên hình này theo dõi các vùng còn hiệu lực gần nhất.",
+      mtfTitle: "Quy tắc đa khung",
+      mtfMode: "Hình vẽ mới hiện ở",
+      mtfAll: "Mọi khung",
+      mtfSameLower: "Khung vẽ và khung nhỏ hơn",
+      mtfSameOnly: "Chỉ khung đã vẽ",
+      mtfDim: "Độ mờ ở khung nhỏ hơn",
+      mtfBadge: "Nhãn khung ở khung nhỏ hơn",
+      mtfSelected: "Hình đang chọn",
+      mtfSelectHint: "Chọn hình để đổi khung của chúng.",
+      mtfOrigin: "Vẽ ở khung",
+      mtfIgnore: "Bỏ qua quy tắc này",
+      mtfNote: "Áp dụng cho hình vẽ khi tính năng đang bật (hình cũ giữ nguyên trừ khi bạn đặt khung ở đây).",
+      lyTitle: "Lớp hình vẽ",
+      lyClean: "Chart sạch",
+      lyCleanToggle: "Bật/tắt chart sạch",
+      lyCleanOn: "Đã bật chart sạch",
+      lyCleanOff: "Đã tắt chart sạch",
+      lyCleanKeep: "Chart sạch vẫn giữ",
+      lyCleanKeepAlerts: "hình có cảnh báo, và công cụ:",
+      lyLayers: "Các lớp",
+      lyActive: "Đang dùng",
+      lyVisible: "Hiện",
+      lyLocked: "Khoá",
+      lyKeepClean: "Giữ khi sạch",
+      lyMoveHere: "Chuyển hình chọn vào",
+      lyAdd: "Thêm lớp",
+      lyLayer: "Lớp",
+      lyNote: "Hình mới vào lớp đang dùng. Hình vẽ trước khi bật tính năng nằm ở lớp Main.",
+      stTitle: "Mẫu setup",
+      stTime: "Giữ khoảng cách theo",
+      stBars: "số nến",
+      stClock: "thời gian thực",
+      stPct: "% giá",
+      stAbs: "điểm giá",
+      stSave: "Lưu hình đang chọn",
+      stName: "Tên",
+      stSaveBtn: "Lưu",
+      stSelectFirst: "Hãy chọn các hình của setup trước.",
+      stList: "Setup đã lưu",
+      stAtClick: "Đặt tại điểm click",
+      stClickChart: "Click lên chart để đặt setup.",
+      stAtLast: "Tại nến cuối",
+      stEmpty: "Chưa lưu setup nào.",
+      stImport: "Nhập JSON",
+      stBadFile: "Không phải file setup.",
+      palTitle: "Bảng màu",
+      palApply: "Áp cho hình đang chọn",
+      palApplyBtn: "Áp dụng",
+      palDefault: "Mặc định",
+      palDefaultSet: "Đã đặt màu vẽ mặc định",
+      palAdd: "Thêm màu",
+      palColor: "Màu",
+      palAlsoFill: "Đổi cả màu nền",
+      palKeys: "Tiền tố phím tắt",
+      palSelectFirst: "Hãy chọn hình trước.",
+      rpTitle: "Luyện tập với Replay",
+      rpAutoFlag: "Đánh dấu Long/Short vẽ trong replay là luyện tập",
+      rpHide: "Chỉ hiện kết quả khi lệnh đóng",
+      rpActive: "Replay đang chạy — kết quả chỉ dùng các nến đang hiện.",
+      rpInactive: "Bật Replay (thanh replay) để luyện tập.",
+      rpSession: "Phiên luyện tập này",
+      rpEmpty: "Chưa có lệnh luyện tập.",
+      rpClear: "Xoá hình luyện tập của mã này",
+      rpNote: "Lệnh luyện tập được tách khỏi lệnh thật trong nhật ký (bộ lọc: Luyện tập).",
+      drPanelTitle: "Báo cáo Telegram hằng ngày",
+      drTitle: "Báo cáo ngày",
+      drTime: "Gửi lúc",
+      drWeekdays: "chỉ ngày thường",
+      dr_journal: "Lệnh đã đóng hôm nay",
+      dr_open: "Lệnh đang mở",
+      dr_prop: "Trạng thái quỹ prop",
+      dr_alerts: "Cảnh báo hôm nay",
+      dr_sessions: "Phiên tiếp theo",
+      dr_screenshot: "Đính kèm ảnh chart",
+      drAlerts: "Cảnh báo hôm nay",
+      drNextSession: "Tiếp theo",
+      drPreview: "Xem trước",
+      drSendNow: "Gửi ngay",
+      bgTitle: "Giá chạy nền (crypto)",
+      bgInterval: "Kiểm tra mỗi (giây)",
+      bgBare: "Coi cặp không có sàn là Binance",
+      bgWatching: "Cảnh báo đang theo dõi",
+      bgNone: "Không có cảnh báo nào trên mã Binance ngoài chart đang mở.",
+      bgLastOk: "Lần kiểm tra cuối",
+      bgNote: "Dùng API giá công khai của Binance qua launcher (không cần API key). Chỉ cảnh báo dạng đường/kênh với điều kiện cơ bản; forex, vàng, chỉ số và cổ phiếu vẫn cần mở chart."
     });
     function tvChart() {
       try {
@@ -4070,6 +4278,17 @@ ${state.ticker} @ ${price}`).then((r) => {
     const tickerHooks = [];
     const keyHooks = [];
     const featureHooks = {};
+    const alphaHooks = [];
+    function featureShapeAlpha(s) {
+      let a = 1;
+      for (const fn of alphaHooks) {
+        try {
+          a *= fn(s);
+        } catch {
+        }
+      }
+      return a;
+    }
     function featureHidesShape(s, res) {
       for (const fn of shapeHiders) {
         try {
@@ -5261,6 +5480,7 @@ ${state.ticker} @ ${price}`).then((r) => {
         daterange: [['[data-name*="DateRange" i] svg', '[aria-label*="Date range" i] svg'], `<line x1="5" y1="14" x2="23" y2="14"/><polyline points="8.5 10.5 5 14 8.5 17.5"/><polyline points="19.5 10.5 23 14 19.5 17.5"/>`],
         sessions: [[], `<rect x="4" y="9" width="7" height="10" rx="1"/><rect x="13" y="6" width="5" height="8" rx="1"/><rect x="19.5" y="11" width="4.5" height="9" rx="1"/>`],
         autolevels: [[], `<line x1="4" y1="8" x2="24" y2="8" stroke-dasharray="3 2"/><line x1="4" y1="20" x2="24" y2="20" stroke-dasharray="3 2"/><polyline points="5 17 10 12 14 15 19 10 23 13"/>`],
+        autofvg: [[], `<rect x="4" y="6" width="20" height="5" rx="1"/><rect x="4" y="17" width="14" height="5" rx="1" stroke-dasharray="3 2"/><line x1="8" y1="3" x2="8" y2="25"/>`],
         datepricerange: [['[data-name*="DateAndPrice" i] svg', '[aria-label*="Date and price" i] svg'], `<rect x="6" y="6" width="16" height="16"/><line x1="6" y1="22" x2="22" y2="6"/>`],
         text: [['[data-name*="LineToolText" i] svg', '[aria-label="Text" i] svg'], `<path d="M8 7h12M14 7v14M10.5 21h7"/>`],
         textnote: [['[data-name*="TextNote" i] svg', '[aria-label*="Text note" i] svg'], `<circle cx="6.5" cy="20.5" r="2"/><line x1="8" y1="19" x2="14" y2="13"/><rect x="13" y="6.5" width="10.5" height="8" rx="2"/>`],
@@ -5284,7 +5504,7 @@ ${state.ticker} @ ${price}`).then((r) => {
       { key: "grpLines", tools: ["trend", "ray", "infoline", "ext", "trendangle", "hline", "hray", "vline", "cross", "channel", "flatchannel", "disjointchannel", "regression", "pitchfork", "schiff", "modschiff", "inside"] },
       { key: "grpFibGann", tools: ["fibo", "fibext", "fibchannel", "fibfan", "fibarcs", "fibcircles", "fibspiral", "fibwedge", "fibtimeext", "pitchfan", "fibtime", "gannbox", "gannfixed", "gannsquare", "gannfan", "cyclic", "timecycles", "sineline"] },
       { key: "grpShapes", tools: ["box", "rotatedrect", "circle", "ellipse", "triangle", "arc", "curve", "doublecurve", "sector", "path", "polyline", "brush", "highlighter", "xabcd", "cypher", "abcd", "headshoulders", "threedrives", "elliott12345", "elliottabc", "elliottabcde", "elliottwxy", "elliottwxyxz"] },
-      { key: "grpTrading", tools: ["long", "short", "forecast", "anchoredvwap", "frvp", "anchoredvp", "barspattern", "ghostfeed", "measure", "daterange", "datepricerange", "sessions", "autolevels"] },
+      { key: "grpTrading", tools: ["long", "short", "forecast", "anchoredvwap", "frvp", "anchoredvp", "barspattern", "ghostfeed", "measure", "daterange", "datepricerange", "sessions", "autolevels", "autofvg"] },
       { key: "grpAnnotation", tools: ["text", "textnote", "pricenote", "note", "table", "callout", "comment", "pricelabel", "signpost", "flag", "arrow", "arrowup", "arrowdown", "eraser"] }
     ];
     const TOOL_NAMES = {
@@ -5327,6 +5547,7 @@ ${state.ticker} @ ${price}`).then((r) => {
       datepricerange: "Date and price range",
       sessions: "Sessions / Killzones",
       autolevels: "Auto levels (PDH/PDL)",
+      autofvg: "Auto FVG / Order blocks",
       brush: "Brush",
       highlighter: "Highlighter",
       path: "Path",
@@ -9177,7 +9398,7 @@ ${state.ticker} @ ${price}`).then((r) => {
         popover.style.maxHeight = "260px";
         popover.style.overflowY = "auto";
         const available = Object.keys(TOOL_NAMES).filter(
-          (tid) => tid !== "cursor" && state.config.shortcuts[tid] === void 0
+          (tid) => tid !== "cursor" && state.config.shortcuts[tid] === void 0 && isToolEnabled(tid)
         );
         if (!available.length) {
           const empty = document.createElement("div");
@@ -10880,7 +11101,7 @@ ${state.ticker} @ ${price}`).then((r) => {
       }
       return null;
     }
-    const SINGLE_PT_MOVE_TOOLS = /* @__PURE__ */ new Set(["text", "note", "comment", "pricelabel", "signpost", "flag", "table", "sessions", "autolevels"]);
+    const SINGLE_PT_MOVE_TOOLS = /* @__PURE__ */ new Set(["text", "note", "comment", "pricelabel", "signpost", "flag", "table", "sessions", "autolevels", "autofvg"]);
     const BOX_BOUNDS_TOOLS = /* @__PURE__ */ new Set(["box", "ellipse", "measure", "daterange", "datepricerange", "gannbox", "gannfixed", "gannsquare"]);
     function getLongShortBounds(a, b, rrRatio, isLong) {
       const x = Math.min(a.x, b.x);
@@ -11311,7 +11532,7 @@ ${state.ticker} @ ${price}`).then((r) => {
           if (Math.abs(sy - ly) < 6 && sx >= c.x - 6 && sx <= x2 + 6) return true;
         }
       }
-      if (shape.tool === "sessions" || shape.tool === "autolevels") {
+      if (shape.tool === "sessions" || shape.tool === "autolevels" || shape.tool === "autofvg") {
         const hits = typeof sessionHitCache !== "undefined" && sessionHitCache.get(shape) || [];
         if (shape.tool === "autolevels") return hits.some((h) => Math.abs(sy - h.y) < 6 && sx >= h.x0 - 6);
         return hits.some((h) => {
@@ -12008,7 +12229,7 @@ ${state.ticker} @ ${price}`).then((r) => {
       }
     }
     function drawSelectionHandles(shape, pts, a, b, isSelected) {
-      if (shape.tool === "sessions" || shape.tool === "autolevels") return;
+      if (shape.tool === "sessions" || shape.tool === "autolevels" || shape.tool === "autofvg") return;
       ctx.globalAlpha = 1;
       ctx.setLineDash([]);
       ctx.fillStyle = "#131722";
@@ -12167,8 +12388,9 @@ ${state.ticker} @ ${price}`).then((r) => {
       const b = pts[1] || a;
       const col = shape.color || state.config.color;
       const fillCol = shape.fillColor || col;
-      const fillOp = shape.fillOpacity ?? state.config.fillOpacity;
-      const lineOp = shape.lineOpacity ?? 1;
+      const featAlpha = featureShapeAlpha(shape);
+      const fillOp = (shape.fillOpacity ?? state.config.fillOpacity) * featAlpha;
+      const lineOp = (shape.lineOpacity ?? 1) * featAlpha;
       const isDrafting = state.draft && state.draft.shape === shape || state.drag && state.drag.mode === "new" && state.drag.shape === shape;
       const showTextHint = (isSelected && isHovered || shape._editingText) && !isDrafting;
       const rc = { pts, a, b, col, fillCol, fillOp, lineOp, showTextHint, isSelected, isHovered, isDrafting };
@@ -14528,6 +14750,10 @@ ${state.ticker} @ ${price}`).then((r) => {
           ctx.textBaseline = "alphabetic";
           break;
         }
+        case "autofvg": {
+          drawAutoFvg(ctx, shape, col);
+          break;
+        }
         case "autolevels": {
           const tv = frameTv || tvChart();
           const hits = [];
@@ -14822,6 +15048,7 @@ ${state.ticker} @ ${price}`).then((r) => {
       window.addEventListener(evtName, handleTvToolbarEvent, true);
     }
     function selectTool(id) {
+      if (!isToolEnabled(id)) id = "cursor";
       if (state.tool !== id) nllLog(`Tool: ${id}`);
       state.tool = id;
       state.pathDraft = null;
@@ -15223,7 +15450,7 @@ ${state.ticker} @ ${price}`).then((r) => {
         if (!state.config.stayInDrawingMode) selectTool("cursor");
         return;
       }
-      if (["hline", "hray", "vline", "cross", "arrowup", "arrowdown", "pricelabel", "anchoredvwap", "anchoredvp", "text", "note", "comment", "signpost", "flag", "table", "sessions", "autolevels"].includes(state.tool)) {
+      if (["hline", "hray", "vline", "cross", "arrowup", "arrowdown", "pricelabel", "anchoredvwap", "anchoredvp", "text", "note", "comment", "signpost", "flag", "table", "sessions", "autolevels", "autofvg"].includes(state.tool)) {
         pushHistory();
         const placePt = state.tool === "signpost" ? snapSignpostToCandle(rawX, rawY) : { x, y };
         const s2 = buildShapeFromPreset(state.tool, [toChartPt(placePt.x, placePt.y)]);
@@ -17828,7 +18055,8 @@ ${state.ticker} @ ${price}`,
         const trd = tradeFromShape(s, spec);
         if (!trd) continue;
         const jx = s.jx || {};
-        let res = evaluateTrade(trd, bars, { sameCandle: jrCfg().sameCandle });
+        const cut = featureHooks.practiceCut ? featureHooks.practiceCut(s) : null;
+        let res = evaluateTrade(trd, cut != null ? bars.filter((b) => b.t <= cut) : bars, { sameCandle: jrCfg().sameCandle });
         if (jx.manual && jx.manual.status) res = Object.assign({}, res, { status: jx.manual.status, r: Number(jx.manual.r) || 0, manual: true });
         const rec = {
           id: s.id,
@@ -17871,7 +18099,7 @@ ${state.ticker} @ ${price}`,
       if (changed) saveTrades();
     }
     frameHooks.push((tv) => {
-      if (tv && (feat("journalStats") || feat("tradeBoard") || feat("propRisk") || feat("dailyReport"))) evaluateCurrentTrades(tv, false);
+      if (tv && (feat("journalStats") || feat("tradeBoard") || feat("propRisk") || feat("dailyReport") || feat("replayPractice"))) evaluateCurrentTrades(tv, false);
     });
     const jrFilter = { from: "", to: "", symbol: "", tag: "", side: "", kind: "real", group: "symbol" };
     function filteredTrades() {
@@ -18730,6 +18958,851 @@ ${state.ticker} @ ${price}`,
       body.appendChild(row(tr("cdFont"), numInput(c.fontSize, set("fontSize"), "1", 56)));
     }
     registerFeaturePanel("measurePlus", "measure", "mpTitle", () => openFloatingPanel("measure", tr("mpTitle"), renderMeasurePanel, { width: 340 }));
+    function detectFvgOb(bars, o) {
+      const opt = Object.assign({ fvgShow: true, obShow: true, minAtr: 0.1, mitigation: "full", obBody: false, maxZones: 30 }, o || {});
+      const zones = [];
+      if (!bars || bars.length < 3) return zones;
+      const tr_ = bars.map((b, i) => i ? Math.max(b.h - b.l, Math.abs(b.h - bars[i - 1].c), Math.abs(b.l - bars[i - 1].c)) : b.h - b.l);
+      const atrAt = (i) => {
+        const n = Math.min(14, i + 1);
+        let s = 0;
+        for (let k = i - n + 1; k <= i; k++) s += tr_[k];
+        return s / n;
+      };
+      for (let i = 2; i < bars.length; i++) {
+        const a = bars[i - 2], c = bars[i];
+        const minSize = (opt.minAtr || 0) * atrAt(i);
+        let dir = null, top = 0, bottom = 0;
+        if (a.h < c.l && c.l - a.h >= minSize) {
+          dir = "bull";
+          bottom = a.h;
+          top = c.l;
+        } else if (a.l > c.h && a.l - c.h >= minSize) {
+          dir = "bear";
+          top = a.l;
+          bottom = c.h;
+        }
+        if (!dir) continue;
+        if (opt.fvgShow) zones.push({ type: "fvg", dir, i0: bars[i - 1].i, idx: i, top, bottom, i1: null, mitigated: false });
+        if (opt.obShow) {
+          for (let k = i - 1; k >= Math.max(0, i - 6); k--) {
+            const b = bars[k];
+            const opposite = dir === "bull" ? b.c < b.o : b.c > b.o;
+            if (!opposite) continue;
+            const hi = opt.obBody ? Math.max(b.o, b.c) : b.h;
+            const lo = opt.obBody ? Math.min(b.o, b.c) : b.l;
+            if (!zones.some((z) => z.type === "ob" && z.i0 === b.i)) zones.push({ type: "ob", dir, i0: b.i, idx: k, top: hi, bottom: lo, i1: null, mitigated: false });
+            break;
+          }
+        }
+      }
+      for (const z of zones) {
+        const level = opt.mitigation === "touch" ? z.dir === "bull" ? z.top : z.bottom : opt.mitigation === "mid" ? (z.top + z.bottom) / 2 : z.dir === "bull" ? z.bottom : z.top;
+        const start = z.type === "fvg" ? z.idx + 1 : z.idx + 2;
+        for (let k = start; k < bars.length; k++) {
+          const b = bars[k];
+          const hit = z.dir === "bull" ? b.l <= level : b.h >= level;
+          if (hit) {
+            z.i1 = b.i;
+            z.mitigated = true;
+            break;
+          }
+        }
+      }
+      const live = zones.sort((x, y) => y.i0 - x.i0);
+      return live.slice(0, Math.max(1, opt.maxZones || 30) * 3);
+    }
+    const fvgCache = /* @__PURE__ */ new WeakMap();
+    function getFvgZones(shape, tv) {
+      let b;
+      try {
+        b = tv.series.bars();
+      } catch {
+        return [];
+      }
+      const last = b.lastIndex();
+      const lb = Math.max(50, Math.min(5e3, shape.lookback || 500));
+      const lv = b.valueAt(last) || [];
+      const key = [last, lv[0], lv[2], lv[3], lb, shape.fvgShow, shape.obShow, shape.minAtr, shape.mitigation, shape.obBody, shape.maxZones, shape.hideMitigated].join("|");
+      const c = fvgCache.get(shape);
+      if (c && c.key === key) return c.zones;
+      const rows = readBars(tv, Math.max(b.firstIndex(), last - lb), last);
+      let zones = detectFvgOb(rows, { fvgShow: shape.fvgShow !== false, obShow: shape.obShow !== false, minAtr: shape.minAtr ?? 0.1, mitigation: shape.mitigation || "full", obBody: !!shape.obBody, maxZones: shape.maxZones || 10 });
+      if (shape.hideMitigated !== false) zones = zones.filter((z) => !z.mitigated);
+      const max = shape.maxZones || 10;
+      const fv = zones.filter((z) => z.type === "fvg").slice(0, max);
+      const ob = zones.filter((z) => z.type === "ob").slice(0, max);
+      zones = fv.concat(ob);
+      fvgCache.set(shape, { key, zones });
+      return zones;
+    }
+    function drawAutoFvg(ctx2, shape, col) {
+      const tv = frameTv || tvChart();
+      const hits = [];
+      sessionHitCache.set(shape, hits);
+      if (!tv) return;
+      const zones = getFvgZones(shape, tv);
+      const bw = Math.abs(tv.ts.indexToCoordinate(1) - tv.ts.indexToCoordinate(0)) || 6;
+      const op = shape.zoneOpacity ?? 0.18;
+      ctx2.setLineDash([]);
+      ctx2.lineWidth = 1;
+      ctx2.font = `600 10px ${UI_FONT_STACK}`;
+      ctx2.textBaseline = "top";
+      for (const z of zones) {
+        const x0 = tv.ts.indexToCoordinate(z.i0) - bw / 2;
+        const x1 = z.i1 != null && shape.extend !== "always" ? tv.ts.indexToCoordinate(z.i1) + bw / 2 : chartRect.width;
+        if (!Number.isFinite(x0) || x1 < 0 || x0 > chartRect.width) continue;
+        const yT = tv.ps.priceToCoordinate(z.top, tv.fv);
+        const yB = tv.ps.priceToCoordinate(z.bottom, tv.fv);
+        const y0 = Math.min(yT, yB), h = Math.max(1, Math.abs(yB - yT));
+        const c = z.type === "fvg" ? z.dir === "bull" ? shape.bullColor || "#089981" : shape.bearColor || "#f23645" : z.dir === "bull" ? shape.obBullColor || "#2962ff" : shape.obBearColor || "#ff9800";
+        ctx2.globalAlpha = z.mitigated ? op * 0.5 : op;
+        ctx2.fillStyle = c;
+        ctx2.fillRect(x0, y0, x1 - x0, h);
+        ctx2.globalAlpha = z.mitigated ? 0.4 : 0.85;
+        ctx2.strokeStyle = c;
+        ctx2.strokeRect(x0, y0, x1 - x0, h);
+        const lbl = z.type === "fvg" ? "FVG" : "OB";
+        ctx2.fillStyle = c;
+        ctx2.fillText(lbl, x0 + 3, y0 + 2);
+        hits.push({ x0, y0, x1, y1: y0 + h, labelW: ctx2.measureText(lbl).width + 6, zone: z });
+      }
+      ctx2.globalAlpha = 1;
+      ctx2.textBaseline = "alphabetic";
+    }
+    function getFvgAlertLevels(shape) {
+      const c = fvgCache.get(shape);
+      if (!c) return [];
+      const out = [];
+      for (const z of c.zones.filter((x) => !x.mitigated).slice(0, 6)) {
+        const name = `${z.type === "fvg" ? "FVG" : "OB"} ${z.dir}`;
+        out.push({ price: z.dir === "bull" ? z.top : z.bottom, label: name });
+      }
+      return out;
+    }
+    SHAPE_INPUT_PANELS.autofvg = (ctx2, s) => {
+      const chk = (key, label, defOn) => ctx2.addRow(label, (ctrl) => {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "tvd-checkbox";
+        cb.checked = defOn ? s[key] !== false : !!s[key];
+        cb.onchange = () => {
+          s[key] = cb.checked;
+        };
+        ctrl.appendChild(cb);
+      });
+      const num = (key, label, def, step) => ctx2.addRow(label, (ctrl) => {
+        ctrl.appendChild(numInput(s[key] ?? def, (v) => {
+          s[key] = v == null ? def : v;
+        }, step, 70));
+      });
+      chk("fvgShow", tr("fvgShowFvg"), true);
+      chk("obShow", tr("fvgShowOb"), true);
+      chk("obBody", tr("fvgObBody"), false);
+      num("minAtr", tr("fvgMinAtr"), 0.1, "0.05");
+      ctx2.addRow(tr("fvgMitigation"), (ctrl) => ctrl.appendChild(selectInput([["touch", tr("fvgMitTouch")], ["mid", tr("fvgMitMid")], ["full", tr("fvgMitFull")]], s.mitigation || "full", (v) => {
+        s.mitigation = v;
+      })));
+      chk("hideMitigated", tr("fvgHideMitigated"), true);
+      num("lookback", tr("fvgLookback"), 500, "50");
+      num("maxZones", tr("fvgMaxZones"), 10, "1");
+      const hint = document.createElement("div");
+      hint.style.cssText = "font-size:11.5px;color:#787b86;margin-top:6px;line-height:1.45;";
+      hint.textContent = tr("fvgHint");
+      ctx2.body.appendChild(hint);
+    };
+    SHAPE_STYLE_PANELS.autofvg = (ctx2, s) => {
+      for (const [key, label, def] of [["bullColor", "FVG ↑", "#089981"], ["bearColor", "FVG ↓", "#f23645"], ["obBullColor", "OB ↑", "#2962ff"], ["obBearColor", "OB ↓", "#ff9800"]]) {
+        ctx2.addRow(label, (ctrl) => ctx2.addColorInput(ctrl, s[key] || def, void 0, (c) => {
+          s[key] = c;
+        }));
+      }
+      ctx2.addRow(tr("fvgOpacity"), (ctrl) => ctrl.appendChild(numInput(s.zoneOpacity ?? 0.18, (v) => {
+        s.zoneOpacity = v ?? 0.18;
+      }, "0.02", 70)));
+      ctx2.addRow(tr("fvgExtend"), (ctrl) => ctrl.appendChild(selectInput([["until", tr("fvgExtUntil")], ["always", tr("fvgExtAlways")]], s.extend || "until", (v) => {
+        s.extend = v;
+      })));
+    };
+    shapeHiders.push((s) => s.tool === "autofvg" && !feat("fvgOb"));
+    const MTF_DEFAULTS = { mode: "sameAndLower", dimLower: 0.65, badge: true, badgeSize: 10 };
+    function mtfCfg() {
+      return featCfg("mtf", MTF_DEFAULTS);
+    }
+    function mtfRule(originRes, res, cfg) {
+      const o = resolutionMinutes(originRes), r = resolutionMinutes(res);
+      if (!(o > 0) || !(r > 0)) return { show: true, alpha: 1, lower: false };
+      const mode = cfg.mode || "sameAndLower";
+      if (mode === "sameOnly" && o !== r) return { show: false, alpha: 1, lower: false };
+      if (mode === "sameAndLower" && r > o) return { show: false, alpha: 1, lower: false };
+      const lower = r < o;
+      return { show: true, alpha: lower ? Math.max(0.1, Math.min(1, cfg.dimLower ?? 1)) : 1, lower };
+    }
+    shapeCreatedHooks.push((s) => {
+      if (feat("mtf") && s && !s.originRes) s.originRes = getCurrentResolution();
+    });
+    shapeHiders.push((s, res) => {
+      if (!feat("mtf") || !s.originRes || s.mtfIgnore) return false;
+      return !mtfRule(s.originRes, res, mtfCfg()).show;
+    });
+    alphaHooks.push((s) => {
+      if (!feat("mtf") || !s.originRes || s.mtfIgnore) return 1;
+      return mtfRule(s.originRes, getCurrentResolution(), mtfCfg()).alpha;
+    });
+    frameHooks.push(() => {
+      if (!feat("mtf") || !mtfCfg().badge) return;
+      const res = getCurrentResolution();
+      const c = mtfCfg();
+      ctx.save();
+      ctx.font = `700 ${c.badgeSize}px ${UI_FONT_STACK}`;
+      ctx.textBaseline = "bottom";
+      for (const s of getShapes()) {
+        if (!s.originRes || s.mtfIgnore || !isShapeVisible(s, res)) continue;
+        if (!mtfRule(s.originRes, res, c).lower) continue;
+        const pts = toShapeScreenPts(s);
+        if (!pts.length) continue;
+        const lbl = tfLabel(s.originRes);
+        const w = ctx.measureText(lbl).width + 6;
+        ctx.globalAlpha = 0.9;
+        ctx.fillStyle = s.color || "#2962ff";
+        ctx.fillRect(pts[0].x + 4, pts[0].y - c.badgeSize - 6, w, c.badgeSize + 4);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(lbl, pts[0].x + 7, pts[0].y - 3);
+      }
+      ctx.restore();
+    });
+    function renderMtfPanel(body, api) {
+      const c = mtfCfg();
+      const set = (k) => (v) => {
+        c[k] = v;
+        saveFeatCfg();
+      };
+      body.appendChild(row(tr("mtfMode"), selectInput([["all", tr("mtfAll")], ["sameAndLower", tr("mtfSameLower")], ["sameOnly", tr("mtfSameOnly")]], c.mode, set("mode"))));
+      body.appendChild(row(tr("mtfDim"), numInput(c.dimLower, set("dimLower"), "0.05", 60)));
+      body.appendChild(row(tr("mtfBadge"), checkInput(c.badge, set("badge")), numInput(c.badgeSize, set("badgeSize"), "1", 50)));
+      const sel = getSelectedShapes();
+      body.appendChild(section(tr("mtfSelected")));
+      if (!sel.length) body.appendChild(el("div", "color:#787b86;", tr("mtfSelectHint")));
+      else {
+        const first = sel[0];
+        body.appendChild(row(tr("mtfOrigin"), selectInput([["", "—"], ...["1", "5", "15", "30", "60", "240", "1D", "1W"].map((r) => [r, tfLabel(r)])], first.originRes || "", (v) => {
+          for (const s of sel) s.originRes = v || void 0;
+          saveDb();
+          api.refresh();
+        })));
+        body.appendChild(row(tr("mtfIgnore"), checkInput(first.mtfIgnore, (v) => {
+          for (const s of sel) s.mtfIgnore = v;
+          saveDb();
+        })));
+      }
+      body.appendChild(el("div", "font-size:11.5px;color:#787b86;margin-top:8px;", tr("mtfNote")));
+    }
+    registerFeaturePanel("mtf", "mtf", "mtfTitle", () => openFloatingPanel("mtf", tr("mtfTitle"), renderMtfPanel, { width: 400, live: 1500 }));
+    const LY_DEFAULTS = {
+      layers: [{ id: "main", name: "Main", visible: true, locked: false, keepClean: false }],
+      active: "main",
+      clean: false,
+      cleanKey: "Alt+C",
+      cleanKeepAlerts: true,
+      cleanKeepTools: "long,short"
+      // tool ids that stay visible in clean mode
+    };
+    function lyCfg() {
+      return featCfg("layers", LY_DEFAULTS);
+    }
+    function layerOf(s) {
+      return s.layer || "main";
+    }
+    function findLayer(id) {
+      return lyCfg().layers.find((l) => l.id === id) || null;
+    }
+    function layerHides(s, cfg) {
+      const l = cfg.layers.find((x) => x.id === (s.layer || "main"));
+      if (l && !l.visible) return true;
+      if (cfg.clean) {
+        if (l && l.keepClean) return false;
+        if (cfg.cleanKeepAlerts && s.alert && s.alert.enabled) return false;
+        const keep = String(cfg.cleanKeepTools || "").split(",").map((x) => x.trim()).filter(Boolean);
+        if (keep.includes(s.tool)) return false;
+        return true;
+      }
+      return false;
+    }
+    shapeCreatedHooks.push((s) => {
+      if (feat("layers") && s && !s.layer) {
+        const c = lyCfg();
+        s.layer = c.active;
+        const l = findLayer(c.active);
+        if (l && l.locked) s.locked = true;
+      }
+    });
+    shapeHiders.push((s) => feat("layers") && layerHides(s, lyCfg()));
+    function toggleCleanChart() {
+      const c = lyCfg();
+      c.clean = !c.clean;
+      saveFeatCfg();
+      showNotice(c.clean ? tr("lyCleanOn") : tr("lyCleanOff"));
+      const p = openPanels.get("layers");
+      if (p) p.refresh();
+    }
+    registerFeatureShortcut("layers", "__clean", "lyCleanToggle", lyCfg, "cleanKey", toggleCleanChart);
+    function applyLayerLock(l) {
+      for (const list of Object.values(state.db || {})) {
+        if (!Array.isArray(list)) continue;
+        for (const s of list) if (s && layerOf(s) === l.id) s.locked = !!l.locked;
+      }
+      saveDb();
+    }
+    function countInLayer(id) {
+      let n = 0;
+      for (const list of Object.values(state.db || {})) if (Array.isArray(list)) {
+        for (const s of list) if (s && layerOf(s) === id) n++;
+      }
+      return n;
+    }
+    function renderLayersPanel(body, api) {
+      const c = lyCfg();
+      body.appendChild(row(tr("lyClean"), checkInput(c.clean, (v) => {
+        c.clean = v;
+        saveFeatCfg();
+      }), el("span", "color:#787b86;", c.cleanKey || "—")));
+      body.appendChild(row(tr("lyCleanKeep"), checkInput(c.cleanKeepAlerts, (v) => {
+        c.cleanKeepAlerts = v;
+        saveFeatCfg();
+      }), el("span", "", tr("lyCleanKeepAlerts")), textInput(c.cleanKeepTools, (v) => {
+        c.cleanKeepTools = v;
+        saveFeatCfg();
+      }, 140, "long,short")));
+      body.appendChild(section(tr("lyLayers")));
+      const rows = c.layers.map((l) => {
+        const active = el("input", "");
+        active.type = "radio";
+        active.name = "nll-layer-active";
+        active.checked = c.active === l.id;
+        active.onchange = () => {
+          c.active = l.id;
+          saveFeatCfg();
+        };
+        const name = textInput(l.name, (v) => {
+          l.name = v || l.name;
+          saveFeatCfg();
+        }, 120);
+        const vis = checkInput(l.visible, (v) => {
+          l.visible = v;
+          saveFeatCfg();
+        });
+        const lock = checkInput(l.locked, (v) => {
+          l.locked = v;
+          saveFeatCfg();
+          applyLayerLock(l);
+        });
+        const keep = checkInput(l.keepClean, (v) => {
+          l.keepClean = v;
+          saveFeatCfg();
+        });
+        const move = btn(tr("lyMoveHere"), () => {
+          const sel = getSelectedShapes();
+          for (const s of sel) {
+            s.layer = l.id;
+            s.locked = !!l.locked;
+          }
+          saveDb();
+          api.refresh();
+        });
+        const del = l.id === "main" ? el("span", "") : btn("✕", () => {
+          for (const list of Object.values(state.db || {})) if (Array.isArray(list)) {
+            for (const s of list) if (s && s.layer === l.id) s.layer = "main";
+          }
+          c.layers = c.layers.filter((x) => x !== l);
+          if (c.active === l.id) c.active = "main";
+          saveDb();
+          saveFeatCfg();
+          api.refresh();
+        });
+        return [active, name, vis, lock, keep, String(countInLayer(l.id)), move, del];
+      });
+      body.appendChild(table([tr("lyActive"), tr("amColName"), tr("lyVisible"), tr("lyLocked"), tr("lyKeepClean"), "#", "", ""], rows));
+      body.appendChild(btn(tr("lyAdd"), () => {
+        const id = "l" + Date.now().toString(36);
+        c.layers.push({ id, name: `${tr("lyLayer")} ${c.layers.length + 1}`, visible: true, locked: false, keepClean: false });
+        saveFeatCfg();
+        api.refresh();
+      }));
+      body.appendChild(el("div", "font-size:11.5px;color:#787b86;margin-top:8px;", tr("lyNote")));
+    }
+    registerFeaturePanel("layers", "layers", "lyTitle", () => openFloatingPanel("layers", tr("lyTitle"), renderLayersPanel, { width: 560 }));
+    const ST_DEFAULTS = { list: [], timeMode: "bars", priceMode: "pct" };
+    function stCfg() {
+      return featCfg("setupTemplates", ST_DEFAULTS);
+    }
+    function makeSetupTemplate(shapes, anchor, o) {
+      const barSec = Math.max(1, (o.resMin || 1) * 60);
+      return shapes.map((s) => {
+        const copy = JSON.parse(JSON.stringify(s));
+        delete copy.id;
+        delete copy.alert;
+        delete copy.jx;
+        delete copy.layer;
+        delete copy.originRes;
+        delete copy._hitRects;
+        delete copy._textEditRect;
+        copy.pts = (s.pts || []).map((p) => ({
+          dt: o.timeMode === "time" ? p.time - anchor.time : (p.time - anchor.time) / barSec,
+          dp: o.priceMode === "abs" ? p.price - anchor.price : anchor.price ? (p.price - anchor.price) / anchor.price : 0
+        }));
+        return copy;
+      });
+    }
+    function placeSetupTemplate(items, anchor, o) {
+      const barSec = Math.max(1, (o.resMin || 1) * 60);
+      return items.map((it) => {
+        const s = JSON.parse(JSON.stringify(it));
+        s.pts = it.pts.map((p) => ({
+          time: Math.round(anchor.time + (o.timeMode === "time" ? p.dt : p.dt * barSec)),
+          price: o.priceMode === "abs" ? anchor.price + p.dp : anchor.price * (1 + p.dp)
+        }));
+        return s;
+      });
+    }
+    function lastBarAnchor() {
+      const tv = tvChart();
+      if (!tv) return null;
+      try {
+        const b = tv.series.bars();
+        const v = b.valueAt(b.lastIndex());
+        return v ? { time: v[0], price: v[4] } : null;
+      } catch {
+        return null;
+      }
+    }
+    function stampTemplate(tpl, anchor) {
+      const c = stCfg();
+      const resMin = resolutionMinutes(getCurrentResolution()) || 1;
+      const placed = placeSetupTemplate(tpl.items, anchor, { resMin, timeMode: tpl.timeMode || c.timeMode, priceMode: tpl.priceMode || c.priceMode });
+      pushHistory();
+      const ids = [];
+      for (const s of placed) {
+        s.id = Date.now() + Math.random();
+        onFeatureShapeCreated(s);
+        getShapes().push(s);
+        ids.push(s.id);
+      }
+      state.selectedIds = new Set(ids);
+      state.selectedId = ids[0] || null;
+      saveDb();
+      refreshStatus();
+    }
+    let pendingStamp = null;
+    window.addEventListener("mousedown", (e) => {
+      if (!pendingStamp || e.button !== 0) return;
+      const x = e.clientX - chartRect.left, y = e.clientY - chartRect.top;
+      if (x < 0 || y < 0 || x > chartRect.width || y > chartRect.height) return;
+      const tpl = pendingStamp;
+      pendingStamp = null;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const p = toChartPt(x, y);
+      if (p && p.time != null) stampTemplate(tpl, { time: p.time, price: p.price });
+    }, true);
+    function renderSetupPanel(body, api) {
+      const c = stCfg();
+      body.appendChild(row(
+        tr("stTime"),
+        selectInput([["bars", tr("stBars")], ["time", tr("stClock")]], c.timeMode, (v) => {
+          c.timeMode = v;
+          saveFeatCfg();
+        }),
+        selectInput([["pct", tr("stPct")], ["abs", tr("stAbs")]], c.priceMode, (v) => {
+          c.priceMode = v;
+          saveFeatCfg();
+        })
+      ));
+      const name = textInput("", () => {
+      }, 180, tr("stName"));
+      body.appendChild(row(tr("stSave"), name, btn(tr("stSaveBtn"), () => {
+        const sel = getSelectedShapes().filter((s) => s.pts && s.pts.length);
+        if (!sel.length) {
+          showNotice(tr("stSelectFirst"), false);
+          return;
+        }
+        const anchor = sel[0].pts[0];
+        const resMin = resolutionMinutes(getCurrentResolution()) || 1;
+        c.list.push({ id: Date.now().toString(36), name: name.value.trim() || `Setup ${c.list.length + 1}`, timeMode: c.timeMode, priceMode: c.priceMode, items: makeSetupTemplate(sel, anchor, { resMin, timeMode: c.timeMode, priceMode: c.priceMode }) });
+        saveFeatCfg();
+        api.refresh();
+      }, true)));
+      body.appendChild(section(tr("stList")));
+      const rows = c.list.map((t) => [
+        t.name,
+        String(t.items.length),
+        btn(tr("stAtClick"), () => {
+          pendingStamp = t;
+          showNotice(tr("stClickChart"));
+        }),
+        btn(tr("stAtLast"), () => {
+          const a = lastBarAnchor();
+          if (a) stampTemplate(t, a);
+        }),
+        btn("✕", () => {
+          c.list = c.list.filter((x) => x !== t);
+          saveFeatCfg();
+          api.refresh();
+        })
+      ]);
+      body.appendChild(rows.length ? table([tr("amColName"), "#", "", "", ""], rows) : el("div", "color:#787b86;", tr("stEmpty")));
+      body.appendChild(el("div", "margin-top:8px;"));
+      body.appendChild(btn(tr("exportJson"), () => downloadText("setup-templates.json", JSON.stringify(c.list, null, 2), "application/json")));
+      const imp = document.createElement("input");
+      imp.type = "file";
+      imp.accept = ".json,application/json";
+      imp.style.display = "none";
+      imp.onchange = () => {
+        const f = imp.files && imp.files[0];
+        if (!f) return;
+        f.text().then((txt) => {
+          try {
+            const arr = JSON.parse(txt);
+            if (Array.isArray(arr)) {
+              for (const t of arr) if (t && Array.isArray(t.items)) c.list.push(t);
+              saveFeatCfg();
+              api.refresh();
+            }
+          } catch {
+            showNotice(tr("stBadFile"), false);
+          }
+        });
+      };
+      body.appendChild(imp);
+      body.appendChild(btn(tr("stImport"), () => imp.click()));
+    }
+    registerFeaturePanel("setupTemplates", "setups", "stTitle", () => openFloatingPanel("setups", tr("stTitle"), renderSetupPanel, { width: 480 }));
+    const PAL_DEFAULTS = {
+      colors: [
+        { name: "Support", color: "#089981" },
+        { name: "Resistance", color: "#f23645" },
+        { name: "HTF level", color: "#ff9800" },
+        { name: "Liquidity", color: "#9c27b0" },
+        { name: "Note", color: "#2962ff" }
+      ],
+      alsoFill: true,
+      keyPrefix: "Alt+Shift"
+    };
+    function palCfg() {
+      return featCfg("colorPalette", PAL_DEFAULTS);
+    }
+    function applyPaletteColor(color) {
+      const sel = getSelectedShapes();
+      if (!sel.length) {
+        showNotice(tr("palSelectFirst"), false);
+        return;
+      }
+      pushHistory();
+      for (const s of sel) {
+        s.color = color;
+        if (palCfg().alsoFill) s.fillColor = color;
+      }
+      saveDb();
+    }
+    keyHooks.push((e, combo) => {
+      if (!feat("colorPalette") || !combo) return false;
+      const pre = String(palCfg().keyPrefix || "").trim();
+      if (!pre) return false;
+      const m = new RegExp(`^${pre.replace(/[+]/g, "\\+")}\\+([1-9])$`, "i").exec(combo);
+      if (!m) return false;
+      const c = palCfg().colors[Number(m[1]) - 1];
+      if (!c) return false;
+      applyPaletteColor(c.color);
+      return true;
+    });
+    function renderPalettePanel(body, api) {
+      const c = palCfg();
+      const grid = el("div", "display:flex;flex-direction:column;gap:4px;");
+      c.colors.forEach((p, i) => {
+        const r = el("div", "display:flex;align-items:center;gap:6px;");
+        const sw = el("button", `width:28px;height:22px;border-radius:4px;border:1px solid #363a45;background:${p.color};cursor:pointer;`);
+        sw.title = tr("palApply");
+        sw.onclick = () => applyPaletteColor(p.color);
+        const ci = document.createElement("input");
+        ci.type = "color";
+        ci.value = p.color;
+        ci.onchange = () => {
+          p.color = ci.value;
+          saveFeatCfg();
+          api.refresh();
+        };
+        r.appendChild(sw);
+        r.appendChild(el("span", "color:#787b86;width:18px;", i < 9 ? String(i + 1) : ""));
+        r.appendChild(textInput(p.name, (v) => {
+          p.name = v;
+          saveFeatCfg();
+        }, 150));
+        r.appendChild(ci);
+        r.appendChild(btn(tr("palApplyBtn"), () => applyPaletteColor(p.color)));
+        r.appendChild(btn(tr("palDefault"), () => {
+          state.config.color = p.color;
+          saveConfig();
+          showNotice(tr("palDefaultSet"));
+        }));
+        r.appendChild(btn("✕", () => {
+          c.colors.splice(i, 1);
+          saveFeatCfg();
+          api.refresh();
+        }));
+        grid.appendChild(r);
+      });
+      body.appendChild(grid);
+      body.appendChild(el("div", "margin-top:6px;"));
+      body.appendChild(btn(tr("palAdd"), () => {
+        const sel = getSelectedShape();
+        c.colors.push({ name: `${tr("palColor")} ${c.colors.length + 1}`, color: sel && sel.color || state.config.color || "#2962ff" });
+        saveFeatCfg();
+        api.refresh();
+      }));
+      body.appendChild(row(tr("palAlsoFill"), checkInput(c.alsoFill, (v) => {
+        c.alsoFill = v;
+        saveFeatCfg();
+      })));
+      body.appendChild(row(tr("palKeys"), textInput(c.keyPrefix, (v) => {
+        c.keyPrefix = v;
+        saveFeatCfg();
+      }, 110, "Alt+Shift"), el("span", "color:#787b86;", "+1…9")));
+    }
+    registerFeaturePanel("colorPalette", "palette", "palTitle", () => openFloatingPanel("palette", tr("palTitle"), renderPalettePanel, { width: 480 }));
+    const RP_DEFAULTS = { autoFlag: true, hideUntilClosed: false };
+    function rpCfg() {
+      return featCfg("replayPractice", RP_DEFAULTS);
+    }
+    let practiceSession = 0;
+    let replayWasActive = false;
+    frameHooks.push(() => {
+      const active = !!(state.replay && state.replay.active);
+      if (active && !replayWasActive) practiceSession = Date.now();
+      replayWasActive = active;
+    });
+    shapeCreatedHooks.push((s) => {
+      if (!feat("replayPractice") || !rpCfg().autoFlag || !s || s.tool !== "long" && s.tool !== "short") return;
+      if (!state.replay || !state.replay.active || state.replay.cutTime == null) return;
+      s.jx = Object.assign({}, s.jx, { practice: true, practiceSession: practiceSession || Date.now() });
+    });
+    featureHooks.practiceCut = (s) => {
+      if (!s.jx || !s.jx.practice) return null;
+      if (state.replay && state.replay.active && state.replay.cutTime != null) return state.replay.cutTime;
+      return null;
+    };
+    function renderPracticePanel(body, api) {
+      const c = rpCfg();
+      body.appendChild(row(tr("rpAutoFlag"), checkInput(c.autoFlag, (v) => {
+        c.autoFlag = v;
+        saveFeatCfg();
+      })));
+      body.appendChild(row(tr("rpHide"), checkInput(c.hideUntilClosed, (v) => {
+        c.hideUntilClosed = v;
+        saveFeatCfg();
+        api.refresh();
+      })));
+      const active = !!(state.replay && state.replay.active);
+      body.appendChild(el("div", `margin:6px 0;color:${active ? "#089981" : "#787b86"};`, active ? tr("rpActive") : tr("rpInactive")));
+      const ids = /* @__PURE__ */ new Set();
+      for (const s of getShapes()) if (s.jx && s.jx.practice && (!practiceSession || s.jx.practiceSession === practiceSession)) ids.add(String(s.id));
+      const trades = Object.values(tradeStore).filter((t) => ids.has(String(t.id)));
+      const shown = c.hideUntilClosed ? trades.filter((t) => CLOSED.has(t.status)) : trades;
+      const st = computeJournalStats(trades);
+      body.appendChild(section(tr("rpSession")));
+      body.appendChild(el("div", "", `${tr("jrTrades")}: ${st.count} · ${tr("jrWin")}: ${(st.winRate * 100).toFixed(0)}% · ${tr("jrTotal")}: ${fmtR(st.totalR)} · ${tr("jrOpen")}: ${st.open}`));
+      const rows = shown.sort((a, b) => a.entryTime - b.entryTime).map((t) => [fmtTime(t.entryTime, true), t.side, tr("jrSt_" + t.status), fmtR(t.r)]);
+      body.appendChild(rows.length ? table([tr("amColTime"), "", tr("amColStatus"), "R"], rows) : el("div", "color:#787b86;margin-top:6px;", tr("rpEmpty")));
+      body.appendChild(el("div", "margin-top:8px;"));
+      body.appendChild(btn(tr("rpClear"), () => {
+        pushHistory();
+        const list = getShapes();
+        for (let i = list.length - 1; i >= 0; i--) if (list[i].jx && list[i].jx.practice) list.splice(i, 1);
+        saveDb();
+        api.refresh();
+      }));
+      body.appendChild(el("div", "font-size:11.5px;color:#787b86;margin-top:8px;", tr("rpNote")));
+    }
+    registerFeaturePanel("replayPractice", "practice", "rpTitle", () => openFloatingPanel("practice", tr("rpTitle"), renderPracticePanel, { width: 440, live: 1500 }));
+    const DR_DEFAULTS = { time: "21:00", weekdaysOnly: true, journal: true, prop: true, alerts: true, open: true, sessions: true, screenshot: false, lastSent: "" };
+    function drCfg() {
+      return featCfg("dailyReport", DR_DEFAULTS);
+    }
+    function buildDailyReport(now) {
+      const c = drCfg();
+      const d = new Date(now);
+      const lines = [`🗓 ${tr("drTitle")} ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`];
+      const dayStart = new Date(d);
+      dayStart.setHours(0, 0, 0, 0);
+      const since = dayStart.getTime() / 1e3;
+      if (c.journal) {
+        const today = Object.values(tradeStore).filter((t) => !t.practice && (t.exitTime || 0) >= since);
+        const s = computeJournalStats(today);
+        lines.push("", `📒 ${tr("jrTrades")}: ${s.count} · W ${s.wins} / L ${s.losses} · ${fmtR(s.totalR)} · ${s.totalPnl.toFixed(2)}`);
+      }
+      if (c.open) {
+        const { totals } = buildTradeBoard(state.db, tradeStore, "active");
+        lines.push(`📌 ${tr("jrOpen")}: ${totals.open} · ${tr("jrPending")}: ${totals.pending} · ${tr("tbOpenRisk")}: ${totals.openRisk.toFixed(2)}`);
+      }
+      if (c.prop && feat("propRisk")) {
+        const st = currentPropStatus();
+        if (st) lines.push(`🛡 ${tr("propBalance")}: ${st.balance.toFixed(2)} · ${tr("propDaily")}: ${Number.isFinite(st.dailyLeft) ? st.dailyLeft.toFixed(2) : "—"} · ${tr("propTotal")}: ${Number.isFinite(st.totalLeft) ? st.totalLeft.toFixed(2) : "—"}${st.target > 0 ? ` · ${tr("propTarget")} ${st.targetProgress.toFixed(0)}%` : ""}`);
+      }
+      if (c.alerts) {
+        const fired = alertHistory.filter((h) => h.ms >= dayStart.getTime());
+        lines.push(`🔔 ${tr("drAlerts")}: ${fired.length}`);
+        for (const h of fired.slice(-5)) lines.push(`  · ${fmtTime(h.ms / 1e3)} ${h.ticker} ${h.name || h.tool} @ ${h.price}`);
+      }
+      if (c.sessions) {
+        const sc = activeSessionConfig();
+        const tomorrow = sessionClock(now, sc.sessions, sc.tz);
+        if (tomorrow.next) lines.push(`⏰ ${tr("drNextSession")}: ${tomorrow.next.s.name} ${tr("cdStarts")} ${fmtLeft(tomorrow.next.startsMs - now, false)}`);
+      }
+      return lines.join("\n");
+    }
+    function sendDailyReport() {
+      const text = buildDailyReport(Date.now());
+      if (drCfg().screenshot && typeof telegramTarget === "function" && telegramTarget()) {
+        return runLauncherAction({ action: "journal", clip: journalClip(), file_stem: "daily", markdown: "", save: false, caption: text, telegram: telegramTarget() }, 45e3);
+      }
+      return sendTelegramText(text);
+    }
+    setInterval(() => {
+      if (!feat("dailyReport")) return;
+      const c = drCfg();
+      const d = /* @__PURE__ */ new Date();
+      if (c.weekdaysOnly && (d.getDay() === 0 || d.getDay() === 6)) return;
+      const stamp = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+      if (c.lastSent === stamp) return;
+      if (d.getHours() * 60 + d.getMinutes() < (hhmmToMin(c.time) ?? 1260)) return;
+      c.lastSent = stamp;
+      saveFeatCfg();
+      sendDailyReport();
+    }, 6e4);
+    function renderDailyPanel(body) {
+      const c = drCfg();
+      const set = (k) => (v) => {
+        c[k] = v;
+        saveFeatCfg();
+      };
+      body.appendChild(row(tr("drTime"), textInput(c.time, set("time"), 60, "21:00"), checkInput(c.weekdaysOnly, set("weekdaysOnly")), el("span", "", tr("drWeekdays"))));
+      for (const k of ["journal", "open", "prop", "alerts", "sessions", "screenshot"]) body.appendChild(row(tr("dr_" + k), checkInput(c[k], set(k))));
+      const pre = el("pre", "white-space:pre-wrap;background:#131722;border-radius:6px;padding:8px;font-size:11.5px;margin-top:8px;", buildDailyReport(Date.now()));
+      body.appendChild(section(tr("drPreview")));
+      body.appendChild(pre);
+      body.appendChild(btn(tr("drSendNow"), () => sendDailyReport().then((r) => showNotice(r.ok ? tr("jrSent") : r.message, r.ok)), true));
+      if (!telegramTarget()) body.appendChild(el("div", "color:#f0b90b;font-size:11.5px;margin-top:6px;", tr("telegramNotSet")));
+    }
+    registerFeaturePanel("dailyReport", "daily", "drPanelTitle", () => openFloatingPanel("daily", tr("drPanelTitle"), renderDailyPanel, { width: 440 }));
+    const BG_DEFAULTS = { intervalSec: 15, includeBare: true };
+    function bgCfg() {
+      return featCfg("backgroundPrices", BG_DEFAULTS);
+    }
+    function binanceSymbolFor(ticker, includeBare) {
+      const t = String(ticker || "").toUpperCase().trim();
+      let ex = "", sym = t;
+      if (t.includes(":")) [ex, sym] = t.split(":");
+      let market = "spot";
+      if (/\.P$/.test(sym)) {
+        market = "futures";
+        sym = sym.slice(0, -2);
+      }
+      if (/PERP$/.test(sym)) {
+        market = "futures";
+        sym = sym.slice(0, -4);
+      }
+      if (!/^[A-Z0-9]{5,20}$/.test(sym)) return null;
+      const quote = /(USDT|USDC|FDUSD|BUSD|BTC|ETH|BNB|TRY|EUR)$/.test(sym);
+      if (!quote) return null;
+      if (ex) return ex === "BINANCE" ? { market, symbol: sym } : null;
+      return includeBare ? { market, symbol: sym } : null;
+    }
+    featureHooks.bgCovers = (ticker) => !!binanceSymbolFor(ticker, bgCfg().includeBare) && ticker !== state.ticker;
+    const bgRuntime = /* @__PURE__ */ new Map();
+    let bgBusy = false;
+    let bgLast = 0;
+    let bgStatus = { at: 0, ok: true, message: "", count: 0 };
+    function bgWatchList() {
+      const out = [];
+      for (const [ticker, list] of Object.entries(state.db || {})) {
+        if (ticker === state.ticker || !Array.isArray(list)) continue;
+        const m = binanceSymbolFor(ticker, bgCfg().includeBare);
+        if (!m) continue;
+        for (const s of list) if (s && s.alert && s.alert.enabled && isAlertSupportedTool(s.tool) && s.tool !== "autolevels" && s.tool !== "autofvg") out.push({ ticker, m, s });
+      }
+      return out;
+    }
+    function fireInBackground(ticker, s, price, detail) {
+      const saved = state.ticker;
+      const savedPhoto = s.alert.x && s.alert.x.telegramPhoto;
+      if (savedPhoto) s.alert.x.telegramPhoto = false;
+      try {
+        state.ticker = ticker;
+        fireShapeAlert(s, price, -1, Date.now(), detail ? `${detail} · ${tr("amStBackground")}` : tr("amStBackground"));
+      } finally {
+        state.ticker = saved;
+        if (savedPhoto) s.alert.x.telegramPhoto = true;
+      }
+    }
+    async function bgPoll() {
+      if (!feat("backgroundPrices") || bgBusy) return;
+      const now = Date.now();
+      if (now - bgLast < Math.max(5, bgCfg().intervalSec || 15) * 1e3) return;
+      bgLast = now;
+      const watch = bgWatchList();
+      if (!watch.length) return;
+      const spot = Array.from(new Set(watch.filter((w) => w.m.market === "spot").map((w) => w.m.symbol)));
+      const futures = Array.from(new Set(watch.filter((w) => w.m.market === "futures").map((w) => w.m.symbol)));
+      bgBusy = true;
+      try {
+        const r = await runLauncherAction({ action: "prices", spot, futures }, 2e4);
+        bgStatus = { at: Date.now(), ok: r.ok, message: r.ok ? "" : r.message, count: 0 };
+        if (!r.ok) return;
+        let prices = {};
+        try {
+          prices = JSON.parse(r.message);
+        } catch {
+          return;
+        }
+        const nowSec = Math.floor(Date.now() / 1e3);
+        for (const { ticker, m, s } of watch) {
+          const price = prices[(m.market === "futures" ? "F:" : "") + m.symbol];
+          if (!Number.isFinite(price)) continue;
+          bgStatus.count++;
+          const rt = bgRuntime.get(s.id);
+          const bounds = getShapeAlertBoundsAtTime(s, nowSec);
+          if (!rt) {
+            bgRuntime.set(s.id, { prev: price, prevInside: bounds && bounds.type === "range" ? price >= bounds.min && price <= bounds.max : null });
+            continue;
+          }
+          const res = checkAlertCondition(s.alert.condition, bounds, price, rt.prev, rt.prevInside);
+          if (res.matched) fireInBackground(ticker, s, price, res.detail);
+          rt.prev = price;
+          rt.prevInside = res.inside;
+        }
+      } finally {
+        bgBusy = false;
+      }
+    }
+    setInterval(() => {
+      bgPoll();
+    }, 2e3);
+    tickerHooks.push(() => bgRuntime.clear());
+    function renderBgPanel(body) {
+      const c = bgCfg();
+      body.appendChild(row(tr("bgInterval"), numInput(c.intervalSec, (v) => {
+        c.intervalSec = Math.max(5, v || 15);
+        saveFeatCfg();
+      }, "1", 60)));
+      body.appendChild(row(tr("bgBare"), checkInput(c.includeBare, (v) => {
+        c.includeBare = v;
+        saveFeatCfg();
+      })));
+      const w = bgWatchList();
+      body.appendChild(section(tr("bgWatching")));
+      body.appendChild(w.length ? table([tr("amColSymbol"), "Binance", tr("amColName")], w.map((x) => [x.ticker, `${x.m.market === "futures" ? "USDⓈ-M " : ""}${x.m.symbol}`, x.s.alert.name || trTool(x.s.tool)])) : el("div", "color:#787b86;", tr("bgNone")));
+      if (bgStatus.at) body.appendChild(el("div", `margin-top:6px;color:${bgStatus.ok ? "#089981" : "#f23645"};`, bgStatus.ok ? `${tr("bgLastOk")} ${fmtTime(bgStatus.at / 1e3)} (${bgStatus.count})` : bgStatus.message));
+      body.appendChild(el("div", "font-size:11.5px;color:#787b86;margin-top:8px;", tr("bgNote")));
+    }
+    registerFeaturePanel("backgroundPrices", "bgprices", "bgTitle", () => openFloatingPanel("bgprices", tr("bgTitle"), renderBgPanel, { width: 440, live: 3e3 }));
     refreshFeatureLauncher();
     if (typeof refreshFavBar === "function") refreshFavBar();
   }

@@ -326,7 +326,7 @@
   }
 
   function drawSelectionHandles(shape, pts, a, b, isSelected) {
-    if (shape.tool === "sessions" || shape.tool === "autolevels") return; // chart-wide, no anchor to drag
+    if (shape.tool === "sessions" || shape.tool === "autolevels" || shape.tool === "autofvg") return; // chart-wide, no anchor to drag
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
     ctx.fillStyle = "#131722";

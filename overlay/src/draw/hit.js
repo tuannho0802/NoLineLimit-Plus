@@ -69,7 +69,7 @@
     return null;
   }
 
-  const SINGLE_PT_MOVE_TOOLS = new Set(["text", "note", "comment", "pricelabel", "signpost", "flag", "table", "sessions", "autolevels"]);
+  const SINGLE_PT_MOVE_TOOLS = new Set(["text", "note", "comment", "pricelabel", "signpost", "flag", "table", "sessions", "autolevels", "autofvg"]);
 
   const BOX_BOUNDS_TOOLS = new Set(["box", "ellipse", "measure", "daterange", "datepricerange", "gannbox", "gannfixed", "gannsquare"]);
 
@@ -537,7 +537,7 @@
         if (Math.abs(sy - ly) < 6 && sx >= c.x - 6 && sx <= x2 + 6) return true;
       }
     }
-    if (shape.tool === "sessions" || shape.tool === "autolevels") {
+    if (shape.tool === "sessions" || shape.tool === "autolevels" || shape.tool === "autofvg") {
       const hits = (typeof sessionHitCache !== "undefined" && sessionHitCache.get(shape)) || [];
       if (shape.tool === "autolevels") return hits.some((h) => Math.abs(sy - h.y) < 6 && sx >= h.x0 - 6);
       // Session boxes: border and label only, so the chart can still be dragged inside them.

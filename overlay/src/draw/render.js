@@ -59,8 +59,9 @@
     const b = pts[1] || a;
     const col = shape.color || state.config.color;
     const fillCol = shape.fillColor || col;
-    const fillOp = shape.fillOpacity ?? state.config.fillOpacity;
-    const lineOp = shape.lineOpacity ?? 1;
+    const featAlpha = featureShapeAlpha(shape);
+    const fillOp = (shape.fillOpacity ?? state.config.fillOpacity) * featAlpha;
+    const lineOp = (shape.lineOpacity ?? 1) * featAlpha;
     const isDrafting = (state.draft && state.draft.shape === shape) || (state.drag && state.drag.mode === "new" && state.drag.shape === shape);
     const showTextHint = ((isSelected && isHovered) || shape._editingText) && !isDrafting;
     const rc = { pts, a, b, col, fillCol, fillOp, lineOp, showTextHint, isSelected, isHovered, isDrafting };
@@ -2491,6 +2492,11 @@
           hits.push({ x0, y0, x1, y1: y0 + h, labelW });
         }
         ctx.textBaseline = "alphabetic";
+        break;
+      }
+
+      case "autofvg": {
+        drawAutoFvg(ctx, shape, col);
         break;
       }
 

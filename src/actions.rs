@@ -59,6 +59,76 @@ pub enum ActionRequest {
         #[serde(default = "default_true")]
         save: bool,
     },
+    /// Background prices (Binance spot / USDⓈ-M futures), returned as JSON in the message.
+    Prices {
+        #[serde(default)]
+        req_id: String,
+        #[serde(default)]
+        spot: Vec<String>,
+        #[serde(default)]
+        futures: Vec<String>,
+    },
+}
+
+/// Last prices from Binance's public API (no key), for background alerts on crypto symbols.
+pub async fn binance_prices(client: &reqwest::Client, spot: &[String], futures: &[String]) -> Result<String, String> {
+    let clean = |v: &[String]| -> Vec<String> {
+        v.iter()
+            .map(|s| s.trim().to_ascii_uppercase())
+            .filter(|s| !s.is_empty() && s.len() <= 20 && s.chars().all(|c| c.is_ascii_alphanumeric()))
+            .take(200)
+            .collect()
+    };
+    let spot = clean(spot);
+    let futures = clean(futures);
+    let mut out = serde_json::Map::new();
+    let mut errors = Vec::new();
+    for (list, url, prefix) in [
+        (&spot, "https://api.binance.com/api/v3/ticker/price", ""),
+        (&futures, "https://fapi.binance.com/fapi/v1/ticker/price", "F:"),
+    ] {
+        if list.is_empty() {
+            continue;
+        }
+        match fetch_price_table(client, url).await {
+            Ok(all) => {
+                for sym in list {
+                    if let Some(p) = all.get(sym) {
+                        out.insert(format!("{prefix}{sym}"), serde_json::Value::from(*p));
+                    }
+                }
+            }
+            Err(e) => errors.push(e),
+        }
+    }
+    if out.is_empty() && !errors.is_empty() {
+        return Err(errors.join("; "));
+    }
+    Ok(serde_json::Value::Object(out).to_string())
+}
+
+async fn fetch_price_table(client: &reqwest::Client, url: &str) -> Result<std::collections::HashMap<String, f64>, String> {
+    let resp = client.get(url).send().await.map_err(|e| format!("network error: {e}"))?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("Binance {status}"));
+    }
+    let v: serde_json::Value = resp.json().await.map_err(|e| format!("bad response: {e}"))?;
+    Ok(parse_price_table(&v))
+}
+
+pub fn parse_price_table(v: &serde_json::Value) -> std::collections::HashMap<String, f64> {
+    let mut m = std::collections::HashMap::new();
+    if let Some(arr) = v.as_array() {
+        for it in arr {
+            let sym = it.get("symbol").and_then(|s| s.as_str());
+            let price = it.get("price").and_then(|p| p.as_str()).and_then(|p| p.parse::<f64>().ok());
+            if let (Some(s), Some(p)) = (sym, price) {
+                m.insert(s.to_string(), p);
+            }
+        }
+    }
+    m
 }
 
 fn default_true() -> bool {
@@ -236,5 +306,15 @@ mod tests {
             }
             _ => panic!("wrong variant"),
         }
+    }
+
+    #[test]
+    fn parses_binance_price_table() {
+        let v: serde_json::Value = serde_json::from_str(r#"[{"symbol":"BTCUSDT","price":"64000.10"},{"symbol":"X","price":"bad"}]"#).unwrap();
+        let m = parse_price_table(&v);
+        assert_eq!(m.get("BTCUSDT"), Some(&64000.10));
+        assert!(m.get("X").is_none());
+        let r: ActionRequest = serde_json::from_str(r#"{"action":"prices","req_id":"a","spot":["BTCUSDT"]}"#).unwrap();
+        assert!(matches!(r, ActionRequest::Prices { .. }));
     }
 }
