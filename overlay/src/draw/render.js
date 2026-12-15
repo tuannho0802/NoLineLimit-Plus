@@ -1,3 +1,8 @@
+  const DRAFT_LINE_FIRST_TOOLS = new Set([
+    "channel", "flatchannel", "disjointchannel", "fibchannel", "fibext", "fibtimeext", "fibwedge",
+    "pitchfork", "schiff", "modschiff", "inside", "pitchfan", "triangle", "rotatedrect", "curve", "arc",
+  ]);
+
   function drawShape(shape, isSelected, isHovered) {
     const pts = toShapeScreenPts(shape);
     if (!pts.length) return;
@@ -19,6 +24,18 @@
     ctx.lineWidth = shape.lineWidth || 2;
     ctx.globalAlpha = lineOp;
     setLineDash(shape.lineStyle || "solid");
+
+    // TradingView-style drafting for 3-point tools: while only A is anchored and B follows the
+    // mouse, show just the A-B line. The channel / fib levels / fork appear after B is clicked.
+    if (isDrafting && pts.length < 3 && DRAFT_LINE_FIRST_TOOLS.has(shape.tool)) {
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      if (isSelected || isHovered) drawSelectionHandles(shape, pts, a, b, isSelected);
+      ctx.restore();
+      return;
+    }
 
     switch (shape.tool) {
       case "trend": {

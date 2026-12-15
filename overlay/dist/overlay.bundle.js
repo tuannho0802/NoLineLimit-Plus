@@ -9977,6 +9977,24 @@
         ctx.stroke();
       }
     }
+    const DRAFT_LINE_FIRST_TOOLS = /* @__PURE__ */ new Set([
+      "channel",
+      "flatchannel",
+      "disjointchannel",
+      "fibchannel",
+      "fibext",
+      "fibtimeext",
+      "fibwedge",
+      "pitchfork",
+      "schiff",
+      "modschiff",
+      "inside",
+      "pitchfan",
+      "triangle",
+      "rotatedrect",
+      "curve",
+      "arc"
+    ]);
     function drawShape(shape, isSelected, isHovered) {
       const pts = toShapeScreenPts(shape);
       if (!pts.length) return;
@@ -9997,6 +10015,15 @@
       ctx.lineWidth = shape.lineWidth || 2;
       ctx.globalAlpha = lineOp;
       setLineDash(shape.lineStyle || "solid");
+      if (isDrafting && pts.length < 3 && DRAFT_LINE_FIRST_TOOLS.has(shape.tool)) {
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        if (isSelected || isHovered) drawSelectionHandles(shape, pts, a, b, isSelected);
+        ctx.restore();
+        return;
+      }
       switch (shape.tool) {
         case "trend": {
           const dx = b.x - a.x;
@@ -13544,6 +13571,12 @@
         if (state.selectBox) {
           state.selectBox = null;
           refreshPropBar();
+          return;
+        }
+        if (state.draft && state.draft.moved && state.draft.step === 1 && TOOL_POINT_COUNTS[state.draft.shape.tool] > 2) {
+          const s = state.draft.shape;
+          s.pts[2] = { ...s.pts[1] };
+          state.draft.step = 2;
           return;
         }
         if (state.draft && state.draft.moved && !(TOOL_POINT_COUNTS[state.draft.shape.tool] > 2)) {

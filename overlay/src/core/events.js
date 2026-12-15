@@ -1196,6 +1196,14 @@ window.addEventListener(
       refreshPropBar();
       return;
     }
+    // Press at A, drag, release at B: anchor B for 3+ point tools (like TradingView),
+    // then the next point follows the mouse until the next click.
+    if (state.draft && state.draft.moved && state.draft.step === 1 && TOOL_POINT_COUNTS[state.draft.shape.tool] > 2) {
+      const s = state.draft.shape;
+      s.pts[2] = { ...s.pts[1] };
+      state.draft.step = 2;
+      return;
+    }
     if (state.draft && state.draft.moved && !(TOOL_POINT_COUNTS[state.draft.shape.tool] > 2)) {
       const doneShape = state.draft.shape;
       state.draft = null;
