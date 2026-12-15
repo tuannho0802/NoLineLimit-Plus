@@ -63,7 +63,7 @@ impl NoLineLimitApp {
                     ui.add_space(4.0);
                     let has_upd = snap.upd_info.as_ref().is_some_and(|u| u.update_available);
                     let ver_btn = egui::Button::new(
-                        egui::RichText::new(format!("v{} · {}", env!("CARGO_PKG_VERSION"), tr(vi, "notes", "nhật ký")))
+                        egui::RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
                             .size(10.5)
                             .color(if has_upd { theme::ACCENT_LIGHT } else { theme::TEXT_MUTED }),
                     )
@@ -206,6 +206,37 @@ impl NoLineLimitApp {
                 }
             });
         ui.add_space(10.0);
+    }
+
+    pub(super) fn render_status_tiles(&mut self, ui: &mut egui::Ui, vi: bool, snap: &UiSnapshot, cfg: &LauncherConfig) {
+        let (tv_txt, tv_col) = if snap.count > 0 {
+            (format!("{} {}", snap.count, tr(vi, "connected", "đã kết nối")), theme::SUCCESS_BRIGHT)
+        } else if snap.cdp_ok {
+            (tr(vi, "Debug ready", "Debug sẵn sàng").to_string(), theme::ACCENT_LIGHT)
+        } else {
+            (tr(vi, "Not running", "Chưa chạy").to_string(), theme::WARN)
+        };
+        let addons = super::features_panel::enabled_count(&cfg.features);
+        let backup_txt = if !cfg.features.auto_backup {
+            tr(vi, "Off", "Tắt").to_string()
+        } else if cfg.backup_on_change {
+            tr(vi, "Every change", "Mỗi thay đổi").to_string()
+        } else {
+            format!("{} {}{}", tr(vi, "Every", "Mỗi"), cfg.backup_every_hours, tr(vi, "h", " giờ"))
+        };
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let w = (ui.available_width() - 16.0) / 3.0;
+            theme::stat_tile(ui, w, "TradingView", &tv_txt, tv_col);
+            theme::stat_tile(
+                ui,
+                w,
+                tr(vi, "Add-ons", "Mở rộng"),
+                &if addons == 0 { tr(vi, "All off", "Đang tắt hết").to_string() } else { format!("{addons} {}", tr(vi, "on", "đang bật")) },
+                if addons == 0 { theme::TEXT_MUTED } else { theme::ACCENT_LIGHT },
+            );
+            theme::stat_tile(ui, w, tr(vi, "Backup", "Sao lưu"), &backup_txt, if cfg.features.auto_backup { theme::SUCCESS_BRIGHT } else { theme::TEXT_MUTED });
+        });
     }
 
     pub(super) fn render_notice_card(ui: &mut egui::Ui, vi: bool) {

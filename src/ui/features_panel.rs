@@ -3,12 +3,9 @@
 
 use super::theme::{self, card_frame, section_label, toggle_row};
 use super::NoLineLimitApp;
-use crate::backup;
 use crate::config::{FeatureFlags, LauncherConfig};
 use crate::i18n::tr;
-use crate::state::LogLevel;
 use eframe::egui;
-use std::sync::Arc;
 
 struct Item {
     en: &'static str,
@@ -233,109 +230,5 @@ impl NoLineLimitApp {
                 }
             });
         }
-    }
-
-    pub(super) fn render_backup_tab(&mut self, ui: &mut egui::Ui, vi: bool, cfg: &mut LauncherConfig, cfg_changed: &mut bool) {
-        if !self.backup_loaded {
-            self.backup_list = backup::list_backups();
-            self.backup_loaded = true;
-        }
-        card_frame().inner_margin(13.0).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            if toggle_row(ui, &mut cfg.features.auto_backup, tr(vi, "Automatic backup of drawings", "Tự động sao lưu hình vẽ")) {
-                *cfg_changed = true;
-            }
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.add_space(42.0);
-                ui.label(egui::RichText::new(tr(vi, "Every (hours)", "Mỗi (giờ)")).size(11.5).color(theme::TEXT_MUTED));
-                if ui.add(egui::DragValue::new(&mut cfg.backup_every_hours).range(1..=168)).changed() {
-                    *cfg_changed = true;
-                }
-                ui.add_space(10.0);
-                ui.label(egui::RichText::new(tr(vi, "Keep", "Giữ lại")).size(11.5).color(theme::TEXT_MUTED));
-                if ui.add(egui::DragValue::new(&mut cfg.backup_keep).range(1..=500)).changed() {
-                    *cfg_changed = true;
-                }
-            });
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                if ui.button(tr(vi, "Back up now", "Sao lưu ngay")).clicked() {
-                    let res = backup::backup_now(cfg.backup_keep.max(1) as usize);
-                    if let Ok(mut st) = self.shared.lock() {
-                        match res {
-                            Ok(Some(p)) => st.log(LogLevel::Success, "BACKUP", format!("Saved {}", p.display())),
-                            Ok(None) => st.log(LogLevel::Info, "BACKUP", "No changes since the last backup"),
-                            Err(e) => st.log(LogLevel::Error, "BACKUP", e),
-                        }
-                    }
-                    self.backup_list = backup::list_backups();
-                }
-                if ui.button(tr(vi, "Open folder", "Mở thư mục")).clicked() {
-                    crate::platform::open_folder(&backup::backup_dir());
-                }
-                if ui.button(tr(vi, "Refresh", "Làm mới")).clicked() {
-                    self.backup_list = backup::list_backups();
-                }
-            });
-        });
-        ui.add_space(10.0);
-        card_frame().inner_margin(13.0).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            section_label(ui, &tr(vi, "Backups (newest first)", "Bản sao lưu (mới nhất trước)").to_uppercase());
-            ui.add_space(6.0);
-            if self.backup_list.is_empty() {
-                ui.label(egui::RichText::new(tr(vi, "No backups yet.", "Chưa có bản sao lưu.")).size(11.5).color(theme::TEXT_DIM));
-            }
-            for path in self.backup_list.clone().into_iter().take(50) {
-                let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(&name).size(11.5).monospace().color(theme::TEXT_BODY));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button(tr(vi, "Restore", "Khôi phục")).clicked() {
-                            self.restore_backup(&path, cfg.backup_keep.max(1) as usize);
-                        }
-                    });
-                });
-            }
-            ui.add_space(6.0);
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(tr(
-                        vi,
-                        "Restoring first backs up the current drawings, then replaces them in every open TradingView window.",
-                        "Khi khôi phục, hình vẽ hiện tại được sao lưu trước, rồi được thay trong mọi cửa sổ TradingView đang mở.",
-                    ))
-                    .size(10.8)
-                    .color(theme::TEXT_DIM),
-                )
-                .wrap(),
-            );
-        });
-    }
-
-    /// Saves the current drawings first, then pushes the chosen backup to every open TradingView page.
-    fn restore_backup(&mut self, path: &std::path::Path, keep: usize) {
-        let safety = backup::backup_now(keep.max(1) + 1);
-        let res = backup::read_backup(path);
-        if let Ok(mut st) = self.shared.lock() {
-            match res {
-                Ok(txt) => {
-                    if let Err(e) = std::fs::write(crate::config::storage_path(), &txt) {
-                        st.log(LogLevel::Error, "BACKUP", format!("Restore failed: {e}"));
-                        return;
-                    }
-                    st.restore_payload = Some(Arc::new(txt));
-                    st.restore_seq += 1;
-                    let note = match safety {
-                        Ok(Some(_)) => " (current drawings backed up first)",
-                        _ => "",
-                    };
-                    st.log(LogLevel::Success, "BACKUP", format!("Restored {}{note}", path.display()));
-                }
-                Err(e) => st.log(LogLevel::Error, "BACKUP", e),
-            }
-        }
-        self.backup_list = backup::list_backups();
     }
 }

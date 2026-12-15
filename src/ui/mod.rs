@@ -1,4 +1,5 @@
 mod changelog_modal;
+mod backup_panel;
 mod features_panel;
 mod main_panel;
 mod theme;
@@ -43,7 +44,11 @@ pub struct NoLineLimitApp {
     /// 0 = Home, 1 = Add-ons, 2 = Backup, 3 = Activity log.
     tab: usize,
     backup_loaded: bool,
-    backup_list: Vec<std::path::PathBuf>,
+    backup_list: Vec<crate::backup::BackupInfo>,
+    backup_seen_seq: u64,
+    backup_confirm: Option<(std::path::PathBuf, backup_panel::PendingAction, std::time::Instant)>,
+    /// 0 = all, 1 = pinned, 2 = after edit.
+    backup_filter: usize,
 }
 
 impl NoLineLimitApp {
@@ -79,6 +84,9 @@ impl NoLineLimitApp {
             tab: 0,
             backup_loaded: false,
             backup_list: Vec::new(),
+            backup_seen_seq: 0,
+            backup_confirm: None,
+            backup_filter: 0,
         }
     }
 }
@@ -166,6 +174,8 @@ impl eframe::App for NoLineLimitApp {
                             1 => self.render_addons_tab(ui, vi, &mut cfg, &mut cfg_changed, snap.count),
                             2 => self.render_backup_tab(ui, vi, &mut cfg, &mut cfg_changed),
                             _ => {
+                                self.render_status_tiles(ui, vi, &snap, &cfg);
+                                ui.add_space(12.0);
                                 self.render_launch_button(ui, vi, snap.cdp_ok, snap.is_launching, cfg.cdp_port);
                                 ui.add_space(12.0);
                                 Self::render_notice_card(ui, vi);

@@ -156,6 +156,10 @@ pub struct SharedState {
     pub egui_ctx: Option<egui::Context>,
     /// Bumped when the user restores a backup; each CDP connection pushes it once.
     pub restore_seq: u64,
+    /// Bumped after every successful write of drawings.json (used by "back up after every change").
+    pub drawings_write_seq: u64,
+    /// Bumped when a background backup is written, so the Backup tab refreshes its list.
+    pub backup_list_seq: u64,
     pub restore_payload: Option<std::sync::Arc<String>>,
 }
 

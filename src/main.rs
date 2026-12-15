@@ -42,6 +42,8 @@ fn main() -> eframe::Result<()> {
         update_error: None,
         egui_ctx: None,
         restore_seq: 0,
+        drawings_write_seq: 0,
+        backup_list_seq: 0,
         restore_payload: None,
     };
     initial_state.log(

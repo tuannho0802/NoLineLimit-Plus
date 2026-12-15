@@ -1,6 +1,6 @@
 [package]
 name = "tv-draw-injector"
-version = "0.1.3"
+version = "1.0.1"
 edition = "2021"
 description = "CDP-based local drawing overlay injector for TradingView Desktop & Web"
 

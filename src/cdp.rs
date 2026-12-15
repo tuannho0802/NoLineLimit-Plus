@@ -247,6 +247,7 @@ async fn attach_and_inject(
                     match write_drawings_atomic(payload).await {
                         Ok(bytes) => {
                             if let Ok(mut st) = shared.lock() {
+                                st.drawings_write_seq += 1;
                                 st.log(LogLevel::Debug, "DISK", format!("Saved drawings.json ({bytes} bytes)"));
                             }
                         }

@@ -205,3 +205,70 @@ pub fn tab_bar(ui: &mut egui::Ui, labels: &[String], selected: usize) -> Option<
 pub fn section_label(ui: &mut egui::Ui, text: &str) {
     ui.label(egui::RichText::new(text).size(11.0).strong().color(TEXT_DIM));
 }
+
+/// Rounded coloured label ("badge").
+pub fn badge(ui: &mut egui::Ui, text: &str, fg: egui::Color32) {
+    egui::Frame::none()
+        .fill(egui::Color32::from_rgba_unmultiplied(fg.r(), fg.g(), fg.b(), 28))
+        .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(fg.r(), fg.g(), fg.b(), 90)))
+        .rounding(99.0)
+        .inner_margin(egui::Margin::symmetric(7.0, 1.5))
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new(text).size(10.0).strong().color(fg));
+        });
+}
+
+/// Compact button used inside cards. `tone`: 0 = neutral, 1 = accent, 2 = danger.
+pub fn chip_button(ui: &mut egui::Ui, text: &str, tone: u8) -> egui::Response {
+    let (fg, fill, stroke) = match tone {
+        1 => (egui::Color32::WHITE, ACCENT, ACCENT),
+        2 => (DANGER, egui::Color32::from_rgb(48, 22, 26), egui::Color32::from_rgb(110, 40, 48)),
+        _ => (TEXT_SECONDARY, BG_ELEVATED, BORDER),
+    };
+    ui.add(
+        egui::Button::new(egui::RichText::new(text).size(11.5).color(fg))
+            .fill(fill)
+            .stroke(egui::Stroke::new(1.0_f32, stroke))
+            .rounding(7.0)
+            .min_size(egui::vec2(0.0, 26.0)),
+    )
+}
+
+/// Small statistic tile: label on top, value below.
+pub fn stat_tile(ui: &mut egui::Ui, width: f32, label: &str, value: &str, value_color: egui::Color32) {
+    egui::Frame::none()
+        .fill(BG_INSET)
+        .stroke(egui::Stroke::new(1.0_f32, BORDER))
+        .rounding(9.0)
+        .inner_margin(egui::Margin::symmetric(10.0, 8.0))
+        .show(ui, |ui| {
+            ui.set_width(width - 22.0);
+            ui.vertical(|ui| {
+                ui.label(egui::RichText::new(label).size(10.5).color(TEXT_DIM));
+                ui.add(egui::Label::new(egui::RichText::new(value).size(13.5).strong().color(value_color)).truncate());
+            });
+        });
+}
+
+/// Card with a title row (title + optional subtitle on the right side is drawn by the caller).
+pub fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    card_frame().inner_margin(14.0).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        if !title.is_empty() {
+            ui.label(egui::RichText::new(title).size(13.0).strong().color(TEXT_PRIMARY));
+            ui.add_space(8.0);
+        }
+        add(ui);
+    });
+}
+
+/// Human file size.
+pub fn fmt_bytes(b: u64) -> String {
+    if b >= 1_048_576 {
+        format!("{:.1} MB", b as f64 / 1_048_576.0)
+    } else if b >= 1024 {
+        format!("{:.1} KB", b as f64 / 1024.0)
+    } else {
+        format!("{b} B")
+    }
+}

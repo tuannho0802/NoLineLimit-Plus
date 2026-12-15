@@ -22,8 +22,15 @@ pub struct LauncherConfig {
     pub features: FeatureFlags,
     /// Hours between automatic backups of drawings.json (when the backup feature is on).
     pub backup_every_hours: u32,
-    /// How many automatic backups to keep.
+    /// How many backups to keep (pinned backups are never pruned).
     pub backup_keep: u32,
+    /// Back up every `backup_every_hours`.
+    pub backup_interval: bool,
+    /// Back up after every change to the drawings (once edits settle for `backup_change_delay_secs`).
+    pub backup_on_change: bool,
+    pub backup_change_delay_secs: u32,
+    /// Delete unpinned backups older than this many days (0 = keep regardless of age).
+    pub backup_keep_days: u32,
 }
 
 /// Add-on features pushed to the overlay as `window.__NLL_FEATURES__` (camelCase keys).
@@ -70,6 +77,10 @@ impl Default for LauncherConfig {
             features: FeatureFlags::default(),
             backup_every_hours: 6,
             backup_keep: 20,
+            backup_interval: true,
+            backup_on_change: false,
+            backup_change_delay_secs: 3,
+            backup_keep_days: 0,
         }
     }
 }
