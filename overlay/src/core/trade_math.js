@@ -60,7 +60,7 @@
   }
 
   // Pure calculation, screen-independent. Returns null when entry/stop are missing.
-  function computePositionStats(shape, spec) {
+  function computePositionStats(shape, spec, opts) {
     const entry = shape.pts && shape.pts[0] ? shape.pts[0].price : null;
     const stop = shape.pts && shape.pts[1] ? shape.pts[1].price : null;
     if (entry == null || stop == null) return null;
@@ -73,7 +73,13 @@
     const lot = lotSizeFor(shape, spec);
     const account = shape.accountSize ?? 1000;
     const riskVal = shape.riskVal ?? 25;
-    const riskMoney = (shape.riskType || "%") === "%" ? (account * riskVal) / 100 : riskVal;
+    let riskMoney = (shape.riskType || "%") === "%" ? (account * riskVal) / 100 : riskVal;
+    // Add-on (prop-firm guard) may lower the risk of new trades.
+    let riskCapped = false;
+    if (!(opts && opts.noCap) && typeof featureHooks !== "undefined" && featureHooks.capRisk) {
+      const cap = featureHooks.capRisk(riskMoney, shape);
+      if (cap != null && cap < riskMoney) { riskMoney = cap; riskCapped = true; }
+    }
     const leverage = shape.leverage ?? 10000;
     const fee = Math.max(0, Number(shape.feePerLot) || 0); // round-turn, per lot, account currency
 
@@ -93,7 +99,7 @@
       targetTicks: Math.round((dist * rr) / tick),
       stopPct: entry ? (dist / entry) * 100 : 0,
       targetPct: entry ? ((dist * rr) / entry) * 100 : 0,
-      lot, pointValue: pv, fee, account, riskMoney, leverage,
+      lot, pointValue: pv, fee, account, riskMoney, riskCapped, leverage,
       qty,
       units: qty * lot,
       limitedByLeverage: qtyLvg < qtyRisk,

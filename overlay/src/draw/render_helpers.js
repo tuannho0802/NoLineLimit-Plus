@@ -309,7 +309,7 @@
       const midLines = shape.compactStats
         ? [`R/R: ${rr.toFixed(2)} · ${formatQty(st, spec)}`]
         : [
-          `Qty: ${formatQty(st, spec)}${st && st.limitedByLeverage ? " (leverage cap)" : ""}`,
+          `Qty: ${formatQty(st, spec)}${st && st.limitedByLeverage ? " (leverage cap)" : st && st.riskCapped ? " (prop cap)" : ""}`,
           `Risk: ${st ? money(st.lossAtStop) : "-"}  Reward: ${st ? money(st.profitAtTarget) : "-"}`,
           `Risk/reward ratio: ${rr.toFixed(2)}`,
         ];

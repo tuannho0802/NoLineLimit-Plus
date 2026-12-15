@@ -2,7 +2,7 @@
 const fs=require('fs'),vm=require('vm');
 const dir=process.env.SRC||require('path').join(__dirname,'../../src');
 const FX_NAMES=require('./fx-names.cjs');
-const files=['core/state.js','core/tv_sync.js','core/alerts.js','core/trade_math.js','core/sessions.js','core/actions.js','features/core.js','features/alerts_multi.js','features/countdown.js','features/shortcut_sheet.js','draw/hit.js','draw/render_helpers.js','draw/render.js'];
+const files=['core/state.js','core/tv_sync.js','core/alerts.js','core/trade_math.js','core/sessions.js','core/actions.js','features/core.js','features/alerts_multi.js','features/countdown.js','features/shortcut_sheet.js','features/journal.js','features/prop.js','features/trade_board.js','features/measure_plus.js','draw/hit.js','draw/render_helpers.js','draw/render.js'];
 const src=files.map(f=>fs.readFileSync(dir+'/'+f,'utf8')).join('\n');
 let strokes=[],fills=[],path=[],cur=null,start=null,texts=[],strokeColors=[];
 const T={};

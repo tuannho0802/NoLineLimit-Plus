@@ -66,7 +66,7 @@
   const tickerHooks = [];
   const keyHooks = [];
   // Optional single hooks filled by later add-ons (e.g. background prices, prop-firm sizing).
-  /** @type {{ bgCovers?: (t:string)=>boolean, capQty?: (stats:any, spec:any, shape:any)=>any }} */
+  /** @type {{ bgCovers?: (t:string)=>boolean, capRisk?: (riskMoney:number, shape:any)=>number|null }} */
   const featureHooks = {};
 
   function featureHidesShape(s, res) {

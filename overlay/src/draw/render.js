@@ -521,6 +521,7 @@
         ctx.lineTo(x + w, y + h / 2);
         ctx.stroke();
 
+        if (feat("measurePlus") && drawMeasurePlusLabel(ctx, shape, x, y, w, h, up, mCol)) break;
         const parts = [];
         if (shape.tool !== "daterange" && p1 != null && p2 != null) {
           const diff = p2 - p1;

@@ -41,6 +41,10 @@ const FILES = [
   "src/features/alerts_multi.js",
   "src/features/countdown.js",
   "src/features/shortcut_sheet.js",
+  "src/features/journal.js",
+  "src/features/prop.js",
+  "src/features/trade_board.js",
+  "src/features/measure_plus.js",
   "src/features/init.js",
 ];
 

@@ -2698,7 +2698,142 @@ ${state.ticker} @ ${price}`).then((r) => {
       ssAction: "Action",
       ssKeys: "Keys",
       ssConflict: "Conflicts",
-      ssHint: "Click a key to change it. Backspace clears, Esc cancels. ⚠ = also used by another action or by TradingView."
+      ssHint: "Click a key to change it. Backspace clears, Esc cancels. ⚠ = also used by another action or by TradingView.",
+      jrTitle: "Trade journal stats",
+      jrTabStats: "Stats",
+      jrTabTrades: "Trades",
+      jrGroup: "Group",
+      jrTrades: "Trades",
+      jrWin: "Win rate",
+      jrExp: "Expectancy",
+      jrPnl: "P&L",
+      jrTotal: "Total",
+      jrMaxDd: "Max drawdown",
+      jrStreaks: "Streaks",
+      jrAvgWin: "Avg win",
+      jrAvgLoss: "Avg loss",
+      jrOpen: "Open",
+      jrPending: "Pending",
+      jrEquity: "Equity curve (R)",
+      jrHistogram: "R distribution",
+      jrHeatmap: "Weekday × hour (avg R)",
+      jrBreakdown: "Breakdown",
+      jrBy_symbol: "By symbol",
+      jrBy_side: "By side",
+      jrBy_session: "By session",
+      jrBy_weekday: "By weekday",
+      jrBy_hour: "By hour",
+      jrBy_setup: "By setup",
+      jrBy_tag: "By tag",
+      jrRange: "Date range",
+      jrFilter: "Filter",
+      jrAllSymbols: "All symbols",
+      jrAllTags: "All tags / setups",
+      jrReal: "Real",
+      jrPractice: "Practice",
+      jrAll: "All",
+      jrSendReport: "Send report to Telegram",
+      jrReport: "Journal report",
+      jrSent: "Sent",
+      jrWeekly: "Weekly report",
+      jrWeeklyOn: "Send to Telegram on",
+      jrIncludePractice: "Include practice trades",
+      jrSetup: "Setup",
+      jrTags: "Tags",
+      jrNote: "Note",
+      jrEdit: "Edit trade",
+      jrNoTrades: "No trades yet. Draw a Long/Short position; it is evaluated while its symbol is open.",
+      jrPracticeFlag: "Practice trade",
+      jrEntryType: "Entry",
+      jrDefault: "Default",
+      jrMarket: "Market (at drawing time)",
+      jrLimit: "Limit (when price touches)",
+      jrExpiry: "expires after bars",
+      jrManage: "Management",
+      jrPartial: "partial @R",
+      jrTimeExit: "Exit after bars (0 = off)",
+      jrManual: "Manual result",
+      jrAuto: "Automatic",
+      jrSameCandle: "TP and SL in the same candle",
+      jrCustomFields: "Custom fields",
+      jrNoteEval: "Outcomes are worked out from the chart's candles, so they need the symbol open (any timeframe; lower timeframes are more exact). Data stays on this computer.",
+      jrSt_win: "Win",
+      jrSt_loss: "Loss",
+      jrSt_be: "Break-even",
+      jrSt_timeexit: "Time exit",
+      jrSt_open: "Open",
+      jrSt_pending: "Pending",
+      jrSt_expired: "Expired",
+      jrSt_ambiguous: "Skip (unclear)",
+      jrSt_invalid: "Invalid",
+      jrSt_unknown: "Not checked",
+      propTitle: "Prop-firm guard",
+      propSetup: "Open the ⊕ menu → Prop-firm guard to enter your rules.",
+      propLocked: "LOCKED",
+      propLockedNew: "Prop limit reached — new trades break your rules today.",
+      propBalance: "Balance",
+      propDaily: "Daily left",
+      propTotal: "Max loss left",
+      propFloor: "floor",
+      propTarget: "Target",
+      propDays: "Trading days",
+      propConsistency: "Best day share",
+      propMaxRisk: "Max risk next trade",
+      propViolation: "Prop rule",
+      propV_daily: "daily loss limit reached",
+      propV_total: "max loss reached",
+      propV_consistency: "consistency rule broken",
+      propName: "Profile name",
+      propInitial: "Starting balance",
+      propDailyPct: "Daily loss limit",
+      propBaseDay: "of day-start balance",
+      propBaseInitial: "of starting balance",
+      propMaxPct: "Max loss",
+      propDdStatic: "Static",
+      propDdTrailing: "Trailing",
+      propDdTrailLock: "Trailing, stops at start",
+      propTargetPct: "Profit target",
+      propMaxRiskPct: "Max risk per trade",
+      propMinDays: "Min trading days",
+      propConsistencyPct: "best day ≤",
+      propReset: "Day resets at",
+      propBalanceSrc: "Balance",
+      propSource: "Source",
+      propSrcManual: "I type it",
+      propSrcJournal: "From journal trades",
+      propDayStartBal: "Balance at day start",
+      propPeak: "Highest balance",
+      propStartDate: "Count trades from",
+      propJournalNote: "Uses closed real trades from the journal add-on (P&L = R × risk of each drawing).",
+      propGuard: "Guard",
+      propAutoCap: "Cap Long/Short risk",
+      propCapDaily: "× daily left",
+      propCapTotal: "× total left",
+      propColors: "Yellow / red at used",
+      propLockMode: "Lock mode (warn on new trades)",
+      propViolations: "Violations",
+      tbTitle: "Trade board",
+      tbShow: "Show",
+      tbActive: "Open + pending",
+      tbClosed: "Closed",
+      tbOpenRisk: "Risk at stake",
+      tbOpenR: "Open R",
+      tbRisk: "Risk",
+      tbSelect: "Select on chart",
+      tbGo: "Open symbol",
+      tbEmpty: "No Long/Short drawings.",
+      tbNote: "Status and R update while the symbol is open. 'Not checked' = never opened since the add-on was on.",
+      mpTitle: "Measure+",
+      mpAtrLen: "ATR length",
+      mp_price: "Price change",
+      mp_pct: "Percent",
+      mp_ticks: "Ticks",
+      mp_pips: "Pips (forex)",
+      mp_perLot: "Money per lot",
+      mp_atr: "Multiple of ATR",
+      mp_bars: "Bars",
+      mp_duration: "Duration",
+      mp_volume: "Volume"
     });
     Object.assign(I18N.vi, {
       featuresMenu: "Bảng tính năng mở rộng",
@@ -2792,7 +2927,142 @@ ${state.ticker} @ ${price}`).then((r) => {
       ssAction: "Thao tác",
       ssKeys: "Phím",
       ssConflict: "Trùng",
-      ssHint: "Bấm vào phím để đổi. Backspace để xoá, Esc để huỷ. ⚠ = trùng với thao tác khác hoặc với TradingView."
+      ssHint: "Bấm vào phím để đổi. Backspace để xoá, Esc để huỷ. ⚠ = trùng với thao tác khác hoặc với TradingView.",
+      jrTitle: "Thống kê nhật ký lệnh",
+      jrTabStats: "Thống kê",
+      jrTabTrades: "Danh sách lệnh",
+      jrGroup: "Nhóm",
+      jrTrades: "Số lệnh",
+      jrWin: "Tỉ lệ thắng",
+      jrExp: "Kỳ vọng",
+      jrPnl: "Lãi/lỗ",
+      jrTotal: "Tổng",
+      jrMaxDd: "Sụt giảm tối đa",
+      jrStreaks: "Chuỗi thắng/thua",
+      jrAvgWin: "TB lệnh thắng",
+      jrAvgLoss: "TB lệnh thua",
+      jrOpen: "Đang mở",
+      jrPending: "Chờ khớp",
+      jrEquity: "Đường vốn (R)",
+      jrHistogram: "Phân bố R",
+      jrHeatmap: "Thứ × giờ (R trung bình)",
+      jrBreakdown: "Phân tích theo nhóm",
+      jrBy_symbol: "Theo mã",
+      jrBy_side: "Theo chiều",
+      jrBy_session: "Theo phiên",
+      jrBy_weekday: "Theo thứ",
+      jrBy_hour: "Theo giờ",
+      jrBy_setup: "Theo setup",
+      jrBy_tag: "Theo tag",
+      jrRange: "Khoảng ngày",
+      jrFilter: "Lọc",
+      jrAllSymbols: "Mọi mã",
+      jrAllTags: "Mọi tag / setup",
+      jrReal: "Thật",
+      jrPractice: "Luyện tập",
+      jrAll: "Tất cả",
+      jrSendReport: "Gửi báo cáo qua Telegram",
+      jrReport: "Báo cáo nhật ký",
+      jrSent: "Đã gửi",
+      jrWeekly: "Báo cáo hằng tuần",
+      jrWeeklyOn: "Gửi Telegram vào",
+      jrIncludePractice: "Tính cả lệnh luyện tập",
+      jrSetup: "Setup",
+      jrTags: "Tag",
+      jrNote: "Ghi chú",
+      jrEdit: "Sửa lệnh",
+      jrNoTrades: "Chưa có lệnh. Vẽ Long/Short; lệnh được chấm khi mã của nó đang mở.",
+      jrPracticeFlag: "Lệnh luyện tập",
+      jrEntryType: "Vào lệnh",
+      jrDefault: "Mặc định",
+      jrMarket: "Thị trường (tại nến vẽ)",
+      jrLimit: "Limit (khi giá chạm)",
+      jrExpiry: "hết hạn sau (nến)",
+      jrManage: "Quản lý lệnh",
+      jrPartial: "chốt một phần @R",
+      jrTimeExit: "Thoát sau N nến (0 = tắt)",
+      jrManual: "Kết quả thủ công",
+      jrAuto: "Tự động",
+      jrSameCandle: "TP và SL cùng một nến",
+      jrCustomFields: "Trường tuỳ chỉnh",
+      jrNoteEval: "Kết quả được tính từ nến trên chart nên cần mở mã đó (khung nào cũng được; khung nhỏ chính xác hơn). Dữ liệu chỉ lưu trên máy này.",
+      jrSt_win: "Thắng",
+      jrSt_loss: "Thua",
+      jrSt_be: "Hoà vốn",
+      jrSt_timeexit: "Thoát theo thời gian",
+      jrSt_open: "Đang mở",
+      jrSt_pending: "Chờ khớp",
+      jrSt_expired: "Hết hạn",
+      jrSt_ambiguous: "Bỏ qua (không rõ)",
+      jrSt_invalid: "Không hợp lệ",
+      jrSt_unknown: "Chưa kiểm tra",
+      propTitle: "Bảo vệ quỹ prop",
+      propSetup: "Mở menu ⊕ → Bảo vệ quỹ prop để nhập luật quỹ.",
+      propLocked: "KHOÁ",
+      propLockedNew: "Đã chạm giới hạn quỹ — vào lệnh mới sẽ vi phạm luật hôm nay.",
+      propBalance: "Số dư",
+      propDaily: "Còn lỗ được hôm nay",
+      propTotal: "Còn lỗ được tổng",
+      propFloor: "đáy",
+      propTarget: "Mục tiêu",
+      propDays: "Ngày giao dịch",
+      propConsistency: "Tỉ trọng ngày tốt nhất",
+      propMaxRisk: "Rủi ro tối đa lệnh tới",
+      propViolation: "Luật quỹ",
+      propV_daily: "chạm giới hạn lỗ ngày",
+      propV_total: "chạm giới hạn lỗ tổng",
+      propV_consistency: "vi phạm luật đều đặn",
+      propName: "Tên hồ sơ",
+      propInitial: "Số dư ban đầu",
+      propDailyPct: "Giới hạn lỗ ngày",
+      propBaseDay: "theo số dư đầu ngày",
+      propBaseInitial: "theo số dư ban đầu",
+      propMaxPct: "Lỗ tối đa",
+      propDdStatic: "Cố định",
+      propDdTrailing: "Trượt theo đỉnh",
+      propDdTrailLock: "Trượt, dừng ở mức ban đầu",
+      propTargetPct: "Mục tiêu lợi nhuận",
+      propMaxRiskPct: "Rủi ro tối đa mỗi lệnh",
+      propMinDays: "Số ngày giao dịch tối thiểu",
+      propConsistencyPct: "ngày tốt nhất ≤",
+      propReset: "Ngày mới bắt đầu lúc",
+      propBalanceSrc: "Số dư",
+      propSource: "Nguồn",
+      propSrcManual: "Tự nhập",
+      propSrcJournal: "Từ nhật ký lệnh",
+      propDayStartBal: "Số dư đầu ngày",
+      propPeak: "Số dư cao nhất",
+      propStartDate: "Tính lệnh từ ngày",
+      propJournalNote: "Dùng các lệnh thật đã đóng trong nhật ký (lãi/lỗ = R × rủi ro của từng hình vẽ).",
+      propGuard: "Bảo vệ",
+      propAutoCap: "Giới hạn rủi ro Long/Short",
+      propCapDaily: "× phần còn lại ngày",
+      propCapTotal: "× phần còn lại tổng",
+      propColors: "Vàng / đỏ khi đã dùng",
+      propLockMode: "Chế độ khoá (cảnh báo khi vào lệnh mới)",
+      propViolations: "Vi phạm",
+      tbTitle: "Bảng lệnh",
+      tbShow: "Hiện",
+      tbActive: "Đang mở + chờ",
+      tbClosed: "Đã đóng",
+      tbOpenRisk: "Rủi ro đang chịu",
+      tbOpenR: "R đang mở",
+      tbRisk: "Rủi ro",
+      tbSelect: "Chọn trên chart",
+      tbGo: "Mở mã",
+      tbEmpty: "Chưa có hình Long/Short.",
+      tbNote: "Trạng thái và R cập nhật khi mã đang mở. 'Chưa kiểm tra' = chưa mở mã từ khi bật tính năng.",
+      mpTitle: "Đo lường+",
+      mpAtrLen: "Độ dài ATR",
+      mp_price: "Chênh giá",
+      mp_pct: "Phần trăm",
+      mp_ticks: "Tick",
+      mp_pips: "Pip (forex)",
+      mp_perLot: "Tiền mỗi lot",
+      mp_atr: "Bội số ATR",
+      mp_bars: "Số nến",
+      mp_duration: "Thời gian",
+      mp_volume: "Khối lượng"
     });
     function tvChart() {
       try {
@@ -3353,7 +3623,7 @@ ${state.ticker} @ ${price}`).then((r) => {
       if (shape.lotSizeMode === "manual" && o > 0) return o;
       return spec && spec.contract > 0 ? spec.contract : 1;
     }
-    function computePositionStats(shape, spec) {
+    function computePositionStats(shape, spec, opts) {
       const entry = shape.pts && shape.pts[0] ? shape.pts[0].price : null;
       const stop = shape.pts && shape.pts[1] ? shape.pts[1].price : null;
       if (entry == null || stop == null) return null;
@@ -3366,7 +3636,15 @@ ${state.ticker} @ ${price}`).then((r) => {
       const lot = lotSizeFor(shape, spec);
       const account = shape.accountSize ?? 1e3;
       const riskVal = shape.riskVal ?? 25;
-      const riskMoney = (shape.riskType || "%") === "%" ? account * riskVal / 100 : riskVal;
+      let riskMoney = (shape.riskType || "%") === "%" ? account * riskVal / 100 : riskVal;
+      let riskCapped = false;
+      if (!(opts && opts.noCap) && typeof featureHooks !== "undefined" && featureHooks.capRisk) {
+        const cap = featureHooks.capRisk(riskMoney, shape);
+        if (cap != null && cap < riskMoney) {
+          riskMoney = cap;
+          riskCapped = true;
+        }
+      }
       const leverage = shape.leverage ?? 1e4;
       const fee = Math.max(0, Number(shape.feePerLot) || 0);
       const perLotLoss = dist * pv * lot + fee;
@@ -3394,6 +3672,7 @@ ${state.ticker} @ ${price}`).then((r) => {
         fee,
         account,
         riskMoney,
+        riskCapped,
         leverage,
         qty,
         units: qty * lot,
@@ -11713,7 +11992,7 @@ ${state.ticker} @ ${price}`).then((r) => {
         drawBadge(x + w / 2, isLong ? tpY - (fSz + 16) : tpY + tpPx + 4, tCol, [tpLabel]);
         drawBadge(x + w / 2, isLong ? slY + riskPx + 4 : slY - (fSz + 16), sCol, [slLabel]);
         const midLines = shape.compactStats ? [`R/R: ${rr.toFixed(2)} · ${formatQty(st, spec)}`] : [
-          `Qty: ${formatQty(st, spec)}${st && st.limitedByLeverage ? " (leverage cap)" : ""}`,
+          `Qty: ${formatQty(st, spec)}${st && st.limitedByLeverage ? " (leverage cap)" : st && st.riskCapped ? " (prop cap)" : ""}`,
           `Risk: ${st ? money(st.lossAtStop) : "-"}  Reward: ${st ? money(st.profitAtTarget) : "-"}`,
           `Risk/reward ratio: ${rr.toFixed(2)}`
         ];
@@ -12335,6 +12614,7 @@ ${state.ticker} @ ${price}`).then((r) => {
           ctx.moveTo(x, y + h / 2);
           ctx.lineTo(x + w, y + h / 2);
           ctx.stroke();
+          if (feat("measurePlus") && drawMeasurePlusLabel(ctx, shape, x, y, w, h, up, mCol)) break;
           const parts = [];
           if (shape.tool !== "daterange" && p1 != null && p2 != null) {
             const diff = p2 - p1;
@@ -17347,6 +17627,1109 @@ ${state.ticker} @ ${price}`,
       return false;
     });
     registerFeaturePanel("shortcutSheet", "shortcuts", "ssTitle", openShortcutSheet);
+    const TRADES_KEY = "nll_trades_v1";
+    const JR_DEFAULTS = {
+      sameCandle: "loss",
+      // loss | win | skip  (TP and SL inside one candle)
+      entryType: "market",
+      // default for new trades
+      expiryBars: 0,
+      beAtR: 0,
+      partialAtR: 0,
+      partialPct: 50,
+      timeExitBars: 0,
+      customFields: "",
+      // comma list, e.g. "Emotion,Mistake"
+      weeklyReport: false,
+      weeklyDay: 1,
+      weeklyTime: "08:00",
+      weeklyLastSent: "",
+      includePractice: false
+    };
+    function jrCfg() {
+      return featCfg("journalStats", JR_DEFAULTS);
+    }
+    let tradeStore = loadJsonLS(TRADES_KEY, {});
+    function saveTrades() {
+      saveJsonLS(TRADES_KEY, tradeStore);
+    }
+    function evaluateTrade(tr_, bars, opts) {
+      const long = tr_.side !== "short";
+      const risk = Math.abs(tr_.entry - tr_.stop);
+      if (!(risk > 0)) return { status: "invalid", r: 0 };
+      const sgn = long ? 1 : -1;
+      const rOf = (price) => (price - tr_.entry) * sgn / risk;
+      const after = bars.filter((b) => b.t >= tr_.entryTime);
+      if (!after.length) return { status: "pending", r: 0 };
+      let fill = -1;
+      if ((tr_.entryType || "market") === "market") fill = 0;
+      else {
+        for (let i = 0; i < after.length; i++) {
+          if (tr_.expiryBars > 0 && i >= tr_.expiryBars) return { status: "expired", r: 0, exitTime: after[i].t };
+          if (after[i].l <= tr_.entry && after[i].h >= tr_.entry) {
+            fill = i;
+            break;
+          }
+        }
+        if (fill < 0) return { status: "pending", r: 0 };
+      }
+      let stop = tr_.stop;
+      let remaining = 1;
+      let realized = 0;
+      let partialDone = false;
+      let beDone = false;
+      let mfe = 0, mae = 0;
+      const same = opts && opts.sameCandle || "loss";
+      for (let i = fill; i < after.length; i++) {
+        const b = after[i];
+        const favour = long ? b.h : b.l;
+        const adverse = long ? b.l : b.h;
+        mfe = Math.max(mfe, rOf(favour));
+        mae = Math.min(mae, rOf(adverse));
+        const hitStop = long ? b.l <= stop : b.h >= stop;
+        const hitTarget = long ? b.h >= tr_.target : b.l <= tr_.target;
+        if (hitStop && hitTarget) {
+          if (same === "skip") return { status: "ambiguous", r: 0, fillTime: after[fill].t, exitTime: b.t, mfeR: mfe, maeR: mae };
+          if (same === "win") return done("win", tr_.target, b);
+          return done(beDone && stop === tr_.entry ? "be" : "loss", stop, b);
+        }
+        if (hitStop) return done(beDone && stop === tr_.entry ? "be" : "loss", stop, b);
+        if (hitTarget) return done("win", tr_.target, b);
+        if (tr_.partialAtR > 0 && !partialDone && rOf(favour) >= tr_.partialAtR) {
+          const part = Math.max(0, Math.min(100, tr_.partialPct || 50)) / 100;
+          realized += part * tr_.partialAtR;
+          remaining -= part;
+          partialDone = true;
+        }
+        if (tr_.beAtR > 0 && !beDone && rOf(favour) >= tr_.beAtR) {
+          stop = tr_.entry;
+          beDone = true;
+        }
+        if (tr_.timeExitBars > 0 && i - fill + 1 >= tr_.timeExitBars) return done("timeexit", b.c, b);
+      }
+      const last = after[after.length - 1];
+      return { status: "open", r: realized + remaining * rOf(last.c), fillTime: after[fill].t, mfeR: mfe, maeR: mae };
+      function done(status, price, b) {
+        return { status, r: realized + remaining * rOf(price), fillTime: after[fill].t, exitTime: b.t, exitPrice: price, mfeR: mfe, maeR: mae };
+      }
+    }
+    const CLOSED = /* @__PURE__ */ new Set(["win", "loss", "be", "timeexit"]);
+    function computeJournalStats(trades) {
+      const closed = trades.filter((t) => CLOSED.has(t.status)).sort((a, b) => (a.exitTime || 0) - (b.exitTime || 0));
+      const wins = closed.filter((t) => t.r > 1e-4);
+      const losses = closed.filter((t) => t.r < -1e-4);
+      const sum = (a, k) => a.reduce((s, t) => s + (Number(t[k]) || 0), 0);
+      const grossWin = sum(wins, "r");
+      const grossLoss = -sum(losses, "r");
+      const equity = [];
+      let cum = 0, peak = 0, maxDd = 0, cumMoney = 0, peakMoney = 0, maxDdMoney = 0;
+      let ws = 0, ls = 0, maxWs = 0, maxLs = 0;
+      for (const t of closed) {
+        cum += t.r;
+        cumMoney += Number(t.pnl) || 0;
+        equity.push(cum);
+        peak = Math.max(peak, cum);
+        maxDd = Math.max(maxDd, peak - cum);
+        peakMoney = Math.max(peakMoney, cumMoney);
+        maxDdMoney = Math.max(maxDdMoney, peakMoney - cumMoney);
+        if (t.r > 1e-4) {
+          ws++;
+          ls = 0;
+        } else if (t.r < -1e-4) {
+          ls++;
+          ws = 0;
+        } else {
+          ws = 0;
+          ls = 0;
+        }
+        maxWs = Math.max(maxWs, ws);
+        maxLs = Math.max(maxLs, ls);
+      }
+      const n = closed.length;
+      return {
+        count: n,
+        wins: wins.length,
+        losses: losses.length,
+        breakeven: n - wins.length - losses.length,
+        winRate: n ? wins.length / n : 0,
+        avgWinR: wins.length ? grossWin / wins.length : 0,
+        avgLossR: losses.length ? -grossLoss / losses.length : 0,
+        expectancy: n ? cum / n : 0,
+        profitFactor: grossLoss > 0 ? grossWin / grossLoss : grossWin > 0 ? Infinity : 0,
+        totalR: cum,
+        totalPnl: cumMoney,
+        maxDdR: maxDd,
+        maxDdMoney,
+        maxWinStreak: maxWs,
+        maxLossStreak: maxLs,
+        equity,
+        open: trades.filter((t) => t.status === "open").length,
+        pending: trades.filter((t) => t.status === "pending").length
+      };
+    }
+    function groupTrades(trades, keyFn) {
+      const m = /* @__PURE__ */ new Map();
+      for (const t of trades) {
+        const k = keyFn(t);
+        if (k == null || k === "") continue;
+        for (const kk of Array.isArray(k) ? k : [k]) {
+          if (!m.has(kk)) m.set(kk, []);
+          m.get(kk).push(t);
+        }
+      }
+      return m;
+    }
+    function tradeFromShape(s, spec) {
+      const st = computePositionStats(s, spec, { noCap: true });
+      if (!st || !s.pts[0] || s.pts[0].time == null) return null;
+      const c = jrCfg();
+      const jx = s.jx || {};
+      return {
+        side: st.isLong ? "long" : "short",
+        entry: st.entry,
+        stop: st.stop,
+        target: st.target,
+        rr: st.rr,
+        entryTime: s.pts[0].time,
+        entryType: jx.entryType || c.entryType,
+        expiryBars: jx.expiryBars ?? c.expiryBars,
+        beAtR: jx.beAtR ?? c.beAtR,
+        partialAtR: jx.partialAtR ?? c.partialAtR,
+        partialPct: jx.partialPct ?? c.partialPct,
+        timeExitBars: jx.timeExitBars ?? c.timeExitBars,
+        riskMoney: st.riskMoney
+      };
+    }
+    function sessionKeyAt(tSec) {
+      const keys = currentSessionKeys(tSec * 1e3);
+      return keys[0] || "";
+    }
+    let lastJournalEval = 0;
+    function evaluateCurrentTrades(tv, force) {
+      const now = Date.now();
+      if (!force && now - lastJournalEval < 2e3) return;
+      lastJournalEval = now;
+      const shapes = getShapes().filter((s) => s.tool === "long" || s.tool === "short");
+      if (!shapes.length) return;
+      let bars;
+      try {
+        const b = tv.series.bars();
+        const minT = Math.min(...shapes.map((s) => s.pts[0] && s.pts[0].time || Infinity));
+        let from = b.lastIndex() - 2e4;
+        const idx = timeToBarIndex(tv, minT);
+        if (Number.isFinite(idx)) from = Math.max(b.firstIndex(), Math.floor(idx) - 1);
+        bars = readBars(tv, Math.max(b.firstIndex(), from), b.lastIndex());
+      } catch {
+        return;
+      }
+      const spec = getSymbolSpec();
+      let changed = false;
+      for (const s of shapes) {
+        const trd = tradeFromShape(s, spec);
+        if (!trd) continue;
+        const jx = s.jx || {};
+        let res = evaluateTrade(trd, bars, { sameCandle: jrCfg().sameCandle });
+        if (jx.manual && jx.manual.status) res = Object.assign({}, res, { status: jx.manual.status, r: Number(jx.manual.r) || 0, manual: true });
+        const rec = {
+          id: s.id,
+          symbol: state.ticker,
+          side: trd.side,
+          entry: trd.entry,
+          stop: trd.stop,
+          target: trd.target,
+          rr: trd.rr,
+          entryTime: trd.entryTime,
+          status: res.status,
+          r: Math.round(res.r * 1e3) / 1e3,
+          pnl: Math.round(res.r * trd.riskMoney * 100) / 100,
+          riskMoney: trd.riskMoney,
+          exitTime: res.exitTime || null,
+          fillTime: res.fillTime || null,
+          mfeR: res.mfeR ?? null,
+          maeR: res.maeR ?? null,
+          tags: jx.tags || [],
+          setup: jx.setup || "",
+          note: jx.note || "",
+          practice: !!jx.practice,
+          custom: jx.custom || {},
+          session: sessionKeyAt(trd.entryTime),
+          manual: !!res.manual
+        };
+        const prev = tradeStore[s.id];
+        if (!prev || JSON.stringify(prev) !== JSON.stringify(rec)) {
+          tradeStore[s.id] = rec;
+          changed = true;
+        }
+      }
+      const ids = new Set(shapes.map((s) => String(s.id)));
+      for (const [id, r] of Object.entries(tradeStore)) {
+        if (r.symbol === state.ticker && !ids.has(String(id))) {
+          delete tradeStore[id];
+          changed = true;
+        }
+      }
+      if (changed) saveTrades();
+    }
+    frameHooks.push((tv) => {
+      if (tv && (feat("journalStats") || feat("tradeBoard") || feat("propRisk") || feat("dailyReport"))) evaluateCurrentTrades(tv, false);
+    });
+    const jrFilter = { from: "", to: "", symbol: "", tag: "", side: "", kind: "real", group: "symbol" };
+    function filteredTrades() {
+      const f = jrFilter;
+      const fromMs = f.from ? (/* @__PURE__ */ new Date(f.from + "T00:00:00")).getTime() / 1e3 : -Infinity;
+      const toMs = f.to ? (/* @__PURE__ */ new Date(f.to + "T23:59:59")).getTime() / 1e3 : Infinity;
+      return Object.values(tradeStore).filter((t) => {
+        if (f.kind === "real" && t.practice) return false;
+        if (f.kind === "practice" && !t.practice) return false;
+        if (t.entryTime < fromMs || t.entryTime > toMs) return false;
+        if (f.symbol && t.symbol !== f.symbol) return false;
+        if (f.tag && !(t.tags || []).includes(f.tag) && t.setup !== f.tag) return false;
+        if (f.side && t.side !== f.side) return false;
+        return true;
+      });
+    }
+    const GROUPS = {
+      symbol: (t) => t.symbol,
+      side: (t) => t.side,
+      session: (t) => t.session || "—",
+      weekday: (t) => tr("amWeekdayNames").split(",")[new Date(t.entryTime * 1e3).getDay()],
+      hour: (t) => String(new Date(t.entryTime * 1e3).getHours()).padStart(2, "0") + "h",
+      setup: (t) => t.setup || "—",
+      tag: (t) => t.tags && t.tags.length ? t.tags : ["—"]
+    };
+    function drawEquity(cv, values) {
+      const c = cv.getContext("2d");
+      const W = cv.width, H = cv.height;
+      c.clearRect(0, 0, W, H);
+      if (values.length < 2) {
+        c.fillStyle = "#787b86";
+        c.font = "12px sans-serif";
+        c.fillText("—", 8, 20);
+        return;
+      }
+      const all = [0, ...values];
+      const mn = Math.min(...all), mx = Math.max(...all);
+      const y = (v) => H - 8 - (v - mn) / (mx - mn || 1) * (H - 16);
+      c.strokeStyle = "#363a45";
+      c.beginPath();
+      c.moveTo(0, y(0));
+      c.lineTo(W, y(0));
+      c.stroke();
+      c.strokeStyle = "#2962ff";
+      c.lineWidth = 2;
+      c.beginPath();
+      all.forEach((v, i) => {
+        const x = i / (all.length - 1) * (W - 4) + 2;
+        if (i) c.lineTo(x, y(v));
+        else c.moveTo(x, y(v));
+      });
+      c.stroke();
+    }
+    function drawHistogram(cv, rs) {
+      const c = cv.getContext("2d");
+      const W = cv.width, H = cv.height;
+      c.clearRect(0, 0, W, H);
+      const bins = /* @__PURE__ */ new Map();
+      for (const r of rs) {
+        const k = Math.max(-3, Math.min(5, Math.floor(r * 2) / 2));
+        bins.set(k, (bins.get(k) || 0) + 1);
+      }
+      const keys = [];
+      for (let k = -3; k <= 5; k += 0.5) keys.push(k);
+      const mx = Math.max(1, ...bins.values());
+      const bw = W / keys.length;
+      c.font = "9px sans-serif";
+      keys.forEach((k, i) => {
+        const v = bins.get(k) || 0;
+        const h = v / mx * (H - 18);
+        c.fillStyle = k < 0 ? "#f23645" : "#089981";
+        c.fillRect(i * bw + 1, H - 12 - h, bw - 2, h);
+        if (Number.isInteger(k)) {
+          c.fillStyle = "#787b86";
+          c.fillText(String(k), i * bw + 2, H - 2);
+        }
+      });
+    }
+    function drawHeatmap(cv, trades) {
+      const c = cv.getContext("2d");
+      const W = cv.width, H = cv.height;
+      c.clearRect(0, 0, W, H);
+      const cell = /* @__PURE__ */ new Map();
+      for (const t of trades) {
+        const d = new Date(t.entryTime * 1e3);
+        const k = d.getDay() * 24 + d.getHours();
+        const v = cell.get(k) || { s: 0, n: 0 };
+        v.s += t.r;
+        v.n++;
+        cell.set(k, v);
+      }
+      const cw = (W - 24) / 24, ch = (H - 12) / 7;
+      const days = tr("amWeekdayNames").split(",");
+      c.font = "9px sans-serif";
+      for (let d = 0; d < 7; d++) {
+        c.fillStyle = "#787b86";
+        c.fillText(days[d], 0, d * ch + ch * 0.7);
+        for (let h = 0; h < 24; h++) {
+          const v = cell.get(d * 24 + h);
+          if (!v) {
+            c.fillStyle = "#1a1e29";
+          } else {
+            const a = Math.min(1, Math.abs(v.s / v.n) / 2) * 0.85 + 0.15;
+            c.fillStyle = v.s >= 0 ? `rgba(8,153,129,${a})` : `rgba(242,54,69,${a})`;
+          }
+          c.fillRect(24 + h * cw, d * ch, cw - 1, ch - 1);
+        }
+      }
+      for (let h = 0; h < 24; h += 3) {
+        c.fillStyle = "#787b86";
+        c.fillText(String(h), 24 + h * cw, H - 1);
+      }
+    }
+    function fmtR(v) {
+      return `${v >= 0 ? "+" : ""}${v.toFixed(2)}R`;
+    }
+    function statsTable(groups) {
+      const rows = [];
+      for (const [k, list] of groups) {
+        const s = computeJournalStats(list);
+        if (!s.count) continue;
+        rows.push([k, s.count, `${(s.winRate * 100).toFixed(0)}%`, fmtR(s.expectancy), Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : "∞", fmtR(s.totalR), s.totalPnl.toFixed(2)]);
+      }
+      rows.sort((a, b) => parseFloat(String(b[5])) - parseFloat(String(a[5])));
+      return table([tr("jrGroup"), tr("jrTrades"), tr("jrWin"), tr("jrExp"), "PF", "R", tr("jrPnl")], rows);
+    }
+    function journalSummaryText(trades, title) {
+      const s = computeJournalStats(trades);
+      const pf = Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : "∞";
+      return [
+        title,
+        `${tr("jrTrades")}: ${s.count} (W ${s.wins} / L ${s.losses} / BE ${s.breakeven})`,
+        `${tr("jrWin")}: ${(s.winRate * 100).toFixed(1)}% · ${tr("jrExp")}: ${fmtR(s.expectancy)} · PF ${pf}`,
+        `${tr("jrTotal")}: ${fmtR(s.totalR)} · ${s.totalPnl.toFixed(2)}`,
+        `${tr("jrMaxDd")}: ${s.maxDdR.toFixed(2)}R · ${tr("jrStreaks")}: +${s.maxWinStreak} / -${s.maxLossStreak}`
+      ].join("\n");
+    }
+    function lastNDays(n, includePractice) {
+      const since = Date.now() / 1e3 - n * 86400;
+      return Object.values(tradeStore).filter((t) => (includePractice || !t.practice) && (t.exitTime || t.entryTime) >= since);
+    }
+    setInterval(() => {
+      if (!feat("journalStats")) return;
+      const c = jrCfg();
+      if (!c.weeklyReport) return;
+      const d = /* @__PURE__ */ new Date();
+      const stamp = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+      if (d.getDay() !== Number(c.weeklyDay) || c.weeklyLastSent === stamp) return;
+      if (d.getHours() * 60 + d.getMinutes() < (hhmmToMin(c.weeklyTime) || 0)) return;
+      c.weeklyLastSent = stamp;
+      saveFeatCfg();
+      sendTelegramText(journalSummaryText(lastNDays(7, c.includePractice), `📒 ${tr("jrWeekly")}`));
+    }, 6e4);
+    let jrTab = "stats";
+    function renderJournalPanel(body, api) {
+      const tabs = el("div", "display:flex;gap:4px;margin-bottom:8px;");
+      for (const [k, lbl] of [["stats", tr("jrTabStats")], ["trades", tr("jrTabTrades")], ["settings", tr("amSettings")]]) {
+        const b = btn(lbl, () => {
+          jrTab = k;
+          api.refresh();
+        }, jrTab === k);
+        tabs.appendChild(b);
+      }
+      body.appendChild(tabs);
+      if (jrTab === "stats") renderJrStats(body, api);
+      else if (jrTab === "trades") renderJrTrades(body, api);
+      else renderJrSettings(body, api);
+    }
+    function renderJrFilters(body, api) {
+      const f = jrFilter;
+      const date = (v, set) => {
+        const i = document.createElement("input");
+        i.type = "date";
+        i.className = "tvd-input";
+        i.value = v;
+        i.onchange = () => {
+          set(i.value);
+          api.refresh();
+        };
+        return i;
+      };
+      const symbols = Array.from(new Set(Object.values(tradeStore).map((t) => t.symbol))).sort();
+      const tags = Array.from(new Set(Object.values(tradeStore).flatMap((t) => [...t.tags || [], t.setup].filter(Boolean)))).sort();
+      body.appendChild(row(tr("jrRange"), date(f.from, (v) => {
+        f.from = v;
+      }), el("span", "", "→"), date(f.to, (v) => {
+        f.to = v;
+      })));
+      body.appendChild(row(
+        tr("jrFilter"),
+        selectInput([["", tr("jrAllSymbols")], ...symbols.map((s) => [s, s])], f.symbol, (v) => {
+          f.symbol = v;
+          api.refresh();
+        }),
+        selectInput([["", tr("jrAllTags")], ...tags.map((s) => [s, s])], f.tag, (v) => {
+          f.tag = v;
+          api.refresh();
+        }),
+        selectInput([["", "Long+Short"], ["long", "Long"], ["short", "Short"]], f.side, (v) => {
+          f.side = v;
+          api.refresh();
+        }),
+        selectInput([["real", tr("jrReal")], ["practice", tr("jrPractice")], ["all", tr("jrAll")]], f.kind, (v) => {
+          f.kind = v;
+          api.refresh();
+        })
+      ));
+    }
+    function renderJrStats(body, api) {
+      renderJrFilters(body, api);
+      const trades = filteredTrades();
+      const s = computeJournalStats(trades);
+      const pf = Number.isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : "∞";
+      const kpi = el("div", "display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0;");
+      const box = (label, val, col) => {
+        const b = el("div", "background:#131722;border-radius:6px;padding:6px 8px;");
+        b.appendChild(el("div", "color:#787b86;font-size:11px;", label));
+        b.appendChild(el("div", `font-weight:700;font-size:15px;color:${col || "#e0e3eb"};`, val));
+        return b;
+      };
+      kpi.appendChild(box(tr("jrTrades"), `${s.count}`));
+      kpi.appendChild(box(tr("jrWin"), `${(s.winRate * 100).toFixed(1)}%`));
+      kpi.appendChild(box(tr("jrExp"), fmtR(s.expectancy), s.expectancy >= 0 ? "#089981" : "#f23645"));
+      kpi.appendChild(box("Profit factor", pf));
+      kpi.appendChild(box(tr("jrTotal"), fmtR(s.totalR), s.totalR >= 0 ? "#089981" : "#f23645"));
+      kpi.appendChild(box(tr("jrPnl"), s.totalPnl.toFixed(2), s.totalPnl >= 0 ? "#089981" : "#f23645"));
+      kpi.appendChild(box(tr("jrMaxDd"), `${s.maxDdR.toFixed(2)}R`));
+      kpi.appendChild(box(tr("jrStreaks"), `+${s.maxWinStreak} / -${s.maxLossStreak}`));
+      kpi.appendChild(box(tr("jrAvgWin"), fmtR(s.avgWinR)));
+      kpi.appendChild(box(tr("jrAvgLoss"), fmtR(s.avgLossR)));
+      kpi.appendChild(box(tr("jrOpen"), `${s.open}`));
+      kpi.appendChild(box(tr("jrPending"), `${s.pending}`));
+      body.appendChild(kpi);
+      const closed = trades.filter((t) => CLOSED.has(t.status));
+      body.appendChild(section(tr("jrEquity")));
+      const cv1 = document.createElement("canvas");
+      cv1.width = 520;
+      cv1.height = 120;
+      cv1.style.width = "100%";
+      body.appendChild(cv1);
+      drawEquity(cv1, s.equity);
+      body.appendChild(section(tr("jrHistogram")));
+      const cv2 = document.createElement("canvas");
+      cv2.width = 520;
+      cv2.height = 90;
+      cv2.style.width = "100%";
+      body.appendChild(cv2);
+      drawHistogram(cv2, closed.map((t) => t.r));
+      body.appendChild(section(tr("jrHeatmap")));
+      const cv3 = document.createElement("canvas");
+      cv3.width = 520;
+      cv3.height = 110;
+      cv3.style.width = "100%";
+      body.appendChild(cv3);
+      drawHeatmap(cv3, closed);
+      body.appendChild(section(tr("jrBreakdown")));
+      body.appendChild(row("", selectInput(Object.keys(GROUPS).map((k) => [k, tr("jrBy_" + k)]), jrFilter.group, (v) => {
+        jrFilter.group = v;
+        api.refresh();
+      })));
+      body.appendChild(statsTable(groupTrades(trades, GROUPS[jrFilter.group] || GROUPS.symbol)));
+      body.appendChild(el("div", "margin-top:8px;"));
+      body.appendChild(btn(tr("exportCsv"), () => exportTrades("csv")));
+      body.appendChild(btn(tr("exportJson"), () => exportTrades("json")));
+      body.appendChild(btn(tr("jrSendReport"), () => sendTelegramText(journalSummaryText(trades, `📒 ${tr("jrReport")}`)).then((r) => showNotice(r.ok ? tr("jrSent") : r.message, r.ok))));
+    }
+    function exportTrades(kind) {
+      const list = filteredTrades();
+      if (kind === "json") {
+        downloadText("trades.json", JSON.stringify(list, null, 2), "application/json");
+        return;
+      }
+      const fields = jrCfg().customFields.split(",").map((x) => x.trim()).filter(Boolean);
+      const head = ["symbol", "side", "entry_time", "entry", "stop", "target", "rr", "status", "r", "pnl", "risk", "exit_time", "mfe_r", "mae_r", "session", "setup", "tags", "practice", "note", ...fields];
+      const iso = (t) => t ? new Date(t * 1e3).toISOString() : "";
+      downloadText("trades.csv", toCsv([head, ...list.map((t) => [t.symbol, t.side, iso(t.entryTime), t.entry, t.stop, t.target, t.rr, t.status, t.r, t.pnl, t.riskMoney, iso(t.exitTime), t.mfeR, t.maeR, t.session, t.setup, (t.tags || []).join("|"), t.practice ? 1 : 0, t.note, ...fields.map((f) => (t.custom || {})[f] || "")])]), "text/csv");
+    }
+    function findShapeById(id) {
+      for (const list of Object.values(state.db || {})) {
+        if (!Array.isArray(list)) continue;
+        const s = list.find((x) => x && String(x.id) === String(id));
+        if (s) return s;
+      }
+      return null;
+    }
+    let jrEditId = null;
+    function renderJrTrades(body, api) {
+      renderJrFilters(body, api);
+      const trades = filteredTrades().sort((a, b) => b.entryTime - a.entryTime);
+      const rows = trades.slice(0, 200).map((t) => {
+        const e = btn("✎", () => {
+          jrEditId = t.id;
+          api.refresh();
+        });
+        const col = t.r > 0 ? "#089981" : t.r < 0 ? "#f23645" : "#d1d4dc";
+        return [fmtTime(t.entryTime, true), t.symbol, t.side, tr("jrSt_" + t.status) + (t.manual ? "*" : ""), el("span", `color:${col}`, fmtR(t.r)), (t.pnl || 0).toFixed(2), t.setup || (t.tags || []).join(", "), e];
+      });
+      body.appendChild(rows.length ? table([tr("amColTime"), tr("amColSymbol"), "", tr("amColStatus"), "R", tr("jrPnl"), tr("jrSetup"), ""], rows) : el("div", "color:#787b86;margin-top:8px;", tr("jrNoTrades")));
+      const s = jrEditId != null ? findShapeById(jrEditId) : null;
+      if (!s) return;
+      const jx = s.jx = s.jx || {};
+      const save = () => {
+        saveDb();
+        const rec = tradeStore[s.id];
+        if (rec) {
+          rec.tags = jx.tags || [];
+          rec.setup = jx.setup || "";
+          rec.note = jx.note || "";
+          rec.practice = !!jx.practice;
+          rec.custom = jx.custom || {};
+          saveTrades();
+        }
+      };
+      body.appendChild(section(`${tr("jrEdit")} — ${(tradeStore[s.id] || {}).symbol || ""} ${fmtTime(s.pts[0].time, true)}`));
+      body.appendChild(row(tr("jrSetup"), textInput(jx.setup || "", (v) => {
+        jx.setup = v;
+        save();
+      }, 200)));
+      body.appendChild(row(tr("jrTags"), textInput((jx.tags || []).join(", "), (v) => {
+        jx.tags = v.split(",").map((x) => x.trim()).filter(Boolean);
+        save();
+      }, 240, "A+, FOMO, news")));
+      body.appendChild(row(tr("jrNote"), textInput(jx.note || "", (v) => {
+        jx.note = v;
+        save();
+      }, 300)));
+      for (const f of jrCfg().customFields.split(",").map((x) => x.trim()).filter(Boolean)) {
+        body.appendChild(row(f, textInput((jx.custom || {})[f] || "", (v) => {
+          jx.custom = Object.assign({}, jx.custom, { [f]: v });
+          save();
+        }, 200)));
+      }
+      body.appendChild(row(tr("jrPracticeFlag"), checkInput(jx.practice, (v) => {
+        jx.practice = v;
+        save();
+      })));
+      body.appendChild(row(
+        tr("jrEntryType"),
+        selectInput([["", tr("jrDefault")], ["market", tr("jrMarket")], ["limit", tr("jrLimit")]], jx.entryType || "", (v) => {
+          jx.entryType = v || void 0;
+          save();
+        }),
+        el("span", "color:#787b86;", tr("jrExpiry")),
+        numInput(jx.expiryBars ?? "", (v) => {
+          jx.expiryBars = v == null ? void 0 : v;
+          save();
+        }, "1", 56)
+      ));
+      body.appendChild(row(
+        tr("jrManage"),
+        el("span", "color:#787b86;", "BE @R"),
+        numInput(jx.beAtR ?? "", (v) => {
+          jx.beAtR = v == null ? void 0 : v;
+          save();
+        }, "0.1", 56),
+        el("span", "color:#787b86;", tr("jrPartial")),
+        numInput(jx.partialAtR ?? "", (v) => {
+          jx.partialAtR = v == null ? void 0 : v;
+          save();
+        }, "0.1", 56),
+        numInput(jx.partialPct ?? "", (v) => {
+          jx.partialPct = v == null ? void 0 : v;
+          save();
+        }, "1", 50),
+        el("span", "", "%")
+      ));
+      body.appendChild(row(tr("jrTimeExit"), numInput(jx.timeExitBars ?? "", (v) => {
+        jx.timeExitBars = v == null ? void 0 : v;
+        save();
+      }, "1", 56)));
+      const m = jx.manual || {};
+      body.appendChild(row(
+        tr("jrManual"),
+        selectInput([["", tr("jrAuto")], ["win", tr("jrSt_win")], ["loss", tr("jrSt_loss")], ["be", tr("jrSt_be")], ["timeexit", tr("jrSt_timeexit")]], m.status || "", (v) => {
+          jx.manual = v ? { status: v, r: m.r ?? 0 } : void 0;
+          save();
+          api.refresh();
+        }),
+        m.status ? numInput(m.r ?? 0, (v) => {
+          jx.manual = { status: m.status, r: v || 0 };
+          save();
+        }, "0.1", 70) : null,
+        m.status ? el("span", "", "R") : null
+      ));
+      body.appendChild(btn(tr("close"), () => {
+        jrEditId = null;
+        api.refresh();
+      }));
+    }
+    function renderJrSettings(body, _api) {
+      const c = jrCfg();
+      const set = (k) => (v) => {
+        c[k] = v;
+        saveFeatCfg();
+      };
+      body.appendChild(row(tr("jrSameCandle"), selectInput([["loss", tr("jrSt_loss")], ["win", tr("jrSt_win")], ["skip", tr("jrSt_ambiguous")]], c.sameCandle, set("sameCandle"))));
+      body.appendChild(row(tr("jrEntryType"), selectInput([["market", tr("jrMarket")], ["limit", tr("jrLimit")]], c.entryType, set("entryType")), el("span", "color:#787b86;", tr("jrExpiry")), numInput(c.expiryBars, set("expiryBars"), "1", 56)));
+      body.appendChild(row(tr("jrManage"), el("span", "color:#787b86;", "BE @R"), numInput(c.beAtR, set("beAtR"), "0.1", 56), el("span", "color:#787b86;", tr("jrPartial")), numInput(c.partialAtR, set("partialAtR"), "0.1", 56), numInput(c.partialPct, set("partialPct"), "1", 50), el("span", "", "%")));
+      body.appendChild(row(tr("jrTimeExit"), numInput(c.timeExitBars, set("timeExitBars"), "1", 56)));
+      body.appendChild(row(tr("jrCustomFields"), textInput(c.customFields, set("customFields"), 240, "Emotion,Mistake")));
+      body.appendChild(section(tr("jrWeekly")));
+      body.appendChild(row(tr("jrWeeklyOn"), checkInput(c.weeklyReport, set("weeklyReport")), selectInput(tr("amWeekdayNames").split(",").map((n, i) => [String(i), n]), String(c.weeklyDay), (v) => set("weeklyDay")(Number(v))), textInput(c.weeklyTime, set("weeklyTime"), 60, "08:00")));
+      body.appendChild(row(tr("jrIncludePractice"), checkInput(c.includePractice, set("includePractice"))));
+      body.appendChild(el("div", "font-size:11.5px;color:#787b86;margin-top:8px;", tr("jrNoteEval")));
+    }
+    registerFeaturePanel("journalStats", "journal", "jrTitle", () => openFloatingPanel("journal", tr("jrTitle"), renderJournalPanel, { width: 600 }));
+    const PROP_DEFAULTS = {
+      name: "",
+      initial: 0,
+      // starting balance
+      dailyLossPct: 0,
+      // e.g. 5
+      dailyBase: "dayStart",
+      // dayStart | initial
+      maxLossPct: 0,
+      // e.g. 10
+      ddType: "static",
+      // static | trailing | trailing_lock (trailing stops at the initial balance)
+      targetPct: 0,
+      maxRiskPct: 0,
+      // per trade, of initial balance
+      minDays: 0,
+      consistencyPct: 0,
+      // best day must stay under X% of total profit (0 = off)
+      resetTz: "America/New_York",
+      resetTime: "17:00",
+      source: "manual",
+      // manual | journal
+      manualBalance: 0,
+      manualDayStart: 0,
+      startDate: "",
+      // journal mode: count trades from this date
+      peak: 0,
+      autoCap: true,
+      capDailyFrac: 0.5,
+      // at most this share of what is left today
+      capTotalFrac: 0.25,
+      warnPct: 50,
+      // colour yellow when this much of a limit is used
+      dangerPct: 80,
+      lockMode: true,
+      corner: "tl",
+      violations: []
+    };
+    function propCfg() {
+      return featCfg("propRisk", PROP_DEFAULTS);
+    }
+    function propDayKey(tSec, tz, resetTime) {
+      const shift = (1440 - (hhmmToMin(resetTime) || 0)) % 1440 * 60;
+      return tzParts(tSec + shift, tz).date;
+    }
+    function computePropStatus(p, b) {
+      const initial = Number(p.initial) || 0;
+      if (!(initial > 0)) return null;
+      const out = { balance: b.balance, dayStart: b.dayStart };
+      const dBase = p.dailyBase === "initial" ? initial : b.dayStart;
+      out.dailyLimit = (Number(p.dailyLossPct) || 0) > 0 ? dBase * p.dailyLossPct / 100 : Infinity;
+      out.dailyUsed = Math.max(0, b.dayStart - b.balance);
+      out.dailyLeft = out.dailyLimit - out.dailyUsed;
+      const maxLoss = (Number(p.maxLossPct) || 0) > 0 ? initial * p.maxLossPct / 100 : Infinity;
+      let floor = initial - maxLoss;
+      if (p.ddType === "trailing" || p.ddType === "trailing_lock") {
+        floor = Math.max(initial, b.peak) - maxLoss;
+        if (p.ddType === "trailing_lock") floor = Math.min(floor, initial);
+      }
+      out.floor = floor;
+      out.totalLeft = b.balance - floor;
+      out.totalUsedPct = Number.isFinite(maxLoss) ? Math.max(0, (maxLoss - out.totalLeft) / maxLoss) * 100 : 0;
+      out.dailyUsedPct = Number.isFinite(out.dailyLimit) && out.dailyLimit > 0 ? out.dailyUsed / out.dailyLimit * 100 : 0;
+      const target = (Number(p.targetPct) || 0) > 0 ? initial * p.targetPct / 100 : 0;
+      out.target = target;
+      out.targetProgress = target > 0 ? Math.max(0, (b.balance - initial) / target) * 100 : 0;
+      out.tradingDays = b.tradingDays;
+      const profits = Object.values(b.dayPnls || {});
+      const total = profits.reduce((s, v) => s + v, 0);
+      const best = profits.length ? Math.max(...profits) : 0;
+      out.bestDayShare = total > 0 ? best / total * 100 : 0;
+      out.consistencyOk = !(p.consistencyPct > 0) || total <= 0 || out.bestDayShare <= p.consistencyPct;
+      out.maxRiskTrade = (Number(p.maxRiskPct) || 0) > 0 ? initial * p.maxRiskPct / 100 : Infinity;
+      out.locked = out.dailyLeft <= 0 || out.totalLeft <= 0;
+      return out;
+    }
+    function propRiskCap(p, st) {
+      if (!st) return Infinity;
+      return Math.max(0, Math.min(st.maxRiskTrade, st.dailyLeft * (p.capDailyFrac || 1), st.totalLeft * (p.capTotalFrac || 1)));
+    }
+    function propBalances() {
+      const p = propCfg();
+      const initial = Number(p.initial) || 0;
+      if (p.source === "manual") {
+        const balance = Number(p.manualBalance) || initial;
+        const dayStart2 = Number(p.manualDayStart) || balance;
+        if (balance > (p.peak || 0)) {
+          p.peak = balance;
+          saveFeatCfg();
+        }
+        return { balance, dayStart: dayStart2, peak: Math.max(p.peak || 0, balance), dayPnls: {}, tradingDays: 0 };
+      }
+      const since = p.startDate ? (/* @__PURE__ */ new Date(p.startDate + "T00:00:00")).getTime() / 1e3 : 0;
+      const closed = Object.values(tradeStore).filter((t) => !t.practice && t.exitTime && t.exitTime >= since && CLOSED.has(t.status)).sort((a, b) => a.exitTime - b.exitTime);
+      const today = propDayKey(Date.now() / 1e3, p.resetTz, p.resetTime);
+      let bal = initial, peak = initial, dayStart = initial;
+      const dayPnls = {};
+      for (const t of closed) {
+        const k = propDayKey(t.exitTime, p.resetTz, p.resetTime);
+        if (k === today && dayPnls[k] === void 0) dayStart = bal;
+        dayPnls[k] = (dayPnls[k] || 0) + (t.pnl || 0);
+        bal += t.pnl || 0;
+        peak = Math.max(peak, bal);
+      }
+      if (dayPnls[today] === void 0) dayStart = bal;
+      return { balance: bal, dayStart, peak, dayPnls, tradingDays: Object.keys(dayPnls).length };
+    }
+    function currentPropStatus() {
+      return computePropStatus(propCfg(), propBalances());
+    }
+    featureHooks.capRisk = (riskMoney) => {
+      if (!feat("propRisk")) return null;
+      const p = propCfg();
+      if (!p.autoCap) return null;
+      const st = currentPropStatus();
+      const cap = propRiskCap(p, st);
+      return Number.isFinite(cap) && cap < riskMoney ? cap : null;
+    };
+    function logViolation(kind) {
+      const p = propCfg();
+      const day = propDayKey(Date.now() / 1e3, p.resetTz, p.resetTime);
+      if (p.violations.some((v) => v.day === day && v.kind === kind)) return;
+      p.violations.push({ day, kind, at: Date.now() });
+      if (p.violations.length > 200) p.violations = p.violations.slice(-200);
+      saveFeatCfg();
+      showNotice(`${tr("propViolation")}: ${tr("propV_" + kind)}`, false);
+    }
+    shapeCreatedHooks.push((s) => {
+      if (!feat("propRisk") || !s || s.tool !== "long" && s.tool !== "short") return;
+      const p = propCfg();
+      const st = currentPropStatus();
+      if (p.lockMode && st && st.locked) showNotice(tr("propLockedNew"), false);
+    });
+    let propEl = null;
+    function levelColor(usedPct, p) {
+      return usedPct >= p.dangerPct ? "#f23645" : usedPct >= p.warnPct ? "#f0b90b" : "#089981";
+    }
+    function propTick() {
+      if (!feat("propRisk")) {
+        if (propEl) {
+          propEl.remove();
+          propEl = null;
+        }
+        return;
+      }
+      const p = propCfg();
+      const st = currentPropStatus();
+      if (!propEl) {
+        propEl = el("div", `position:fixed;z-index:2147482990;pointer-events:none;border-radius:6px;padding:6px 9px;background:rgba(19,23,34,0.88);color:#d1d4dc;font:12px ${UI_FONT_STACK};line-height:1.55;font-variant-numeric:tabular-nums;`);
+        document.body.appendChild(propEl);
+      }
+      const clip = journalClip() || { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+      const s = propEl.style;
+      s.left = s.right = s.top = s.bottom = "auto";
+      if (p.corner[1] === "l") s.left = `${clip.x + 60}px`;
+      else s.right = `${window.innerWidth - clip.x - clip.width + 70}px`;
+      if (p.corner[0] === "t") s.top = `${clip.y + 40}px`;
+      else s.bottom = `${window.innerHeight - clip.y - clip.height + 40}px`;
+      if (!st) {
+        propEl.innerHTML = `<b>${escapeHtml(tr("propTitle"))}</b><div style="opacity:.7">${escapeHtml(tr("propSetup"))}</div>`;
+        return;
+      }
+      const m = (v) => Number.isFinite(v) ? v.toFixed(2) : "—";
+      const lines = [`<b>${escapeHtml(p.name || tr("propTitle"))}</b>${st.locked && p.lockMode ? ` <b style="color:#f23645">${escapeHtml(tr("propLocked"))}</b>` : ""}`];
+      lines.push(`<div><span style="opacity:.7">${escapeHtml(tr("propBalance"))}</span> ${m(st.balance)}</div>`);
+      if (Number.isFinite(st.dailyLimit)) lines.push(`<div><span style="opacity:.7">${escapeHtml(tr("propDaily"))}</span> <b style="color:${levelColor(st.dailyUsedPct, p)}">${m(st.dailyLeft)}</b> / ${m(st.dailyLimit)}</div>`);
+      if (Number.isFinite(st.floor)) lines.push(`<div><span style="opacity:.7">${escapeHtml(tr("propTotal"))}</span> <b style="color:${levelColor(st.totalUsedPct, p)}">${m(st.totalLeft)}</b> (${escapeHtml(tr("propFloor"))} ${m(st.floor)})</div>`);
+      if (st.target > 0) lines.push(`<div><span style="opacity:.7">${escapeHtml(tr("propTarget"))}</span> ${st.targetProgress.toFixed(0)}%</div>`);
+      if (p.minDays > 0) lines.push(`<div><span style="opacity:.7">${escapeHtml(tr("propDays"))}</span> ${st.tradingDays}/${p.minDays}</div>`);
+      if (p.consistencyPct > 0) lines.push(`<div><span style="opacity:.7">${escapeHtml(tr("propConsistency"))}</span> <b style="color:${st.consistencyOk ? "#089981" : "#f23645"}">${st.bestDayShare.toFixed(0)}%</b> / ${p.consistencyPct}%</div>`);
+      if (p.autoCap) {
+        const cap = propRiskCap(p, st);
+        lines.push(`<div><span style="opacity:.7">${escapeHtml(tr("propMaxRisk"))}</span> ${m(cap)}</div>`);
+      }
+      propEl.innerHTML = lines.join("");
+      if (st.dailyLeft <= 0) logViolation("daily");
+      if (st.totalLeft <= 0) logViolation("total");
+      if (!st.consistencyOk) logViolation("consistency");
+    }
+    setInterval(() => {
+      try {
+        propTick();
+      } catch {
+      }
+    }, 1e3);
+    function renderPropPanel(body, api) {
+      const p = propCfg();
+      const set = (k) => (v) => {
+        p[k] = v;
+        saveFeatCfg();
+        propTick();
+      };
+      body.appendChild(row(tr("propName"), textInput(p.name, set("name"), 180, "FTMO 100k")));
+      body.appendChild(row(tr("propInitial"), numInput(p.initial || "", set("initial"), "any", 110)));
+      body.appendChild(row(tr("propDailyPct"), numInput(p.dailyLossPct || "", set("dailyLossPct"), "0.1", 60), el("span", "", "%"), selectInput([["dayStart", tr("propBaseDay")], ["initial", tr("propBaseInitial")]], p.dailyBase, set("dailyBase"))));
+      body.appendChild(row(tr("propMaxPct"), numInput(p.maxLossPct || "", set("maxLossPct"), "0.1", 60), el("span", "", "%"), selectInput([["static", tr("propDdStatic")], ["trailing", tr("propDdTrailing")], ["trailing_lock", tr("propDdTrailLock")]], p.ddType, set("ddType"))));
+      body.appendChild(row(tr("propTargetPct"), numInput(p.targetPct || "", set("targetPct"), "0.1", 60), el("span", "", "%")));
+      body.appendChild(row(tr("propMaxRiskPct"), numInput(p.maxRiskPct || "", set("maxRiskPct"), "0.1", 60), el("span", "", "%")));
+      body.appendChild(row(tr("propMinDays"), numInput(p.minDays || "", set("minDays"), "1", 60), el("span", "color:#787b86;", tr("propConsistencyPct")), numInput(p.consistencyPct || "", set("consistencyPct"), "1", 60), el("span", "", "%")));
+      body.appendChild(row(tr("propReset"), selectInput(SESSION_TIMEZONES.map((z) => [z, z]), p.resetTz, set("resetTz")), textInput(p.resetTime, set("resetTime"), 60, "17:00")));
+      body.appendChild(section(tr("propBalanceSrc")));
+      body.appendChild(row(tr("propSource"), selectInput([["manual", tr("propSrcManual")], ["journal", tr("propSrcJournal")]], p.source, (v) => {
+        set("source")(v);
+        api.refresh();
+      })));
+      if (p.source === "manual") {
+        body.appendChild(row(tr("propBalance"), numInput(p.manualBalance || "", set("manualBalance"), "any", 110)));
+        body.appendChild(row(tr("propDayStartBal"), numInput(p.manualDayStart || "", set("manualDayStart"), "any", 110)));
+        body.appendChild(row(tr("propPeak"), numInput(p.peak || "", set("peak"), "any", 110)));
+      } else {
+        const d = document.createElement("input");
+        d.type = "date";
+        d.className = "tvd-input";
+        d.value = p.startDate;
+        d.onchange = () => set("startDate")(d.value);
+        body.appendChild(row(tr("propStartDate"), d));
+        body.appendChild(el("div", "font-size:11.5px;color:#787b86;", tr("propJournalNote")));
+      }
+      body.appendChild(section(tr("propGuard")));
+      body.appendChild(row(tr("propAutoCap"), checkInput(p.autoCap, set("autoCap")), el("span", "color:#787b86;", tr("propCapDaily")), numInput(p.capDailyFrac, set("capDailyFrac"), "0.05", 56), el("span", "color:#787b86;", tr("propCapTotal")), numInput(p.capTotalFrac, set("capTotalFrac"), "0.05", 56)));
+      body.appendChild(row(tr("propColors"), numInput(p.warnPct, set("warnPct"), "1", 50), el("span", "", "% / "), numInput(p.dangerPct, set("dangerPct"), "1", 50), el("span", "", "%")));
+      body.appendChild(row(tr("propLockMode"), checkInput(p.lockMode, set("lockMode"))));
+      body.appendChild(row(tr("cdCorner"), selectInput([["tl", "↖"], ["tr", "↗"], ["bl", "↙"], ["br", "↘"]], p.corner, set("corner"))));
+      body.appendChild(section(tr("propViolations")));
+      body.appendChild(p.violations.length ? table([tr("amColTime"), ""], p.violations.slice(-30).reverse().map((v) => [v.day, tr("propV_" + v.kind)])) : el("div", "color:#787b86;", "—"));
+      if (p.violations.length) body.appendChild(btn(tr("amClearHistory"), () => {
+        p.violations = [];
+        saveFeatCfg();
+        api.refresh();
+      }));
+    }
+    registerFeaturePanel("propRisk", "prop", "propTitle", () => openFloatingPanel("prop", tr("propTitle"), renderPropPanel, { width: 470 }));
+    const TB_DEFAULTS = { show: "active", sort: "time" };
+    function tbCfg() {
+      return featCfg("tradeBoard", TB_DEFAULTS);
+    }
+    function buildTradeBoard(db, store, show) {
+      const rows = [];
+      for (const [ticker, list] of Object.entries(db || {})) {
+        if (!Array.isArray(list)) continue;
+        for (const s of list) {
+          if (!s || s.tool !== "long" && s.tool !== "short" || !s.pts || !s.pts[1]) continue;
+          const rec = store[s.id] || null;
+          const status = rec ? rec.status : "unknown";
+          const active = status === "open" || status === "pending" || status === "unknown";
+          if (show === "active" && !active) continue;
+          if (show === "closed" && active) continue;
+          const entry = s.pts[0].price, stop = s.pts[1].price, rr = s.rrRatio || 2;
+          const isLong = s.tool !== "short";
+          const target = isLong ? entry + Math.abs(entry - stop) * rr : entry - Math.abs(entry - stop) * rr;
+          rows.push({ id: s.id, ticker, side: isLong ? "long" : "short", entry, stop, target, rr, time: s.pts[0].time, status, r: rec ? rec.r : 0, risk: rec ? rec.riskMoney : null, pnl: rec ? rec.pnl : 0 });
+        }
+      }
+      const open = rows.filter((r) => r.status === "open");
+      const totals = {
+        count: rows.length,
+        open: open.length,
+        pending: rows.filter((r) => r.status === "pending" || r.status === "unknown").length,
+        openRisk: rows.filter((r) => r.status === "open" || r.status === "pending").reduce((s, r) => s + (r.risk || 0), 0),
+        openR: open.reduce((s, r) => s + r.r, 0),
+        openPnl: open.reduce((s, r) => s + (r.pnl || 0), 0)
+      };
+      return { rows, totals };
+    }
+    function goToSymbol(ticker) {
+      try {
+        const c = window.TradingViewApi && window.TradingViewApi.activeChart && window.TradingViewApi.activeChart();
+        if (c && typeof c.setSymbol === "function") c.setSymbol(ticker);
+      } catch {
+      }
+    }
+    function renderTradeBoard(body, api) {
+      const c = tbCfg();
+      body.appendChild(row(
+        tr("tbShow"),
+        selectInput([["active", tr("tbActive")], ["closed", tr("tbClosed")], ["all", tr("jrAll")]], c.show, (v) => {
+          c.show = v;
+          saveFeatCfg();
+          api.refresh();
+        }),
+        selectInput([["time", tr("amColTime")], ["symbol", tr("amColSymbol")], ["r", "R"]], c.sort, (v) => {
+          c.sort = v;
+          saveFeatCfg();
+          api.refresh();
+        })
+      ));
+      const { rows, totals } = buildTradeBoard(state.db, tradeStore, c.show);
+      if (c.sort === "symbol") rows.sort((a, b) => a.ticker.localeCompare(b.ticker));
+      else if (c.sort === "r") rows.sort((a, b) => b.r - a.r);
+      else rows.sort((a, b) => (b.time || 0) - (a.time || 0));
+      const kpi = el("div", "display:flex;gap:14px;margin:6px 0 8px;flex-wrap:wrap;");
+      const k = (l, v, col) => {
+        const d2 = el("div", "");
+        d2.appendChild(el("span", "color:#787b86;", l + " "));
+        d2.appendChild(el("b", col ? `color:${col}` : "", v));
+        return d2;
+      };
+      kpi.appendChild(k(tr("jrOpen"), String(totals.open)));
+      kpi.appendChild(k(tr("jrPending"), String(totals.pending)));
+      kpi.appendChild(k(tr("tbOpenRisk"), totals.openRisk.toFixed(2)));
+      kpi.appendChild(k(tr("tbOpenR"), fmtR(totals.openR), totals.openR >= 0 ? "#089981" : "#f23645"));
+      kpi.appendChild(k(tr("jrPnl"), totals.openPnl.toFixed(2), totals.openPnl >= 0 ? "#089981" : "#f23645"));
+      body.appendChild(kpi);
+      const d = (v) => Math.abs(v) >= 100 ? v.toFixed(2) : v.toPrecision(6);
+      const out = rows.map((r) => {
+        const go = btn(r.ticker === state.ticker ? "◎" : "→", () => {
+          if (r.ticker !== state.ticker) goToSymbol(r.ticker);
+          else {
+            state.selectedId = r.id;
+            state.selectedIds.clear();
+            refreshStatus();
+          }
+        });
+        go.title = r.ticker === state.ticker ? tr("tbSelect") : tr("tbGo");
+        const col = r.r > 0 ? "#089981" : r.r < 0 ? "#f23645" : "#d1d4dc";
+        return [r.ticker, el("span", `color:${r.side === "long" ? "#089981" : "#f23645"}`, r.side === "long" ? "Long" : "Short"), d(r.entry), d(r.stop), d(r.target), r.rr.toFixed(2), tr("jrSt_" + r.status), el("span", `color:${col}`, fmtR(r.r)), r.risk != null ? r.risk.toFixed(2) : "—", go];
+      });
+      body.appendChild(out.length ? table([tr("amColSymbol"), "", "Entry", "SL", "TP", "R/R", tr("amColStatus"), "R", tr("tbRisk"), ""], out) : el("div", "color:#787b86;", tr("tbEmpty")));
+      body.appendChild(el("div", "font-size:11.5px;color:#787b86;margin-top:8px;", tr("tbNote")));
+    }
+    registerFeaturePanel("tradeBoard", "board", "tbTitle", () => openFloatingPanel("board", tr("tbTitle"), renderTradeBoard, { width: 640, live: 2e3 }));
+    const MP_DEFAULTS = {
+      price: true,
+      pct: true,
+      ticks: true,
+      pips: false,
+      bars: true,
+      duration: true,
+      perLot: true,
+      atr: true,
+      atrLen: 14,
+      volume: false,
+      fontSize: 11
+    };
+    function mpCfg() {
+      return featCfg("measurePlus", MP_DEFAULTS);
+    }
+    function computeAtr(bars, len) {
+      if (!bars || bars.length < 2) return 0;
+      const n = Math.min(len, bars.length - 1);
+      let sum = 0;
+      for (let i = bars.length - n; i < bars.length; i++) {
+        const b = bars[i], p = bars[i - 1];
+        sum += Math.max(b.h - b.l, Math.abs(b.h - p.c), Math.abs(b.l - p.c));
+      }
+      return sum / n;
+    }
+    function measurePlusLines(m, env, cfg) {
+      const out = [];
+      const c = cfg || MP_DEFAULTS;
+      if (m.p1 != null && m.p2 != null) {
+        const diff = m.p2 - m.p1;
+        const digits = env.tick > 0 ? Math.max(0, Math.min(8, Math.round(-Math.log10(env.tick)))) : 2;
+        const a = [];
+        if (c.price) a.push(`${diff >= 0 ? "+" : ""}${diff.toFixed(digits)}`);
+        if (c.pct && m.p1 !== 0) a.push(`(${diff >= 0 ? "+" : ""}${(diff / m.p1 * 100).toFixed(2)}%)`);
+        if (c.ticks && env.tick > 0) a.push(`${Math.round(diff / env.tick)} ticks`);
+        if (a.length) out.push(a.join(" "));
+        const b = [];
+        if (c.pips && env.isForex && env.tick > 0) b.push(`${(diff / (env.tick * 10)).toFixed(1)} pips`);
+        if (c.perLot) b.push(`${(diff * env.pointValue * env.contract).toFixed(2)} / lot`);
+        if (c.atr && env.atr > 0) b.push(`${(Math.abs(diff) / env.atr).toFixed(2)}× ATR`);
+        if (b.length) out.push(b.join(" · "));
+      }
+      const t = [];
+      if (c.bars && m.bars != null) t.push(`${m.bars} bars`);
+      if (c.duration && m.t1 != null && m.t2 != null) {
+        const mins = Math.round(Math.abs(m.t2 - m.t1) / 60);
+        const d = Math.floor(mins / 1440), h = Math.floor(mins % 1440 / 60), mi = mins % 60;
+        t.push(d ? `${d}d ${h}h` : h ? `${h}h ${mi}m` : `${mi}m`);
+      }
+      if (c.volume && m.volume != null) t.push(`Vol ${m.volume >= 1e6 ? (m.volume / 1e6).toFixed(2) + "M" : m.volume >= 1e3 ? (m.volume / 1e3).toFixed(1) + "K" : Math.round(m.volume)}`);
+      if (t.length) out.push(t.join(" · "));
+      return out;
+    }
+    const mpAtrCache = { key: "", atr: 0 };
+    function measureEnv(tv) {
+      const spec = getSymbolSpec();
+      let atr = 0;
+      const c = mpCfg();
+      if (c.atr && tv) {
+        try {
+          const b = tv.series.bars();
+          const last = b.lastIndex();
+          const lv = b.valueAt(last) || [];
+          const key = `${state.ticker}|${getCurrentResolution()}|${last}|${lv[2]}|${lv[3]}|${c.atrLen}`;
+          if (mpAtrCache.key !== key) {
+            mpAtrCache.key = key;
+            mpAtrCache.atr = computeAtr(readBars(tv, last - c.atrLen - 1, last), c.atrLen);
+          }
+          atr = mpAtrCache.atr;
+        } catch {
+        }
+      }
+      return { tick: spec.tickSize, pointValue: spec.pointValue || 1, contract: spec.contract || 1, isForex: spec.contract === 1e5, atr };
+    }
+    function measureInfo(shape, tv) {
+      const p1 = shape.pts[0]?.price ?? null, p2 = shape.pts[1]?.price ?? null;
+      const t1 = shape.pts[0]?.time ?? null, t2 = shape.pts[1]?.time ?? null;
+      let bars = null, volume = null;
+      if (tv && t1 != null && t2 != null) {
+        try {
+          const i1 = timeToBarIndex(tv, Math.min(t1, t2)), i2 = timeToBarIndex(tv, Math.max(t1, t2));
+          if (Number.isFinite(i1) && Number.isFinite(i2)) {
+            bars = Math.round(i2 - i1);
+            if (mpCfg().volume) {
+              const b = tv.series.bars();
+              let v = 0;
+              for (let i = Math.round(i1); i <= Math.round(i2); i++) {
+                const x = b.valueAt(i);
+                if (x && typeof x[5] === "number") v += x[5];
+              }
+              volume = v;
+            }
+          }
+        } catch {
+        }
+      }
+      return { p1: shape.tool === "daterange" ? null : p1, p2: shape.tool === "daterange" ? null : p2, t1: shape.tool === "measure" ? null : t1, t2: shape.tool === "measure" ? null : t2, bars: shape.tool === "measure" ? null : bars, volume: shape.tool === "measure" ? null : volume };
+    }
+    function drawMeasurePlusLabel(ctx2, shape, x, y, w, h, up, col) {
+      const tv = frameTv || tvChart();
+      const lines = measurePlusLines(measureInfo(shape, tv), measureEnv(tv), mpCfg());
+      if (!lines.length) return false;
+      const fs = mpCfg().fontSize || 11;
+      ctx2.font = `600 ${fs}px ${UI_FONT_STACK}`;
+      const tw = Math.max(...lines.map((l) => ctx2.measureText(l).width)) + 16;
+      const lh = fs + 5;
+      const th = lines.length * lh + 8;
+      const px = x + w / 2 - tw / 2;
+      const py = up ? y - th - 6 : y + h + 6;
+      ctx2.fillStyle = col;
+      ctx2.beginPath();
+      ctx2.roundRect(px, py, tw, th, 4);
+      ctx2.fill();
+      ctx2.fillStyle = "#ffffff";
+      ctx2.textAlign = "center";
+      lines.forEach((l, i) => ctx2.fillText(l, px + tw / 2, py + 4 + lh * (i + 1) - 4));
+      ctx2.textAlign = "left";
+      return true;
+    }
+    function renderMeasurePanel(body) {
+      const c = mpCfg();
+      const set = (k) => (v) => {
+        c[k] = v;
+        saveFeatCfg();
+      };
+      for (const k of ["price", "pct", "ticks", "pips", "perLot", "atr", "bars", "duration", "volume"]) body.appendChild(row(tr("mp_" + k), checkInput(c[k], set(k))));
+      body.appendChild(row(tr("mpAtrLen"), numInput(c.atrLen, set("atrLen"), "1", 56)));
+      body.appendChild(row(tr("cdFont"), numInput(c.fontSize, set("fontSize"), "1", 56)));
+    }
+    registerFeaturePanel("measurePlus", "measure", "mpTitle", () => openFloatingPanel("measure", tr("mpTitle"), renderMeasurePanel, { width: 340 }));
     refreshFeatureLauncher();
     if (typeof refreshFavBar === "function") refreshFavBar();
   }

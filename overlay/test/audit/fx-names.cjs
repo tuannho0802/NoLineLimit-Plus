@@ -5,3 +5,8 @@ module.exports = [
   "nextCloseMs", "sessionClock", "fmtLeft",
   "shortcutConflicts", "collectShortcuts",
 ];
+module.exports.push(
+  "evaluateTrade", "computeJournalStats", "groupTrades",
+  "computePropStatus", "propRiskCap", "propDayKey", "featureHooks",
+  "buildTradeBoard", "measurePlusLines", "computeAtr",
+);
