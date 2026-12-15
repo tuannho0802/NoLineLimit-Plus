@@ -1,4 +1,10 @@
-  const SYNC_WORKER_URL = "https://nolinelimit-downloads.tv-draw-injector.workers.dev";
+  // Default cloud-sync server. Deploy your own (see worker/DEPLOY.md) and either change this
+  // constant or set "Sync server" in Settings > Data & Sync.
+  const DEFAULT_SYNC_SERVER = "https://nolinelimit-downloads.tv-draw-injector.workers.dev";
+  function getSyncServer() {
+    const custom = String((state.config && state.config.syncServerUrl) || "").trim();
+    return (/^https?:\/\//i.test(custom) ? custom : DEFAULT_SYNC_SERVER).replace(/\/+$/, "");
+  }
   const SYNC_STORAGE_KEY = "tv_draw_sync_v1";
   const SYNC_CID_KEY = "tv_draw_sync_cid_v1";
   const SYNC_NICK_KEY = "tv_draw_sync_nick_v1";
@@ -213,7 +219,7 @@
     if (!syncState.active || syncState.mode !== "live" || !syncState.id) return;
     try {
       const res = await fetch(
-        `${SYNC_WORKER_URL}/sync/${encodeURIComponent(syncState.id)}?format=json&cid=${encodeURIComponent(syncClientId)}&clabel=${encodeURIComponent(getSyncClientLabel())}`,
+        `${getSyncServer()}/sync/${encodeURIComponent(syncState.id)}?format=json&cid=${encodeURIComponent(syncClientId)}&clabel=${encodeURIComponent(getSyncClientLabel())}`,
         { cache: "no-store" }
       );
       if (res.status === 403) {
@@ -285,7 +291,7 @@
     const baseIds = scope === "session" ? curShapes.map((s) => s && s.id).filter((id) => id !== undefined && id !== null) : [];
     const initialShapes = scope === "session" ? [] : curShapes;
     try {
-      const res = await fetch(`${SYNC_WORKER_URL}/sync`, {
+      const res = await fetch(`${getSyncServer()}/sync`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -311,7 +317,7 @@
       syncState.locked = !!data.locked;
       syncState.version = Number(data.version) || 1;
       syncState.updatedAt = Number(data.updatedAt) || Date.now();
-      syncState.url = data.url || `${SYNC_WORKER_URL}/sync/${data.id}`;
+      syncState.url = data.url || `${getSyncServer()}/sync/${data.id}`;
       syncState.peerConnected = false;
       syncState.peers = Array.isArray(data.peers) ? data.peers : [];
       syncState.status = "synced";
@@ -343,7 +349,7 @@
     if (typeof onSyncStateChange === "function") onSyncStateChange();
     try {
       const res = await fetch(
-        `${SYNC_WORKER_URL}/sync/${encodeURIComponent(id)}?format=json&cid=${encodeURIComponent(syncClientId)}&clabel=${encodeURIComponent(getSyncClientLabel())}`,
+        `${getSyncServer()}/sync/${encodeURIComponent(id)}?format=json&cid=${encodeURIComponent(syncClientId)}&clabel=${encodeURIComponent(getSyncClientLabel())}`,
         { cache: "no-store" }
       );
       const data = await res.json();
@@ -370,7 +376,7 @@
         syncState.locked = !!data.locked;
         syncState.version = Number(data.version) || 1;
         syncState.updatedAt = Number(data.updatedAt) || Date.now();
-        syncState.url = `${SYNC_WORKER_URL}/sync/${data.id}`;
+        syncState.url = `${getSyncServer()}/sync/${data.id}`;
         syncState.peerConnected = data.mode === "live";
         syncState.peers = Array.isArray(data.peers) ? data.peers : [];
         syncState.status = "synced";
@@ -401,7 +407,7 @@
   async function manageSyncRoom(payload) {
     if (!syncState.id || !syncState.hostToken) return null;
     try {
-      const res = await fetch(`${SYNC_WORKER_URL}/sync/${encodeURIComponent(syncState.id)}/manage`, {
+      const res = await fetch(`${getSyncServer()}/sync/${encodeURIComponent(syncState.id)}/manage`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -440,7 +446,7 @@
           : (Array.isArray(state.db[syncState.ticker]) ? state.db[syncState.ticker] : []);
         if (syncState.ticker !== state.ticker) state.db[syncState.ticker] = rawShapes;
         const shapesToPush = filterSessionShapes(rawShapes);
-        const res = await fetch(`${SYNC_WORKER_URL}/sync/${encodeURIComponent(syncState.id)}`, {
+        const res = await fetch(`${getSyncServer()}/sync/${encodeURIComponent(syncState.id)}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

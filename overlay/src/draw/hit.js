@@ -101,6 +101,24 @@
     return { p2a, p2b, m1, m2 };
   }
 
+  // Disjoint (mirrored) channel drag: the two corners at the opposite end stay put and both
+  // lines pivot around them, so no other corner jumps. Screen coords in/out.
+  function disjointChannelDrag(key, oa, ob, oc, x, y) {
+    const p2aY = oc.y;
+    const p2bY = oc.y - (ob.y - oa.y);
+    if (key === 0) return { a: { x, y }, b: ob, c: { x, y: p2bY + ob.y - y } };
+    if (key === 1) return { a: oa, b: { x, y }, c: oc };
+    if (key === "p2a") {
+      const slope2 = (p2bY - y) / ((ob.x - x) || 1e-6);
+      return { a: { x, y: ob.y + slope2 * (ob.x - x) }, b: ob, c: { x, y } };
+    }
+    if (key === "p2b") {
+      const slope2 = (y - p2aY) / ((x - oa.x) || 1e-6);
+      return { a: oa, b: { x, y: oa.y - slope2 * (x - oa.x) }, c: oc };
+    }
+    return { a: oa, b: ob, c: oc };
+  }
+
   // Line segments as actually drawn (including extendLeft / extendRight), so hit-testing
   // matches what the user sees on screen.
   function getChannelDrawSegments(shape, a, b, c) {
@@ -169,11 +187,86 @@
     if (sweep < 0) { d = -d; sweep = -sweep; }
     return d >= -0.02 && d <= sweep + 0.02;
   }
+  // ---- Per-tool levels (shared by render, hit-test and the settings panel) ----
+  // Each entry: [level, defaultColor|null]. null = use the shape's line color.
+  // Users can toggle / edit / recolor levels: shape.fibLevels (active), shape.fibColors, shape.fibOneColor.
+  const TOOL_LEVEL_DEFAULTS = {
+    fibext: [[0, null], [0.236, null], [0.382, null], [0.5, null], [0.618, null], [1, null], [1.618, null], [2.618, null]],
+    fibchannel: [[0, null], [0.236, null], [0.382, null], [0.5, null], [0.618, null], [0.786, null], [1, null]],
+    fibfan: [[0, "#808080"], [0.25, "#FF9800"], [0.382, "#00bcd4"], [0.5, "#4caf50"], [0.618, "#089981"], [0.75, "#2962FF"], [1, "#808080"]],
+    fibarcs: [[0.236, "#F23645"], [0.382, "#FF9800"], [0.5, "#089981"], [0.618, "#4caf50"], [0.786, "#00bcd4"], [1, "#808080"], [1.618, "#2962FF"]],
+    fibcircles: [[0.236, "#F23645"], [0.382, "#FF9800"], [0.5, "#089981"], [0.618, "#4caf50"], [0.786, "#00bcd4"], [1, "#808080"], [1.618, "#2962FF"]],
+    fibwedge: [[0.236, null], [0.382, null], [0.5, null], [0.618, null], [0.786, null], [1, null]],
+    fibtimeext: [[0, "#808080"], [0.382, "#F23645"], [0.618, "#4caf50"], [1, "#089981"], [1.382, "#00bcd4"], [1.618, "#808080"], [2, "#2962FF"], [2.382, "#e91e63"], [2.618, "#9c27b0"], [3, "#673ab7"]],
+    gannfan: [[0.125, null], [0.25, null], [1 / 3, null], [0.5, null], [1, null], [2, null], [3, null], [4, null], [8, null]],
+  };
+  // Extra values offered (unticked) in the settings grid.
+  const TOOL_LEVEL_EXTRA_POOL = {
+    fibext: [0.786, 1.272, 2, 3.618, 4.236],
+    fibchannel: [1.272, 1.618, 2.618],
+    fibfan: [0.786],
+    fibarcs: [2.618],
+    fibcircles: [2.618],
+    fibwedge: [1.272, 1.618],
+    fibtimeext: [4.236],
+    gannfan: [],
+  };
+  function getShapeLevels(shape) {
+    const defs = TOOL_LEVEL_DEFAULTS[shape.tool];
+    if (!defs) return [];
+    const defCol = new Map(defs.map((d) => [d[0], d[1]]));
+    const active = Array.isArray(shape.fibLevels) ? shape.fibLevels : defs.map((d) => d[0]);
+    return active
+      .filter((l) => Number.isFinite(l))
+      .slice()
+      .sort((x, y) => x - y)
+      .map((l) => {
+        const custom = shape.fibColors && shape.fibColors[String(l)];
+        return { l, color: shape.fibOneColor ? null : custom || defCol.get(l) || null };
+      });
+  }
+  // Curve / Double Curve geometry.
+  // New drawings (shape.curveV2): click A, click B, then the bend point(s) lie ON the curve,
+  // like TradingView. Older drawings stored [A, control, B] and keep rendering unchanged.
+  function getCurveGeometry(shape, pts) {
+    const a = pts[0];
+    if (!shape.curveV2) {
+      const cp = pts[1] || a;
+      return { p0: a, cp, p2: pts[2] || cp };
+    }
+    const b = pts[1] || a;
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    let c = pts[2];
+    if (!c || (c.x === b.x && c.y === b.y)) c = mid;
+    return { p0: a, cp: { x: 2 * c.x - mid.x, y: 2 * c.y - mid.y }, p2: b };
+  }
+  function getDoubleCurveGeometry(shape, pts) {
+    const a = pts[0];
+    if (!shape.curveV2) {
+      const cp1 = pts[1] || a, cp2 = pts[2] || cp1;
+      return { p0: a, p1: cp1, p2: cp2, p3: pts[3] || cp2 };
+    }
+    const b = pts[1] || a;
+    const lerp = (t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    const same = (p, q) => p && q && p.x === q.x && p.y === q.y;
+    const q1 = pts[2] && !same(pts[2], b) ? pts[2] : lerp(1 / 3);
+    const q2 = pts[3] && !same(pts[3], q1) ? pts[3] : lerp(2 / 3);
+    // Cubic through A, q1 (t=1/3), q2 (t=2/3), B.
+    const r1 = { x: 27 * q1.x - 8 * a.x - b.x, y: 27 * q1.y - 8 * a.y - b.y };
+    const r2 = { x: 27 * q2.x - a.x - 8 * b.x, y: 27 * q2.y - a.y - 8 * b.y };
+    return {
+      p0: a,
+      p1: { x: (2 * r1.x - r2.x) / 18, y: (2 * r1.y - r2.y) / 18 },
+      p2: { x: (2 * r2.x - r1.x) / 18, y: (2 * r2.y - r1.y) / 18 },
+      p3: b,
+    };
+  }
+
+  function gannRatioLabel(r) {
+    return r >= 1 ? `1/${Math.round(r)}` : `${Math.round(1 / r)}/1`;
+  }
+
   const FIB_TIME_STEPS = [0, 1, 2, 3, 5, 8, 13, 21];
-  const FIB_TIME_EXT_LEVELS = [0, 0.382, 0.618, 1, 1.382, 1.618, 2, 2.382, 2.618, 3];
-  const FIB_FAN_LEVELS = [0, 0.25, 0.382, 0.5, 0.618, 0.75, 1];
-  const FIB_CIRCLE_LEVELS = [0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618];
-  const GANN_FAN_RATIOS = [8, 4, 3, 2, 1, 0.5, 1 / 3, 0.25, 0.125];
 
   // Hit-test that mirrors what render.js actually draws. Returns true/false when the tool is
   // handled here, or null to fall through to the generic tests.
@@ -206,13 +299,12 @@
         return distToPolyline(sx, sy, poly) < HIT_TOL || (fillOn && pointInPolygon(sx, sy, poly));
       }
       case "curve": {
-        const cp = pts[1] || a;
-        const end = pts[2] || cp;
-        return distToPolyline(sx, sy, sampleQuad(a, cp, end)) < HIT_TOL;
+        const g = getCurveGeometry(shape, pts);
+        return distToPolyline(sx, sy, sampleQuad(g.p0, g.cp, g.p2)) < HIT_TOL;
       }
       case "doublecurve": {
-        const cp1 = pts[1] || a, cp2 = pts[2] || cp1, end = pts[3] || cp2;
-        return distToPolyline(sx, sy, sampleCubic(a, cp1, cp2, end)) < HIT_TOL;
+        const g = getDoubleCurveGeometry(shape, pts);
+        return distToPolyline(sx, sy, sampleCubic(g.p0, g.p1, g.p2, g.p3)) < HIT_TOL;
       }
       case "trendangle": {
         if (distToSegment(sx, sy, a.x, a.y, b.x, b.y) < HIT_TOL) return true;
@@ -234,7 +326,7 @@
         const c = pts[2] || b;
         const dx = b.x - a.x;
         if (distToSegment(sx, sy, a.x, a.y, b.x, b.y) < HIT_TOL) return true;
-        return FIB_TIME_EXT_LEVELS.some((l) => Math.abs(sx - (c.x + dx * l)) < HIT_TOL);
+        return getShapeLevels(shape).some(({ l }) => Math.abs(sx - (c.x + dx * l)) < HIT_TOL);
       }
       case "timecycles": {
         const step = Math.max(Math.abs(b.x - a.x), 12);
@@ -281,7 +373,7 @@
         const center = isArc ? b : a;
         if (isArc && (b.y >= a.y ? sy > center.y + HIT_TOL : sy < center.y - HIT_TOL)) return false;
         const d = Math.hypot(sx - center.x, sy - center.y);
-        return FIB_CIRCLE_LEVELS.some((l) => Math.abs(d - Math.max(2, rad * l)) < HIT_TOL);
+        return getShapeLevels(shape).some(({ l }) => Math.abs(d - Math.max(2, rad * l)) < HIT_TOL);
       }
       case "ellipse": {
         const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
@@ -299,6 +391,7 @@
         const d = Math.hypot(sx - a.x, sy - a.y);
         const ang = Math.atan2(sy - a.y, sx - a.x);
         if (d <= r + HIT_TOL && angleWithin(ang, ang1, sweep)) return true; // filled sector
+        if (angleWithin(ang, ang1, sweep) && getShapeLevels(shape).some(({ l }) => Math.abs(d - r * l) < HIT_TOL)) return true;
         const e1 = { x: a.x + Math.cos(ang1) * r, y: a.y + Math.sin(ang1) * r };
         const e2 = { x: a.x + Math.cos(ang2) * r, y: a.y + Math.sin(ang2) * r };
         return distToSegment(sx, sy, a.x, a.y, e1.x, e1.y) < HIT_TOL || distToSegment(sx, sy, a.x, a.y, e2.x, e2.y) < HIT_TOL;
@@ -307,7 +400,7 @@
         const dx = b.x - a.x, dy = b.y - a.y;
         const inBox = sx >= Math.min(a.x, b.x) - HIT_TOL && sx <= Math.max(a.x, b.x) + HIT_TOL && sy >= Math.min(a.y, b.y) - HIT_TOL && sy <= Math.max(a.y, b.y) + HIT_TOL;
         if (inBox) return true;
-        for (const l of FIB_FAN_LEVELS) {
+        for (const { l } of getShapeLevels(shape)) {
           if (l <= 0) continue;
           if (nearRay(sx, sy, a, dx, dy * l) || nearRay(sx, sy, a, dx * l, dy)) return true;
         }
@@ -315,14 +408,13 @@
       }
       case "gannfan": {
         const dx = b.x - a.x, dy = b.y - a.y;
-        return GANN_FAN_RATIOS.some((r) => nearRay(sx, sy, a, dx, dy * r));
+        return getShapeLevels(shape).some(({ l }) => nearRay(sx, sy, a, dx, dy * l));
       }
       default:
         return null;
     }
   }
 
-  const FIBEXT_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 1, 1.618, 2.618];
 
   // Fib retracement geometry, mirroring drawFiboShape(): level 0 sits on point B, level 1 on point A.
   function getFiboGeometry(shape, a, b) {
@@ -338,6 +430,7 @@
     return { xa, xb, x1, x2, levels, yMin: Math.min(...ys), yMax: Math.max(...ys) };
   }
 
+  /** @returns {any} point index, handle key ("p2a", "tp", ...), -1 or null */
   function hitTestPoint(shape, sx, sy) {
     if (SINGLE_PT_MOVE_TOOLS.has(shape.tool)) return -1;
     if (shape.tool === "regression" && shape._regHandles) {
@@ -382,6 +475,7 @@
         { key: "tp", hx: a.x, hy: tpY },
         { key: "lsWidth", hx: x + w, hy: a.y },
       ];
+      /** @type {number | string} */
       let bestKey = -1;
       let bestDist = ptR;
       for (const c of candidates) {
@@ -404,9 +498,25 @@
     if (!pts.length) return false;
     const a = pts[0];
     const b = pts[1] || a;
+    if (shape.tool === "regression" && shape._regCorners) {
+      // Channel quad as drawn: [upA, upB, dnA, dnB] -> upA, upB, dnB, dnA.
+      const [uA, uB, dA, dB] = shape._regCorners;
+      const quad = [uA, uB, dB, dA, uA];
+      return pointInPolygon(sx, sy, quad) || distToPolyline(sx, sy, quad) < HIT_TOL;
+    }
     if (shape.tool === "regression" && shape._regBounds) {
       const rb = shape._regBounds;
       return sx >= rb.minX - 6 && sx <= rb.maxX + 6 && sy >= rb.minY - 6 && sy <= rb.maxY + 6;
+    }
+    if (shape.tool === "anchoredvwap" && shape._vwapHit) {
+      if (Math.hypot(sx - a.x, sy - a.y) < 18) return true;
+      if (shape._vwapHit.lines.some((ln) => distToPolyline(sx, sy, ln) < HIT_TOL)) return true;
+      return !!(shape._vwapHit.band && pointInPolygon(sx, sy, shape._vwapHit.band));
+    }
+    if ((shape.tool === "anchoredvp" || shape.tool === "frvp") && shape._vpBox) {
+      const bx = shape._vpBox;
+      if (Math.hypot(sx - a.x, sy - a.y) < 18) return true;
+      return sx >= bx.minX - 6 && sx <= bx.maxX + 6 && sy >= bx.minY - 6 && sy <= bx.maxY + 6;
     }
     if (shape.tool === "fibo") {
       const g = getFiboGeometry(shape, a, b);
@@ -422,7 +532,7 @@
       const c = pts[2];
       const span = b.y - a.y;
       const x2 = Math.max(a.x, b.x, c.x, c.x + 120);
-      for (const l of FIBEXT_LEVELS) {
+      for (const { l } of getShapeLevels(shape)) {
         const ly = c.y + l * span;
         if (Math.abs(sy - ly) < 6 && sx >= c.x - 6 && sx <= x2 + 6) return true;
       }

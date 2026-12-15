@@ -59,6 +59,16 @@ if (-not $SkipOverlay) {
     }
 }
 
+# ---------- Stop a running dev build (Windows locks the .exe while it runs) ----------
+$devExe = Join-Path $PSScriptRoot 'target\release\NoLineLimit.exe'
+Get-Process -Name 'NoLineLimit' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -eq $devExe } |
+    ForEach-Object {
+        Write-Host "Stopping running NoLineLimit (PID $($_.Id))..."
+        $_ | Stop-Process -Force
+        $_.WaitForExit(5000) | Out-Null
+    }
+
 # ---------- 4. Build & run ----------
 Step 'Building and running NoLineLimit (first build takes a few minutes)'
 cargo run --release

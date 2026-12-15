@@ -442,4 +442,7 @@
     elliottDeg_micro: "Micro",
     elliottDeg_submicro: "Submicro",
     elliottDeg_miniscule: "Miniscule",
+    secSyncServer: "Cloud sync server",
+    syncServerLabel: "Sync server",
+    syncServerHelp: "Where synced drawings are stored. Leave empty for the default server, or enter the URL of your own Cloudflare Worker (see worker/DEPLOY.md).",
   };

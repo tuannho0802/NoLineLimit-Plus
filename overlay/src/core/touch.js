@@ -77,7 +77,7 @@
     "touchstart",
     (e) => {
       if (state.nativeTvMode || !state.visible || state.drawingsHidden) return;
-      if (modalCtx || popover.contains(e.target) || isUiTarget(e.target)) return;
+      if (modalCtx || popover.contains(/** @type {Node} */ (e.target)) || isUiTarget(e.target)) return;
       if (e.touches.length > 1) {
         cancelTouchSession();
         return;

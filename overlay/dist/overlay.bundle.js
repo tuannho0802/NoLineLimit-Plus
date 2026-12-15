@@ -265,6 +265,7 @@
         textColor: p.textColor || td.textColor || state.config.textColor,
         pts
       });
+      if (tool === "curve" || tool === "doublecurve") s.curveV2 = true;
       if (tool === "table" && !Array.isArray(s.cells)) {
         const rows = s.rowsCount || 3;
         const cols = s.colsCount || 3;
@@ -493,6 +494,16 @@
       const p = parseRgba(c);
       return p ? p.alpha === 0 : false;
     }
+    function tvElliottDegreeToKey(v) {
+      if (typeof ELLIOTT_DEGREES === "undefined" || v === void 0 || v === null) return null;
+      if (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < ELLIOTT_DEGREES.length) return ELLIOTT_DEGREES[v].key;
+      if (typeof v === "string") {
+        const norm = v.toLowerCase().replace(/[^a-z]/g, "");
+        const hit = ELLIOTT_DEGREES.find((d) => d.key === norm);
+        if (hit) return hit.key;
+      }
+      return null;
+    }
     function tvPropsToOverlayProps(obj, toolId) {
       if (!obj || typeof obj !== "object") return null;
       const p = {};
@@ -588,6 +599,27 @@
           p.fibLevels = lvls;
           if (Object.keys(cols).length) p.fibColors = cols;
         }
+      }
+      if (["fibchannel", "fibtimeext", "fibwedge", "fibcircles", "fibarcs", "fibfan"].includes(toolId)) {
+        const lvls = [];
+        const cols = {};
+        for (let i = 1; i <= 24; i++) {
+          const lv = obj[`level${i}`] || obj[`hlevel${i}`];
+          if (lv && typeof lv === "object" && typeof lv.coeff === "number" && lv.visible) {
+            lvls.push(lv.coeff);
+            if (lv.color) cols[String(lv.coeff)] = lv.color;
+          }
+        }
+        if (lvls.length) {
+          p.fibLevels = lvls;
+          if (Object.keys(cols).length) p.fibColors = cols;
+        }
+        if (typeof obj.useOneColor === "boolean") p.fibOneColor = obj.useOneColor;
+      }
+      if (toolId && toolId.startsWith("elliott")) {
+        const deg = tvElliottDegreeToKey(obj.degree);
+        if (deg) p.elliottDegree = deg;
+        if (typeof obj.showWave === "boolean") p.showWave = obj.showWave;
       }
       if (toolId === "gannbox") {
         if (typeof obj.reverse === "boolean") p.gannReverse = obj.reverse;
@@ -979,7 +1011,8 @@
       }
       if (origFetch) {
         window.fetch = function(input, init) {
-          const reqUrl = typeof input === "string" ? input : input && input.url || "";
+          const reqUrl = typeof input === "string" ? input : input && /** @type {any} */
+          input.url || "";
           const method = (init && init.method || typeof Request !== "undefined" && input instanceof Request && input.method || "GET").toUpperCase();
           captureStorageParams(reqUrl);
           const auth = extractAuthFromHeaders(init && init.headers) || (typeof Request !== "undefined" && input instanceof Request ? extractAuthFromHeaders(input.headers) : "");
@@ -1121,7 +1154,19 @@
         doublecurve: "doublecurve",
         arc: "arc",
         rotatedrectangle: "rotatedrect",
-        text: "text"
+        text: "text",
+        trendbasedfibextension: "fibext",
+        fibchannel: "fibchannel",
+        fibspeedresistancefan: "fibfan",
+        fibspeedresistancearcs: "fibarcs",
+        fibcircles: "fibcircles",
+        fibwedge: "fibwedge",
+        trendbasedfibtime: "fibtimeext",
+        elliottimpulse: "elliott12345",
+        elliottcorrection: "elliottabc",
+        elliotttriangle: "elliottabcde",
+        elliottdouble: "elliottwxy",
+        elliotttriple: "elliottwxyxz"
       };
       const presets = {};
       try {
@@ -1979,7 +2024,10 @@
       elliottDeg_subminuette: "Subminuette",
       elliottDeg_micro: "Micro",
       elliottDeg_submicro: "Submicro",
-      elliottDeg_miniscule: "Miniscule"
+      elliottDeg_miniscule: "Miniscule",
+      secSyncServer: "Cloud sync server",
+      syncServerLabel: "Sync server",
+      syncServerHelp: "Where synced drawings are stored. Leave empty for the default server, or enter the URL of your own Cloudflare Worker (see worker/DEPLOY.md)."
     };
     I18N.vi = {
       settingsTitle: "Cài đặt NoLineLimit",
@@ -2424,7 +2472,10 @@
       elliottDeg_subminuette: "Sóng siêu nhỏ (Subminuette)",
       elliottDeg_micro: "Vi mô (Micro)",
       elliottDeg_submicro: "Siêu vi mô (Submicro)",
-      elliottDeg_miniscule: "Cực nhỏ (Miniscule)"
+      elliottDeg_miniscule: "Cực nhỏ (Miniscule)",
+      secSyncServer: "Máy chủ đồng bộ",
+      syncServerLabel: "Máy chủ đồng bộ",
+      syncServerHelp: "Nơi lưu hình vẽ khi đồng bộ giữa các thiết bị. Để trống để dùng máy chủ mặc định, hoặc nhập URL Cloudflare Worker của riêng bạn (xem worker/DEPLOY.md)."
     };
     function tvChart() {
       try {
@@ -3231,7 +3282,11 @@
         }
       }
     }
-    const SYNC_WORKER_URL = "https://nolinelimit-downloads.tv-draw-injector.workers.dev";
+    const DEFAULT_SYNC_SERVER = "https://nolinelimit-downloads.tv-draw-injector.workers.dev";
+    function getSyncServer() {
+      const custom = String(state.config && state.config.syncServerUrl || "").trim();
+      return (/^https?:\/\//i.test(custom) ? custom : DEFAULT_SYNC_SERVER).replace(/\/+$/, "");
+    }
     const SYNC_STORAGE_KEY = "tv_draw_sync_v1";
     const SYNC_CID_KEY = "tv_draw_sync_cid_v1";
     const SYNC_NICK_KEY = "tv_draw_sync_nick_v1";
@@ -3427,7 +3482,7 @@
       if (!syncState.active || syncState.mode !== "live" || !syncState.id) return;
       try {
         const res = await fetch(
-          `${SYNC_WORKER_URL}/sync/${encodeURIComponent(syncState.id)}?format=json&cid=${encodeURIComponent(syncClientId)}&clabel=${encodeURIComponent(getSyncClientLabel())}`,
+          `${getSyncServer()}/sync/${encodeURIComponent(syncState.id)}?format=json&cid=${encodeURIComponent(syncClientId)}&clabel=${encodeURIComponent(getSyncClientLabel())}`,
           { cache: "no-store" }
         );
         if (res.status === 403) {
@@ -3495,7 +3550,7 @@
       const baseIds = scope === "session" ? curShapes.map((s) => s && s.id).filter((id) => id !== void 0 && id !== null) : [];
       const initialShapes = scope === "session" ? [] : curShapes;
       try {
-        const res = await fetch(`${SYNC_WORKER_URL}/sync`, {
+        const res = await fetch(`${getSyncServer()}/sync`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -3521,7 +3576,7 @@
         syncState.locked = !!data.locked;
         syncState.version = Number(data.version) || 1;
         syncState.updatedAt = Number(data.updatedAt) || Date.now();
-        syncState.url = data.url || `${SYNC_WORKER_URL}/sync/${data.id}`;
+        syncState.url = data.url || `${getSyncServer()}/sync/${data.id}`;
         syncState.peerConnected = false;
         syncState.peers = Array.isArray(data.peers) ? data.peers : [];
         syncState.status = "synced";
@@ -3552,7 +3607,7 @@
       if (typeof onSyncStateChange === "function") onSyncStateChange();
       try {
         const res = await fetch(
-          `${SYNC_WORKER_URL}/sync/${encodeURIComponent(id)}?format=json&cid=${encodeURIComponent(syncClientId)}&clabel=${encodeURIComponent(getSyncClientLabel())}`,
+          `${getSyncServer()}/sync/${encodeURIComponent(id)}?format=json&cid=${encodeURIComponent(syncClientId)}&clabel=${encodeURIComponent(getSyncClientLabel())}`,
           { cache: "no-store" }
         );
         const data = await res.json();
@@ -3579,7 +3634,7 @@
           syncState.locked = !!data.locked;
           syncState.version = Number(data.version) || 1;
           syncState.updatedAt = Number(data.updatedAt) || Date.now();
-          syncState.url = `${SYNC_WORKER_URL}/sync/${data.id}`;
+          syncState.url = `${getSyncServer()}/sync/${data.id}`;
           syncState.peerConnected = data.mode === "live";
           syncState.peers = Array.isArray(data.peers) ? data.peers : [];
           syncState.status = "synced";
@@ -3609,7 +3664,7 @@
     async function manageSyncRoom(payload) {
       if (!syncState.id || !syncState.hostToken) return null;
       try {
-        const res = await fetch(`${SYNC_WORKER_URL}/sync/${encodeURIComponent(syncState.id)}/manage`, {
+        const res = await fetch(`${getSyncServer()}/sync/${encodeURIComponent(syncState.id)}/manage`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -3645,7 +3700,7 @@
           const rawShapes = Array.isArray(state.db[state.ticker]) ? state.db[state.ticker] : Array.isArray(state.db[syncState.ticker]) ? state.db[syncState.ticker] : [];
           if (syncState.ticker !== state.ticker) state.db[syncState.ticker] = rawShapes;
           const shapesToPush = filterSessionShapes(rawShapes);
-          const res = await fetch(`${SYNC_WORKER_URL}/sync/${encodeURIComponent(syncState.id)}`, {
+          const res = await fetch(`${getSyncServer()}/sync/${encodeURIComponent(syncState.id)}`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -4393,7 +4448,10 @@
             favBar.style.cursor = "";
             if (dragging) {
               suppressFavClick = true;
-              const newOrder = Array.from(favBar.querySelectorAll("button[data-tid]")).map((el) => el.dataset.tid);
+              const newOrder = Array.from(favBar.querySelectorAll("button[data-tid]")).map((el) => (
+                /** @type {HTMLElement} */
+                el.dataset.tid
+              ));
               state.config.favorites = newOrder;
               saveConfig();
               refreshFavBar();
@@ -4971,7 +5029,11 @@
       tvdTooltip.style.top = `${Math.round(top)}px`;
     }
     document.addEventListener("mouseover", (e) => {
-      const t = e.target && e.target.closest ? e.target.closest("#tv-draw-status [title], #tv-draw-status [data-tvd-tip], #tv-draw-propbar [title], #tv-draw-propbar [data-tvd-tip], #tv-draw-favbar [title], #tv-draw-favbar [data-tvd-tip], #tv-draw-replaybar [title], #tv-draw-replaybar [data-tvd-tip], #tv-draw-modal [title], #tv-draw-modal [data-tvd-tip]") : null;
+      const et = (
+        /** @type {any} */
+        e.target
+      );
+      const t = et && et.closest ? et.closest("#tv-draw-status [title], #tv-draw-status [data-tvd-tip], #tv-draw-propbar [title], #tv-draw-propbar [data-tvd-tip], #tv-draw-favbar [title], #tv-draw-favbar [data-tvd-tip], #tv-draw-replaybar [title], #tv-draw-replaybar [data-tvd-tip], #tv-draw-modal [title], #tv-draw-modal [data-tvd-tip]") : null;
       if (!t) {
         if (tipTarget) hideTvdTooltip();
         return;
@@ -4987,7 +5049,9 @@
     }, true);
     document.addEventListener("mouseout", (e) => {
       if (tipTarget && e.relatedTarget && tipTarget.contains(e.relatedTarget)) return;
-      if (tipTarget && (!e.relatedTarget || !e.relatedTarget.closest || e.relatedTarget.closest("[data-tvd-tip]") !== tipTarget)) {
+      if (tipTarget && (!e.relatedTarget || !/** @type {any} */
+      e.relatedTarget.closest || /** @type {any} */
+      e.relatedTarget.closest("[data-tvd-tip]") !== tipTarget)) {
         hideTvdTooltip();
       }
     }, true);
@@ -6564,8 +6628,8 @@
       }
       ctx2.addBackgroundRow();
       if (s.tool === "fibo" || s.tool === "fibext") {
-        const basePool = s.tool === "fibext" ? [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.272, 1.618, 2, 2.618, 3.618, 4.236] : [0, 0.236, 0.382, 0.5, 0.618, 0.705, 0.786, 1, 1.272, 1.414, 1.618, 2.618, -0.236, -0.5];
-        const allLvls = s.fibLevels || (s.tool === "fibext" ? [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618] : state.config.fibLevels);
+        const basePool = s.tool === "fibext" ? toolLevelPool("fibext") : [0, 0.236, 0.382, 0.5, 0.618, 0.705, 0.786, 1, 1.272, 1.414, 1.618, 2.618, -0.236, -0.5];
+        const allLvls = s.fibLevels || (s.tool === "fibext" ? TOOL_LEVEL_DEFAULTS.fibext.map((d) => d[0]) : state.config.fibLevels);
         renderLevelGrid(ctx2, s, {
           levelsKey: "fibLevels",
           colorsKey: "fibColors",
@@ -6616,9 +6680,40 @@
           );
         });
       }
+      if (s.tool !== "fibo" && s.tool !== "fibext" && TOOL_LEVEL_DEFAULTS[s.tool]) {
+        renderToolLevels(ctx2, s);
+      }
       ctx2.addCheckRow(tr("pricesLabel"), s.showFibPrices !== false, (v) => {
         s.showFibPrices = v;
       });
+    }
+    function toolLevelPool(tool) {
+      const vals = TOOL_LEVEL_DEFAULTS[tool].map((d) => d[0]).concat(TOOL_LEVEL_EXTRA_POOL[tool] || []);
+      return Array.from(new Set(vals)).sort((x, y) => x - y);
+    }
+    function renderToolLevels(ctx2, s) {
+      const defaults = TOOL_LEVEL_DEFAULTS[s.tool];
+      if (!s.fibColors) {
+        s.fibColors = {};
+        for (const [l, c] of defaults) if (c) s.fibColors[String(l)] = c;
+      }
+      renderLevelGrid(ctx2, s, {
+        levelsKey: "fibLevels",
+        colorsKey: "fibColors",
+        poolKey: "fibPool",
+        defaultPool: toolLevelPool(s.tool),
+        defaultActive: defaults.map((d) => d[0]),
+        oneColorFlag: "fibOneColor",
+        margin: "6px 0"
+      });
+      ctx2.addCheckRow(tr("useOneColor"), !!s.fibOneColor, (v) => {
+        s.fibOneColor = v;
+      });
+    }
+    function renderGannFanPanel(ctx2, s) {
+      ctx2.addBorderOrLineRow(false);
+      ctx2.addBackgroundRow();
+      renderToolLevels(ctx2, s);
     }
     function renderGannBoxPanel(ctx2, s) {
       const defaultGannPool = [0, 0.25, 0.382, 0.5, 0.618, 0.75, 1];
@@ -6730,9 +6825,10 @@
         s.counterclockwise = v;
       });
     };
-    for (const t of ["gannbox", "gannfixed", "gannsquare", "gannfan"]) {
+    for (const t of ["gannbox", "gannfixed", "gannsquare"]) {
       SHAPE_STYLE_PANELS[t] = renderGannBoxPanel;
     }
+    SHAPE_STYLE_PANELS.gannfan = renderGannFanPanel;
     function renderLongShortInputs(ctx2, s) {
       const isLong = s.tool === "long";
       const mkNum = (val, step, onCh) => {
@@ -7594,6 +7690,21 @@
         b.onclick = onClick;
         return b;
       };
+      addSection(tr("secSyncServer"));
+      addRow(tr("syncServerLabel"), (ctrl) => {
+        const inp = document.createElement("input");
+        inp.type = "url";
+        inp.className = "tvd-input";
+        inp.style.cssText = "flex:1;min-width:0;";
+        inp.placeholder = DEFAULT_SYNC_SERVER;
+        inp.value = state.config.syncServerUrl || "";
+        inp.onchange = () => {
+          const v = inp.value.trim();
+          state.config.syncServerUrl = /^https?:\/\//i.test(v) ? v : "";
+          inp.value = state.config.syncServerUrl;
+        };
+        ctrl.appendChild(inp);
+      }, tr("syncServerHelp"));
       addSection(tr("secTvSync"));
       addRow(tr("importCopyBtn"), (ctrl) => {
         const b = mkActionBtn(tr("importCopyBtn"), "tvd-btn-sec", () => {
@@ -9180,6 +9291,21 @@
       const m2 = { x: (p2a.x + p2b.x) / 2, y: (p2a.y + p2b.y) / 2 };
       return { p2a, p2b, m1, m2 };
     }
+    function disjointChannelDrag(key, oa, ob, oc, x, y) {
+      const p2aY = oc.y;
+      const p2bY = oc.y - (ob.y - oa.y);
+      if (key === 0) return { a: { x, y }, b: ob, c: { x, y: p2bY + ob.y - y } };
+      if (key === 1) return { a: oa, b: { x, y }, c: oc };
+      if (key === "p2a") {
+        const slope2 = (p2bY - y) / (ob.x - x || 1e-6);
+        return { a: { x, y: ob.y + slope2 * (ob.x - x) }, b: ob, c: { x, y } };
+      }
+      if (key === "p2b") {
+        const slope2 = (y - p2aY) / (x - oa.x || 1e-6);
+        return { a: oa, b: { x, y: oa.y - slope2 * (x - oa.x) }, c: oc };
+      }
+      return { a: oa, b: ob, c: oc };
+    }
     function getChannelDrawSegments(shape, a, b, c) {
       const { p2a, p2b } = getChannelGeometry(shape, a, b, c);
       const ext = (p, q) => {
@@ -9245,11 +9371,72 @@
       }
       return d >= -0.02 && d <= sweep + 0.02;
     }
+    const TOOL_LEVEL_DEFAULTS = {
+      fibext: [[0, null], [0.236, null], [0.382, null], [0.5, null], [0.618, null], [1, null], [1.618, null], [2.618, null]],
+      fibchannel: [[0, null], [0.236, null], [0.382, null], [0.5, null], [0.618, null], [0.786, null], [1, null]],
+      fibfan: [[0, "#808080"], [0.25, "#FF9800"], [0.382, "#00bcd4"], [0.5, "#4caf50"], [0.618, "#089981"], [0.75, "#2962FF"], [1, "#808080"]],
+      fibarcs: [[0.236, "#F23645"], [0.382, "#FF9800"], [0.5, "#089981"], [0.618, "#4caf50"], [0.786, "#00bcd4"], [1, "#808080"], [1.618, "#2962FF"]],
+      fibcircles: [[0.236, "#F23645"], [0.382, "#FF9800"], [0.5, "#089981"], [0.618, "#4caf50"], [0.786, "#00bcd4"], [1, "#808080"], [1.618, "#2962FF"]],
+      fibwedge: [[0.236, null], [0.382, null], [0.5, null], [0.618, null], [0.786, null], [1, null]],
+      fibtimeext: [[0, "#808080"], [0.382, "#F23645"], [0.618, "#4caf50"], [1, "#089981"], [1.382, "#00bcd4"], [1.618, "#808080"], [2, "#2962FF"], [2.382, "#e91e63"], [2.618, "#9c27b0"], [3, "#673ab7"]],
+      gannfan: [[0.125, null], [0.25, null], [1 / 3, null], [0.5, null], [1, null], [2, null], [3, null], [4, null], [8, null]]
+    };
+    const TOOL_LEVEL_EXTRA_POOL = {
+      fibext: [0.786, 1.272, 2, 3.618, 4.236],
+      fibchannel: [1.272, 1.618, 2.618],
+      fibfan: [0.786],
+      fibarcs: [2.618],
+      fibcircles: [2.618],
+      fibwedge: [1.272, 1.618],
+      fibtimeext: [4.236],
+      gannfan: []
+    };
+    function getShapeLevels(shape) {
+      const defs = TOOL_LEVEL_DEFAULTS[shape.tool];
+      if (!defs) return [];
+      const defCol = new Map(defs.map((d) => [d[0], d[1]]));
+      const active = Array.isArray(shape.fibLevels) ? shape.fibLevels : defs.map((d) => d[0]);
+      return active.filter((l) => Number.isFinite(l)).slice().sort((x, y) => x - y).map((l) => {
+        const custom = shape.fibColors && shape.fibColors[String(l)];
+        return { l, color: shape.fibOneColor ? null : custom || defCol.get(l) || null };
+      });
+    }
+    function getCurveGeometry(shape, pts) {
+      const a = pts[0];
+      if (!shape.curveV2) {
+        const cp = pts[1] || a;
+        return { p0: a, cp, p2: pts[2] || cp };
+      }
+      const b = pts[1] || a;
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      let c = pts[2];
+      if (!c || c.x === b.x && c.y === b.y) c = mid;
+      return { p0: a, cp: { x: 2 * c.x - mid.x, y: 2 * c.y - mid.y }, p2: b };
+    }
+    function getDoubleCurveGeometry(shape, pts) {
+      const a = pts[0];
+      if (!shape.curveV2) {
+        const cp1 = pts[1] || a, cp2 = pts[2] || cp1;
+        return { p0: a, p1: cp1, p2: cp2, p3: pts[3] || cp2 };
+      }
+      const b = pts[1] || a;
+      const lerp = (t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+      const same = (p, q) => p && q && p.x === q.x && p.y === q.y;
+      const q1 = pts[2] && !same(pts[2], b) ? pts[2] : lerp(1 / 3);
+      const q2 = pts[3] && !same(pts[3], q1) ? pts[3] : lerp(2 / 3);
+      const r1 = { x: 27 * q1.x - 8 * a.x - b.x, y: 27 * q1.y - 8 * a.y - b.y };
+      const r2 = { x: 27 * q2.x - a.x - 8 * b.x, y: 27 * q2.y - a.y - 8 * b.y };
+      return {
+        p0: a,
+        p1: { x: (2 * r1.x - r2.x) / 18, y: (2 * r1.y - r2.y) / 18 },
+        p2: { x: (2 * r2.x - r1.x) / 18, y: (2 * r2.y - r1.y) / 18 },
+        p3: b
+      };
+    }
+    function gannRatioLabel(r) {
+      return r >= 1 ? `1/${Math.round(r)}` : `${Math.round(1 / r)}/1`;
+    }
     const FIB_TIME_STEPS = [0, 1, 2, 3, 5, 8, 13, 21];
-    const FIB_TIME_EXT_LEVELS = [0, 0.382, 0.618, 1, 1.382, 1.618, 2, 2.382, 2.618, 3];
-    const FIB_FAN_LEVELS = [0, 0.25, 0.382, 0.5, 0.618, 0.75, 1];
-    const FIB_CIRCLE_LEVELS = [0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618];
-    const GANN_FAN_RATIOS = [8, 4, 3, 2, 1, 0.5, 1 / 3, 0.25, 0.125];
     function hitTestDrawnGeometry(shape, pts, a, b, sx, sy) {
       const fillOn = shape.showFill !== false && (shape.fillOpacity ?? state.config.fillOpacity) > 0;
       switch (shape.tool) {
@@ -9279,13 +9466,12 @@
           return distToPolyline(sx, sy, poly) < HIT_TOL || fillOn && pointInPolygon(sx, sy, poly);
         }
         case "curve": {
-          const cp = pts[1] || a;
-          const end = pts[2] || cp;
-          return distToPolyline(sx, sy, sampleQuad(a, cp, end)) < HIT_TOL;
+          const g = getCurveGeometry(shape, pts);
+          return distToPolyline(sx, sy, sampleQuad(g.p0, g.cp, g.p2)) < HIT_TOL;
         }
         case "doublecurve": {
-          const cp1 = pts[1] || a, cp2 = pts[2] || cp1, end = pts[3] || cp2;
-          return distToPolyline(sx, sy, sampleCubic(a, cp1, cp2, end)) < HIT_TOL;
+          const g = getDoubleCurveGeometry(shape, pts);
+          return distToPolyline(sx, sy, sampleCubic(g.p0, g.p1, g.p2, g.p3)) < HIT_TOL;
         }
         case "trendangle": {
           if (distToSegment(sx, sy, a.x, a.y, b.x, b.y) < HIT_TOL) return true;
@@ -9307,7 +9493,7 @@
           const c = pts[2] || b;
           const dx = b.x - a.x;
           if (distToSegment(sx, sy, a.x, a.y, b.x, b.y) < HIT_TOL) return true;
-          return FIB_TIME_EXT_LEVELS.some((l) => Math.abs(sx - (c.x + dx * l)) < HIT_TOL);
+          return getShapeLevels(shape).some(({ l }) => Math.abs(sx - (c.x + dx * l)) < HIT_TOL);
         }
         case "timecycles": {
           const step = Math.max(Math.abs(b.x - a.x), 12);
@@ -9353,7 +9539,7 @@
           const center = isArc ? b : a;
           if (isArc && (b.y >= a.y ? sy > center.y + HIT_TOL : sy < center.y - HIT_TOL)) return false;
           const d = Math.hypot(sx - center.x, sy - center.y);
-          return FIB_CIRCLE_LEVELS.some((l) => Math.abs(d - Math.max(2, rad * l)) < HIT_TOL);
+          return getShapeLevels(shape).some(({ l }) => Math.abs(d - Math.max(2, rad * l)) < HIT_TOL);
         }
         case "ellipse": {
           const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
@@ -9371,6 +9557,7 @@
           const d = Math.hypot(sx - a.x, sy - a.y);
           const ang = Math.atan2(sy - a.y, sx - a.x);
           if (d <= r + HIT_TOL && angleWithin(ang, ang1, sweep)) return true;
+          if (angleWithin(ang, ang1, sweep) && getShapeLevels(shape).some(({ l }) => Math.abs(d - r * l) < HIT_TOL)) return true;
           const e1 = { x: a.x + Math.cos(ang1) * r, y: a.y + Math.sin(ang1) * r };
           const e2 = { x: a.x + Math.cos(ang2) * r, y: a.y + Math.sin(ang2) * r };
           return distToSegment(sx, sy, a.x, a.y, e1.x, e1.y) < HIT_TOL || distToSegment(sx, sy, a.x, a.y, e2.x, e2.y) < HIT_TOL;
@@ -9379,7 +9566,7 @@
           const dx = b.x - a.x, dy = b.y - a.y;
           const inBox = sx >= Math.min(a.x, b.x) - HIT_TOL && sx <= Math.max(a.x, b.x) + HIT_TOL && sy >= Math.min(a.y, b.y) - HIT_TOL && sy <= Math.max(a.y, b.y) + HIT_TOL;
           if (inBox) return true;
-          for (const l of FIB_FAN_LEVELS) {
+          for (const { l } of getShapeLevels(shape)) {
             if (l <= 0) continue;
             if (nearRay(sx, sy, a, dx, dy * l) || nearRay(sx, sy, a, dx * l, dy)) return true;
           }
@@ -9387,13 +9574,12 @@
         }
         case "gannfan": {
           const dx = b.x - a.x, dy = b.y - a.y;
-          return GANN_FAN_RATIOS.some((r) => nearRay(sx, sy, a, dx, dy * r));
+          return getShapeLevels(shape).some(({ l }) => nearRay(sx, sy, a, dx, dy * l));
         }
         default:
           return null;
       }
     }
-    const FIBEXT_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 1, 1.618, 2.618];
     function getFiboGeometry(shape, a, b) {
       const lvls = (shape.fibLevels || state.config.fibLevels || [0, 1]).slice().sort((m, n) => m - n);
       const xa = Math.min(a.x, b.x);
@@ -9471,9 +9657,24 @@
       if (!pts.length) return false;
       const a = pts[0];
       const b = pts[1] || a;
+      if (shape.tool === "regression" && shape._regCorners) {
+        const [uA, uB, dA, dB] = shape._regCorners;
+        const quad = [uA, uB, dB, dA, uA];
+        return pointInPolygon(sx, sy, quad) || distToPolyline(sx, sy, quad) < HIT_TOL;
+      }
       if (shape.tool === "regression" && shape._regBounds) {
         const rb = shape._regBounds;
         return sx >= rb.minX - 6 && sx <= rb.maxX + 6 && sy >= rb.minY - 6 && sy <= rb.maxY + 6;
+      }
+      if (shape.tool === "anchoredvwap" && shape._vwapHit) {
+        if (Math.hypot(sx - a.x, sy - a.y) < 18) return true;
+        if (shape._vwapHit.lines.some((ln) => distToPolyline(sx, sy, ln) < HIT_TOL)) return true;
+        return !!(shape._vwapHit.band && pointInPolygon(sx, sy, shape._vwapHit.band));
+      }
+      if ((shape.tool === "anchoredvp" || shape.tool === "frvp") && shape._vpBox) {
+        const bx = shape._vpBox;
+        if (Math.hypot(sx - a.x, sy - a.y) < 18) return true;
+        return sx >= bx.minX - 6 && sx <= bx.maxX + 6 && sy >= bx.minY - 6 && sy <= bx.maxY + 6;
       }
       if (shape.tool === "fibo") {
         const g = getFiboGeometry(shape, a, b);
@@ -9488,7 +9689,7 @@
         const c = pts[2];
         const span = b.y - a.y;
         const x2 = Math.max(a.x, b.x, c.x, c.x + 120);
-        for (const l of FIBEXT_LEVELS) {
+        for (const { l } of getShapeLevels(shape)) {
           const ly = c.y + l * span;
           if (Math.abs(sy - ly) < 6 && sx >= c.x - 6 && sx <= x2 + 6) return true;
         }
@@ -9945,7 +10146,8 @@
       ctx.fillStyle = info.textColor;
       ctx.globalAlpha = info.isPlaceholder ? 0.78 : 1;
       ctx.textBaseline = "top";
-      ctx.textAlign = align;
+      ctx.textAlign = /** @type {CanvasTextAlign} */
+      align;
       const tx = align === "center" ? x + w / 2 : align === "right" ? x + w : x;
       for (let i = 0; i < info.lines.length; i++) {
         ctx.fillText(info.lines[i], tx, y + i * info.lh);
@@ -10318,6 +10520,7 @@
       "triangle",
       "rotatedrect",
       "curve",
+      "doublecurve",
       "arc"
     ]);
     function drawShape(shape, isSelected, isHovered) {
@@ -10937,7 +11140,8 @@
           const dy = b.y - a.y;
           const lineYAtC = Math.abs(dx) > 1 ? a.y + dy * (c.x - a.x) / dx : a.y;
           const dyOff = c.y - lineYAtC;
-          const lvls = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+          const lvlObjs = getShapeLevels(shape);
+          const lvls = lvlObjs.map((o) => o.l);
           const k = 4e3 / (Math.hypot(dx, dy) || 1);
           ctx.font = "11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
           for (let i = 0; i < lvls.length; i++) {
@@ -10961,6 +11165,8 @@
               ctx.fill();
               ctx.restore();
             }
+            ctx.strokeStyle = lvlObjs[i].color || col;
+            ctx.fillStyle = lvlObjs[i].color || col;
             ctx.beginPath();
             ctx.moveTo(x1, y1);
             ctx.lineTo(x2, y2);
@@ -10970,15 +11176,7 @@
           break;
         }
         case "fibfan": {
-          const lvls = [
-            [0, "#808080"],
-            [0.25, "#FF9800"],
-            [0.382, "#00bcd4"],
-            [0.5, "#4caf50"],
-            [0.618, "#089981"],
-            [0.75, "#2962FF"],
-            [1, "#808080"]
-          ];
+          const lvls = getShapeLevels(shape).map((o) => [o.l, o.color || col]);
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const xMin = Math.min(a.x, b.x);
@@ -11021,15 +11219,7 @@
         case "fibarcs":
         case "fibcircles": {
           const rad = Math.hypot(b.x - a.x, b.y - a.y);
-          const lvls = [
-            [0.236, "#F23645"],
-            [0.382, "#FF9800"],
-            [0.5, "#089981"],
-            [0.618, "#4caf50"],
-            [0.786, "#00bcd4"],
-            [1, "#808080"],
-            [1.618, "#2962FF"]
-          ];
+          const lvls = getShapeLevels(shape).map((o) => [o.l, o.color || col]);
           ctx.save();
           ctx.strokeStyle = "#808080";
           setLineDash("dash");
@@ -11160,18 +11350,21 @@
         }
         case "fibext": {
           const c = pts[2] || b;
-          const lvls = FIBEXT_LEVELS;
+          const lvls = getShapeLevels(shape);
           const x1 = Math.min(a.x, b.x, c.x), x2 = Math.max(a.x, b.x, c.x, c.x + 120);
           const span = b.y - a.y;
           ctx.font = "11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
-          for (const l of lvls) {
+          for (const { l, color: lc } of lvls) {
             const y = c.y + l * span;
+            ctx.strokeStyle = lc || col;
+            ctx.fillStyle = lc || col;
             ctx.beginPath();
             ctx.moveTo(c.x, y);
             ctx.lineTo(x2, y);
             ctx.stroke();
             ctx.fillText(String(l), c.x + 4, y - 3);
           }
+          ctx.strokeStyle = col;
           ctx.setLineDash([3, 3]);
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
@@ -11287,23 +11480,13 @@
         case "gannfan": {
           const dx = b.x - a.x, dy = b.y - a.y;
           const k = 4e3 / (Math.hypot(dx, dy) || 1);
-          const rays = [
-            { r: 8, label: "1/8" },
-            { r: 4, label: "1/4" },
-            { r: 3, label: "1/3" },
-            { r: 2, label: "1/2" },
-            { r: 1, label: "1/1" },
-            { r: 0.5, label: "2/1" },
-            { r: 1 / 3, label: "3/1" },
-            { r: 0.25, label: "4/1" },
-            { r: 0.125, label: "8/1" }
-          ];
+          const rays = getShapeLevels(shape).map((o) => ({ r: o.l, label: gannRatioLabel(o.l), color: o.color }));
           const ptsEnd = rays.map((ray) => ({
             ...ray,
             ex: a.x + dx * k,
             ey: a.y + dy * ray.r * k
           }));
-          if (shape.showFill !== false && fillOp > 0) {
+          if (ptsEnd.length > 1 && shape.showFill !== false && fillOp > 0) {
             ctx.save();
             ctx.fillStyle = fillCol;
             ctx.globalAlpha = fillOp;
@@ -11322,6 +11505,8 @@
           ctx.strokeStyle = col;
           ctx.fillStyle = col;
           for (const ray of ptsEnd) {
+            ctx.strokeStyle = ray.color || col;
+            ctx.fillStyle = ray.color || col;
             ctx.beginPath();
             ctx.moveTo(a.x, a.y);
             ctx.lineTo(ray.ex, ray.ey);
@@ -11849,18 +12034,7 @@
         case "fibtimeext": {
           const c = pts[2] || b;
           const dx = b.x - a.x;
-          const lvls = [
-            [0, "#808080"],
-            [0.382, "#F23645"],
-            [0.618, "#4caf50"],
-            [1, "#089981"],
-            [1.382, "#00bcd4"],
-            [1.618, "#808080"],
-            [2, "#2962FF"],
-            [2.382, "#e91e63"],
-            [2.618, "#9c27b0"],
-            [3, "#673ab7"]
-          ];
+          const lvls = getShapeLevels(shape).map((o) => [o.l, o.color || col]);
           ctx.save();
           ctx.strokeStyle = "#808080";
           setLineDash("dash");
@@ -11923,11 +12097,11 @@
           ctx.lineTo(a.x, a.y);
           ctx.lineTo(e2.x, e2.y);
           ctx.stroke();
-          const wLvls = [0.236, 0.382, 0.5, 0.618, 0.786, 1];
+          const wLvls = getShapeLevels(shape);
           ctx.font = "11px sans-serif";
-          ctx.strokeStyle = col;
-          ctx.fillStyle = col;
-          for (const l of wLvls) {
+          for (const { l, color: lc } of wLvls) {
+            ctx.strokeStyle = lc || col;
+            ctx.fillStyle = lc || col;
             ctx.beginPath();
             ctx.arc(a.x, a.y, r * l, ang1, ang2, ccw);
             ctx.stroke();
@@ -12191,6 +12365,7 @@
           const yTop = Math.min(a.y, b.y);
           const yBot = Math.max(a.y, b.y);
           let drawn = false;
+          shape._vpBox = null;
           if (tv && Number.isFinite(a.x) && (isAnc || Number.isFinite(b.x))) {
             const i0 = Math.round(tv.ts.coordinateToFloatIndex(a.x));
             const bars = tv.series.bars();
@@ -12317,6 +12492,12 @@
                 ctx.setLineDash([4, 4]);
                 ctx.strokeRect(x, Math.min(pTopY, pBotY), profW, Math.max(rowH, Math.abs(pBotY - pTopY)));
                 ctx.restore();
+                shape._vpBox = {
+                  minX: Math.min(x, x + profW),
+                  maxX: Math.max(x, x + profW),
+                  minY: Math.min(pTopY, pBotY),
+                  maxY: Math.min(pTopY, pBotY) + Math.max(rowH, Math.abs(pBotY - pTopY))
+                };
                 drawn = true;
               }
             }
@@ -12333,6 +12514,7 @@
         case "anchoredvwap": {
           const tv = frameTv || tvChart();
           let drawn = false;
+          shape._vwapHit = null;
           if (tv && Number.isFinite(a.x)) {
             const startIdx = Math.round(tv.ts.coordinateToFloatIndex(a.x));
             const bars = tv.series.bars();
@@ -12395,6 +12577,11 @@
                 ctx.beginPath();
                 vwapPts.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
                 ctx.stroke();
+                const bandOn = showBands && upPts.length >= 2;
+                shape._vwapHit = {
+                  lines: bandOn ? [vwapPts, upPts, dnPts] : [vwapPts],
+                  band: bandOn ? upPts.concat(dnPts.slice().reverse()) : null
+                };
                 drawn = true;
               }
             }
@@ -12566,23 +12753,18 @@
           break;
         }
         case "curve": {
-          const a2 = pts[0];
-          const cp = pts[1] || a2;
-          const b2 = pts[2] || cp;
+          const g = getCurveGeometry(shape, pts);
           ctx.beginPath();
-          ctx.moveTo(a2.x, a2.y);
-          ctx.quadraticCurveTo(cp.x, cp.y, b2.x, b2.y);
+          ctx.moveTo(g.p0.x, g.p0.y);
+          ctx.quadraticCurveTo(g.cp.x, g.cp.y, g.p2.x, g.p2.y);
           ctx.stroke();
           break;
         }
         case "doublecurve": {
-          const a2 = pts[0];
-          const cp1 = pts[1] || a2;
-          const cp2 = pts[2] || cp1;
-          const b2 = pts[3] || cp2;
+          const g = getDoubleCurveGeometry(shape, pts);
           ctx.beginPath();
-          ctx.moveTo(a2.x, a2.y);
-          ctx.bezierCurveTo(cp1.x, cp1.y, cp2.x, cp2.y, b2.x, b2.y);
+          ctx.moveTo(g.p0.x, g.p0.y);
+          ctx.bezierCurveTo(g.p1.x, g.p1.y, g.p2.x, g.p2.y, g.p3.x, g.p3.y);
           ctx.stroke();
           break;
         }
@@ -13136,10 +13318,10 @@
         return { x: snapXToCandle(sx), y: sy, snapped: false };
       }
     }
-    function applyShiftSnap(anchor, rawX, rawY, mag2, shiftKey, tool) {
-      const mx = mag2 ? mag2.x : rawX;
-      const my = mag2 ? mag2.y : rawY;
-      const mSnapped = !!(mag2 && mag2.snapped);
+    function applyShiftSnap(anchor, rawX, rawY, mag, shiftKey, tool) {
+      const mx = mag ? mag.x : rawX;
+      const my = mag ? mag.y : rawY;
+      const mSnapped = !!(mag && mag.snapped);
       if (!shiftKey || !["trend", "ray", "ext", "arrow", "infoline", "trendangle", "channel", "flatchannel", "disjointchannel", "fibchannel"].includes(tool)) {
         const fx = shiftKey && !mSnapped ? snapXToCandle(mx) : mx;
         return { x: fx, y: my, snapPt: mSnapped ? { x: fx, y: my } : null };
@@ -13240,7 +13422,8 @@
         return true;
       }
       const isParallelChannel = (shape.tool === "channel" || shape.tool === "fibchannel") && shape.pts.length >= 3;
-      if (["p2a", "p2b", "m1", "m2"].includes(ptIdx) || isParallelChannel && (ptIdx === 0 || ptIdx === 1)) {
+      const isDisjoint = shape.tool === "disjointchannel" && shape.pts.length >= 3;
+      if (["p2a", "p2b", "m1", "m2"].includes(ptIdx) || isParallelChannel && (ptIdx === 0 || ptIdx === 1) || isDisjoint && ptIdx === 0) {
         if (selectOnHit) {
           setSingleSelection(shape.id);
           refreshPropBar();
@@ -13287,7 +13470,8 @@
       if (e.button !== 0) return;
       closePopover();
       const { x: rawX, y: rawY } = localXY(e);
-      const { x, y } = applyMagnet(rawX, rawY, e.ctrlKey || e.metaKey);
+      const mag = applyMagnet(rawX, rawY, e.ctrlKey || e.metaKey);
+      const { x, y } = mag;
       const shapes = getShapes();
       if (state.tool === "eraser") {
         for (let i = shapes.length - 1; i >= 0; i--) {
@@ -13405,10 +13589,19 @@
       "mousedown",
       (e) => {
         if (state.draggingUiBar) return;
-        if (popover.style.display === "block" && !popover.contains(e.target)) {
+        if (popover.style.display === "block" && !popover.contains(
+          /** @type {Node} */
+          e.target
+        )) {
           closePopover();
         }
-        if (ctxMenu.style.display === "block" && !ctxMenu.contains(e.target) && !ctxSubmenu.contains(e.target)) {
+        if (ctxMenu.style.display === "block" && !ctxMenu.contains(
+          /** @type {Node} */
+          e.target
+        ) && !ctxSubmenu.contains(
+          /** @type {Node} */
+          e.target
+        )) {
           closeShapeContextMenu();
         }
         if (!state.nativeTvMode && state.tool !== "cursor" && !isUiTarget(e.target) && !isInsideChart(e.clientX, e.clientY) && !mapTvControl(e.target, e.clientX)) {
@@ -13527,9 +13720,9 @@
         if (state.nativeTvMode || state.tool !== "cursor" || !state.visible || state.drawingsHidden) return;
         if (!isChartAreaTarget(e.target) || !isInsideChart(e.clientX, e.clientY)) return;
         const { x: rawX, y: rawY } = localXY(e);
-        const mag2 = applyMagnet(rawX, rawY, e.ctrlKey || e.metaKey);
-        const x = mag2.x;
-        const y = mag2.y;
+        const mag = applyMagnet(rawX, rawY, e.ctrlKey || e.metaKey);
+        const x = mag.x;
+        const y = mag.y;
         const shapes = getShapes();
         for (let i = shapes.length - 1; i >= 0; i--) {
           const sh = shapes[i];
@@ -13628,9 +13821,9 @@
           }
           return;
         }
-        const mag2 = applyMagnet(clamped.x, clamped.y, e.ctrlKey || e.metaKey);
-        const x = mag2.x;
-        const y = mag2.y;
+        const mag = applyMagnet(clamped.x, clamped.y, e.ctrlKey || e.metaKey);
+        const x = mag.x;
+        const y = mag.y;
         if (state.selectBox) {
           state.magnetSnap = null;
           state.selectBox.curX = rawX;
@@ -13648,14 +13841,14 @@
           return;
         }
         if (state.pathDraft) {
-          state.magnetSnap = mag2.snapped ? { x, y } : null;
+          state.magnetSnap = mag.snapped ? { x, y } : null;
           const pts = state.pathDraft.pts;
           pts[pts.length - 1] = toChartPt(e.shiftKey ? snapXToCandle(x) : x, y);
           return;
         }
         if (state.draft) {
           const s = state.draft.shape;
-          state.magnetSnap = mag2.snapped ? { x, y } : null;
+          state.magnetSnap = mag.snapped ? { x, y } : null;
           const draftDist = Math.hypot(e.clientX - state.draft.startX, e.clientY - state.draft.startY);
           const draftElapsed = Date.now() - (state.draft.startTime || 0);
           if (draftElapsed > 150 && draftDist > 14 || draftDist > 48) {
@@ -13666,7 +13859,7 @@
             s.pts[state.draft.step] = toChartPt(e.shiftKey ? snapXToCandle(x) : x, y);
           } else {
             const anchor = toScreenPt(s.pts[0]);
-            const snapped = applyShiftSnap(anchor, clamped.x, clamped.y, mag2, e.shiftKey, s.tool);
+            const snapped = applyShiftSnap(anchor, clamped.x, clamped.y, mag, e.shiftKey, s.tool);
             state.magnetSnap = snapped.snapPt;
             s.pts[1] = toChartPt(snapped.x, snapped.y);
           }
@@ -13677,7 +13870,13 @@
           if (state.drag.mode === "new") {
             if (s.tool === "brush" || s.tool === "highlighter") {
               state.magnetSnap = null;
-              const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+              const evs = (
+                /** @type {any} */
+                e.getCoalescedEvents ? (
+                  /** @type {any} */
+                  e.getCoalescedEvents()
+                ) : [e]
+              );
               for (const ce of evs) {
                 const lp = clampToChart(ce.clientX - chartRect.left, ce.clientY - chartRect.top);
                 const lastPt = s.pts[s.pts.length - 1];
@@ -13689,19 +13888,19 @@
               }
             } else {
               const anchor = toScreenPt(s.pts[0]);
-              const snapped = applyShiftSnap(anchor, clamped.x, clamped.y, mag2, e.shiftKey, s.tool);
+              const snapped = applyShiftSnap(anchor, clamped.x, clamped.y, mag, e.shiftKey, s.tool);
               state.magnetSnap = snapped.snapPt;
               s.pts[1] = toChartPt(snapped.x, snapped.y);
             }
           } else if (state.drag.mode === "tp") {
-            state.magnetSnap = mag2.snapped ? { x, y } : null;
+            state.magnetSnap = mag.snapped ? { x, y } : null;
             const a = toScreenPt(s.pts[0]);
             const b = toScreenPt(s.pts[1] || s.pts[0]);
             const riskPx = Math.max(Math.abs(b.y - a.y), 1);
             const tpPx = s.tool === "long" ? Math.max(2, a.y - y) : Math.max(2, y - a.y);
             s.rrRatio = Math.max(0.01, tpPx / riskPx);
           } else if (state.drag.mode === "sl") {
-            state.magnetSnap = mag2.snapped ? { x, y } : null;
+            state.magnetSnap = mag.snapped ? { x, y } : null;
             const a = toScreenPt(s.pts[0]);
             const b = toScreenPt(s.pts[1] || s.pts[0]);
             const entryP = s.pts[0]?.price;
@@ -13748,7 +13947,7 @@
             s.rowHeights = state.drag.origRowHeights.map((h) => Math.max(24, Math.round(h * scaleY)));
             s.pts[0] = toChartPt(nx, ny);
           } else if (state.drag.mode === "boxHandle") {
-            state.magnetSnap = mag2.snapped ? { x, y } : null;
+            state.magnetSnap = mag.snapped ? { x, y } : null;
             let x1 = state.drag.origMinX;
             let x2 = state.drag.origMaxX;
             let y1 = state.drag.origMinY;
@@ -13763,7 +13962,7 @@
           } else if (state.drag.mode === "channelHandle") {
             const [oa, ob, oc] = state.drag.origPts;
             const key = state.drag.key;
-            state.magnetSnap = mag2.snapped ? { x, y } : null;
+            state.magnetSnap = mag.snapped ? { x, y } : null;
             if (s.tool === "channel" || s.tool === "fibchannel") {
               const off = state.drag.origOffset;
               const setChannel = (na, nb, dyOff) => {
@@ -13772,14 +13971,14 @@
                 s.pts[2] = toChartPt(na.x, na.y + dyOff);
               };
               if (key === 0 || key === 1) {
-                const snapped = applyShiftSnap(key === 0 ? ob : oa, clamped.x, clamped.y, mag2, e.shiftKey, s.tool);
+                const snapped = applyShiftSnap(key === 0 ? ob : oa, clamped.x, clamped.y, mag, e.shiftKey, s.tool);
                 state.magnetSnap = snapped.snapPt;
                 const np = { x: snapped.x, y: snapped.y };
                 if (key === 0) setChannel(np, ob, off);
                 else setChannel(oa, np, off);
               } else if (key === "p2a" || key === "p2b") {
                 const other = key === "p2a" ? { x: ob.x, y: ob.y + off } : { x: oa.x, y: oa.y + off };
-                const snapped = applyShiftSnap(other, clamped.x, clamped.y, mag2, e.shiftKey, s.tool);
+                const snapped = applyShiftSnap(other, clamped.x, clamped.y, mag, e.shiftKey, s.tool);
                 state.magnetSnap = snapped.snapPt;
                 const np = { x: snapped.x, y: snapped.y - off };
                 if (key === "p2a") setChannel(np, ob, off);
@@ -13790,7 +13989,7 @@
               } else if (key === "m2") {
                 setChannel(oa, ob, y - (oa.y + ob.y) / 2);
               }
-            } else if (key === 0 || key === 1) {
+            } else if ((key === 0 || key === 1) && s.tool !== "disjointchannel") {
               s.pts[key] = toChartPt(x, y);
             } else if (s.tool === "flatchannel") {
               if (key === "p2a") {
@@ -13801,19 +14000,16 @@
                 s.pts[2] = toChartPt(x, y);
               }
             } else if (s.tool === "disjointchannel") {
-              if (key === "p2a") {
-                s.pts[0] = toChartPt(x, oa.y);
-                s.pts[2] = toChartPt(x, y);
-              } else if (key === "p2b") {
-                s.pts[1] = toChartPt(x, ob.y);
-                s.pts[2] = toChartPt(oc.x, y + (ob.y - oa.y));
-              }
+              const r = disjointChannelDrag(key, oa, ob, oc, x, y);
+              s.pts[0] = toChartPt(r.a.x, r.a.y);
+              s.pts[1] = toChartPt(r.b.x, r.b.y);
+              s.pts[2] = toChartPt(r.c.x, r.c.y);
             }
             setChartCursor(key === "m1" || key === "m2" ? "ns-resize" : "grabbing");
           } else if (state.drag.mode === "pt") {
             let nx = x, ny = y;
             if ((s.tool === "long" || s.tool === "short") && state.drag.ptIdx === 0 && s.pts.length >= 2) {
-              state.magnetSnap = mag2.snapped ? { x, y } : null;
+              state.magnetSnap = mag.snapped ? { x, y } : null;
               const isLong = s.tool === "long";
               const aOld = toScreenPt(s.pts[0]);
               const bOld = toScreenPt(s.pts[1]);
@@ -13838,12 +14034,12 @@
             } else {
               if (s.pts.length >= 2 && (state.drag.ptIdx === 0 || state.drag.ptIdx === 1)) {
                 const anchor = toScreenPt(s.pts[state.drag.ptIdx === 0 ? 1 : 0]);
-                const snapped = applyShiftSnap(anchor, clamped.x, clamped.y, mag2, e.shiftKey, s.tool);
+                const snapped = applyShiftSnap(anchor, clamped.x, clamped.y, mag, e.shiftKey, s.tool);
                 state.magnetSnap = snapped.snapPt;
                 nx = snapped.x;
                 ny = snapped.y;
               } else {
-                state.magnetSnap = mag2.snapped ? { x, y } : null;
+                state.magnetSnap = mag.snapped ? { x, y } : null;
                 if (e.shiftKey) nx = snapXToCandle(x);
               }
               s.pts[state.drag.ptIdx] = toChartPt(nx, ny);
@@ -13895,7 +14091,7 @@
             const sp = snapSignpostToCandle(rawX, rawY);
             state.magnetSnap = sp.snapped ? { x: sp.x, y: sp.y } : null;
           } else {
-            state.magnetSnap = mag2.snapped ? { x, y } : null;
+            state.magnetSnap = mag.snapped ? { x, y } : null;
           }
         } else {
           state.magnetSnap = null;
@@ -13994,7 +14190,10 @@
           if (typeof closeObjectTreeModal === "function" && objectTreeOpen) closeObjectTreeModal();
           if (typeof closeAlertModal === "function" && alertModalOpen) closeAlertModal();
         }
-        if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.isContentEditable)) {
+        if (e.target && /** @type {HTMLElement} */
+        (e.target.tagName === "INPUT" || /** @type {HTMLElement} */
+        e.target.tagName === "TEXTAREA" || /** @type {HTMLElement} */
+        e.target.isContentEditable)) {
           if (e.key === "Escape" && modalCtx) closeSettingsModal(false);
           return;
         }
@@ -14164,7 +14363,10 @@
       document.addEventListener(
         "pointerdown",
         (e) => {
-          const target = e.target;
+          const target = (
+            /** @type {any} */
+            e.target
+          );
           if (!target || !target.closest) return;
           if (target.closest('[data-name="take-a-snapshot"], [aria-label*="snapshot" i]')) {
             snapshotMenuOpenUntil = Date.now() + 1e4;
@@ -14823,7 +15025,10 @@
         "touchstart",
         (e) => {
           if (state.nativeTvMode || !state.visible || state.drawingsHidden) return;
-          if (modalCtx || popover.contains(e.target) || isUiTarget(e.target)) return;
+          if (modalCtx || popover.contains(
+            /** @type {Node} */
+            e.target
+          ) || isUiTarget(e.target)) return;
           if (e.touches.length > 1) {
             cancelTouchSession();
             return;

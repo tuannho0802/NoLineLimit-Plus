@@ -86,9 +86,9 @@
 
     if (s.tool === "fibo" || s.tool === "fibext") {
       const basePool = s.tool === "fibext"
-        ? [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.272, 1.618, 2, 2.618, 3.618, 4.236]
+        ? toolLevelPool("fibext")
         : [0, 0.236, 0.382, 0.5, 0.618, 0.705, 0.786, 1, 1.272, 1.414, 1.618, 2.618, -0.236, -0.5];
-      const allLvls = s.fibLevels || (s.tool === "fibext" ? [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618] : state.config.fibLevels);
+      const allLvls = s.fibLevels || (s.tool === "fibext" ? TOOL_LEVEL_DEFAULTS.fibext.map((d) => d[0]) : state.config.fibLevels);
       renderLevelGrid(ctx, s, {
         levelsKey: "fibLevels",
         colorsKey: "fibColors",
@@ -133,7 +133,42 @@
       });
     }
 
+    if (s.tool !== "fibo" && s.tool !== "fibext" && TOOL_LEVEL_DEFAULTS[s.tool]) {
+      renderToolLevels(ctx, s);
+    }
+
     ctx.addCheckRow(tr("pricesLabel"), s.showFibPrices !== false, (v) => { s.showFibPrices = v; });
+  }
+
+  function toolLevelPool(tool) {
+    const vals = TOOL_LEVEL_DEFAULTS[tool].map((d) => d[0]).concat(TOOL_LEVEL_EXTRA_POOL[tool] || []);
+    return Array.from(new Set(vals)).sort((x, y) => x - y);
+  }
+
+  // Level grid (toggle / edit value / color) for Fib channel, fan, arcs, circles, wedge, time ext, Gann fan.
+  function renderToolLevels(ctx, s) {
+    const defaults = TOOL_LEVEL_DEFAULTS[s.tool];
+    // Seed per-level colors so the swatches show the real default colors.
+    if (!s.fibColors) {
+      s.fibColors = {};
+      for (const [l, c] of defaults) if (c) s.fibColors[String(l)] = c;
+    }
+    renderLevelGrid(ctx, s, {
+      levelsKey: "fibLevels",
+      colorsKey: "fibColors",
+      poolKey: "fibPool",
+      defaultPool: toolLevelPool(s.tool),
+      defaultActive: defaults.map((d) => d[0]),
+      oneColorFlag: "fibOneColor",
+      margin: "6px 0",
+    });
+    ctx.addCheckRow(tr("useOneColor"), !!s.fibOneColor, (v) => { s.fibOneColor = v; });
+  }
+
+  function renderGannFanPanel(ctx, s) {
+    ctx.addBorderOrLineRow(false);
+    ctx.addBackgroundRow();
+    renderToolLevels(ctx, s);
   }
 
   function renderGannBoxPanel(ctx, s) {
@@ -236,6 +271,7 @@
     ctx.addBorderOrLineRow(false);
     ctx.addCheckRow(tr("counterclockwiseLabel"), !!s.counterclockwise, (v) => { s.counterclockwise = v; });
   };
-  for (const t of ["gannbox", "gannfixed", "gannsquare", "gannfan"]) {
+  for (const t of ["gannbox", "gannfixed", "gannsquare"]) {
     SHAPE_STYLE_PANELS[t] = renderGannBoxPanel;
   }
+  SHAPE_STYLE_PANELS.gannfan = renderGannFanPanel;

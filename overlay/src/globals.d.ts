@@ -17,3 +17,11 @@ interface Window {
   tvDrawLog: any;
   tvDrawStateChanged: any;
 }
+
+interface HTMLCanvasElement {
+  __nllHooked?: boolean;
+}
+interface XMLHttpRequest {
+  __nllMethod?: string;
+  __nllUrl?: string;
+}

@@ -17,6 +17,19 @@
     return p ? p.alpha === 0 : false;
   }
 
+  // TradingView stores the Elliott degree as an index into its 15-degree list
+  // (largest -> smallest, same order as ELLIOTT_DEGREES) or, in some versions, as a name.
+  function tvElliottDegreeToKey(v) {
+    if (typeof ELLIOTT_DEGREES === "undefined" || v === undefined || v === null) return null;
+    if (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < ELLIOTT_DEGREES.length) return ELLIOTT_DEGREES[v].key;
+    if (typeof v === "string") {
+      const norm = v.toLowerCase().replace(/[^a-z]/g, "");
+      const hit = ELLIOTT_DEGREES.find((d) => d.key === norm);
+      if (hit) return hit.key;
+    }
+    return null;
+  }
+
   function tvPropsToOverlayProps(obj, toolId) {
     if (!obj || typeof obj !== "object") return null;
     const p = {};
@@ -112,6 +125,29 @@
         p.fibLevels = lvls;
         if (Object.keys(cols).length) p.fibColors = cols;
       }
+    }
+    // Level-based Fib tools (TradingView stores levelN = { coeff, color, visible }).
+    if (["fibchannel", "fibtimeext", "fibwedge", "fibcircles", "fibarcs", "fibfan"].includes(toolId)) {
+      const lvls = [];
+      const cols = {};
+      for (let i = 1; i <= 24; i++) {
+        const lv = obj[`level${i}`] || obj[`hlevel${i}`];
+        if (lv && typeof lv === "object" && typeof lv.coeff === "number" && lv.visible) {
+          lvls.push(lv.coeff);
+          if (lv.color) cols[String(lv.coeff)] = lv.color;
+        }
+      }
+      if (lvls.length) {
+        p.fibLevels = lvls;
+        if (Object.keys(cols).length) p.fibColors = cols;
+      }
+      if (typeof obj.useOneColor === "boolean") p.fibOneColor = obj.useOneColor;
+    }
+    // Elliott waves: degree + wave visibility.
+    if (toolId && toolId.startsWith("elliott")) {
+      const deg = tvElliottDegreeToKey(obj.degree);
+      if (deg) p.elliottDegree = deg;
+      if (typeof obj.showWave === "boolean") p.showWave = obj.showWave;
     }
     if (toolId === "gannbox") {
       if (typeof obj.reverse === "boolean") p.gannReverse = obj.reverse;
@@ -505,7 +541,7 @@
     }
     if (origFetch) {
       window.fetch = function (input, init) {
-        const reqUrl = typeof input === "string" ? input : (input && input.url) || "";
+        const reqUrl = typeof input === "string" ? input : (input && /** @type {any} */ (input).url) || "";
         const method = ((init && init.method) || (typeof Request !== "undefined" && input instanceof Request && input.method) || "GET").toUpperCase();
         captureStorageParams(reqUrl);
         const auth =
@@ -647,6 +683,18 @@
       arc: "arc",
       rotatedrectangle: "rotatedrect",
       text: "text",
+      trendbasedfibextension: "fibext",
+      fibchannel: "fibchannel",
+      fibspeedresistancefan: "fibfan",
+      fibspeedresistancearcs: "fibarcs",
+      fibcircles: "fibcircles",
+      fibwedge: "fibwedge",
+      trendbasedfibtime: "fibtimeext",
+      elliottimpulse: "elliott12345",
+      elliottcorrection: "elliottabc",
+      elliotttriangle: "elliottabcde",
+      elliottdouble: "elliottwxy",
+      elliotttriple: "elliottwxyxz",
     };
 
     const presets = {};

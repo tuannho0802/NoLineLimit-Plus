@@ -474,7 +474,8 @@ function tryStartHandleOrPointDrag(shape, rawX, rawY, shapes, selectOnHit) {
     return true;
   }
   const isParallelChannel = (shape.tool === "channel" || shape.tool === "fibchannel") && shape.pts.length >= 3;
-  if (["p2a", "p2b", "m1", "m2"].includes(ptIdx) || (isParallelChannel && (ptIdx === 0 || ptIdx === 1))) {
+  const isDisjoint = shape.tool === "disjointchannel" && shape.pts.length >= 3;
+  if (["p2a", "p2b", "m1", "m2"].includes(ptIdx) || (isParallelChannel && (ptIdx === 0 || ptIdx === 1)) || (isDisjoint && ptIdx === 0)) {
     if (selectOnHit) {
       setSingleSelection(shape.id);
       refreshPropBar();
@@ -523,7 +524,8 @@ overlay.addEventListener("mousedown", (e) => {
   if (e.button !== 0) return;
   closePopover();
   const { x: rawX, y: rawY } = localXY(e);
-  const { x, y } = applyMagnet(rawX, rawY, e.ctrlKey || e.metaKey);
+  const mag = applyMagnet(rawX, rawY, e.ctrlKey || e.metaKey);
+  const { x, y } = mag;
   const shapes = getShapes();
 
   if (state.tool === "eraser") {
@@ -649,10 +651,10 @@ window.addEventListener(
   "mousedown",
   (e) => {
     if (state.draggingUiBar) return;
-    if (popover.style.display === "block" && !popover.contains(e.target)) {
+    if (popover.style.display === "block" && !popover.contains(/** @type {Node} */ (e.target))) {
       closePopover();
     }
-    if (ctxMenu.style.display === "block" && !ctxMenu.contains(e.target) && !ctxSubmenu.contains(e.target)) {
+    if (ctxMenu.style.display === "block" && !ctxMenu.contains(/** @type {Node} */ (e.target)) && !ctxSubmenu.contains(/** @type {Node} */ (e.target))) {
       closeShapeContextMenu();
     }
     if (!state.nativeTvMode && state.tool !== "cursor" && !isUiTarget(e.target) && !isInsideChart(e.clientX, e.clientY) && !mapTvControl(e.target, e.clientX)) {
@@ -942,7 +944,7 @@ window.addEventListener(
       if (state.drag.mode === "new") {
         if (s.tool === "brush" || s.tool === "highlighter") {
           state.magnetSnap = null;
-          const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+          const evs = /** @type {any} */ (e).getCoalescedEvents ? /** @type {any} */ (e).getCoalescedEvents() : [e];
           for (const ce of evs) {
             const lp = clampToChart(ce.clientX - chartRect.left, ce.clientY - chartRect.top);
             const lastPt = s.pts[s.pts.length - 1];
@@ -1060,7 +1062,7 @@ window.addEventListener(
           } else if (key === "m2") {
             setChannel(oa, ob, y - (oa.y + ob.y) / 2);
           }
-        } else if (key === 0 || key === 1) {
+        } else if ((key === 0 || key === 1) && s.tool !== "disjointchannel") {
           s.pts[key] = toChartPt(x, y);
         } else if (s.tool === "flatchannel") {
           if (key === "p2a") {
@@ -1071,13 +1073,10 @@ window.addEventListener(
             s.pts[2] = toChartPt(x, y);
           }
         } else if (s.tool === "disjointchannel") {
-          if (key === "p2a") {
-            s.pts[0] = toChartPt(x, oa.y);
-            s.pts[2] = toChartPt(x, y);
-          } else if (key === "p2b") {
-            s.pts[1] = toChartPt(x, ob.y);
-            s.pts[2] = toChartPt(oc.x, y + (ob.y - oa.y));
-          }
+          const r = disjointChannelDrag(key, oa, ob, oc, x, y);
+          s.pts[0] = toChartPt(r.a.x, r.a.y);
+          s.pts[1] = toChartPt(r.b.x, r.b.y);
+          s.pts[2] = toChartPt(r.c.x, r.c.y);
         }
         setChartCursor(key === "m1" || key === "m2" ? "ns-resize" : "grabbing");
       } else if (state.drag.mode === "pt") {
@@ -1273,7 +1272,7 @@ window.addEventListener(
       if (typeof closeObjectTreeModal === "function" && objectTreeOpen) closeObjectTreeModal();
       if (typeof closeAlertModal === "function" && alertModalOpen) closeAlertModal();
     }
-    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.isContentEditable)) {
+    if (e.target && (/** @type {HTMLElement} */ (e.target).tagName === "INPUT" || /** @type {HTMLElement} */ (e.target).tagName === "TEXTAREA" || /** @type {HTMLElement} */ (e.target).isContentEditable)) {
       if (e.key === "Escape" && modalCtx) closeSettingsModal(false);
       return;
     }
@@ -1447,7 +1446,7 @@ window.addEventListener(
   document.addEventListener(
     "pointerdown",
     (e) => {
-      const target = e.target;
+      const target = /** @type {any} */ (e.target);
       if (!target || !target.closest) return;
       if (target.closest('[data-name="take-a-snapshot"], [aria-label*="snapshot" i]')) {
         snapshotMenuOpenUntil = Date.now() + 10000;

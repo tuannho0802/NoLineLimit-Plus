@@ -47,7 +47,7 @@
 
   const DRAFT_LINE_FIRST_TOOLS = new Set([
     "channel", "flatchannel", "disjointchannel", "fibchannel", "fibext", "fibtimeext", "fibwedge",
-    "pitchfork", "schiff", "modschiff", "inside", "pitchfan", "triangle", "rotatedrect", "curve", "arc",
+    "pitchfork", "schiff", "modschiff", "inside", "pitchfan", "triangle", "rotatedrect", "curve", "doublecurve", "arc",
   ]);
 
   function drawShape(shape, isSelected, isHovered) {
@@ -688,7 +688,8 @@
         const dy = b.y - a.y;
         const lineYAtC = Math.abs(dx) > 1 ? a.y + (dy * (c.x - a.x)) / dx : a.y;
         const dyOff = c.y - lineYAtC;
-        const lvls = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+        const lvlObjs = getShapeLevels(shape);
+        const lvls = lvlObjs.map((o) => o.l);
         const k = 4000 / (Math.hypot(dx, dy) || 1);
         ctx.font = "11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
         for (let i = 0; i < lvls.length; i++) {
@@ -712,6 +713,8 @@
             ctx.fill();
             ctx.restore();
           }
+          ctx.strokeStyle = lvlObjs[i].color || col;
+          ctx.fillStyle = lvlObjs[i].color || col;
           ctx.beginPath();
           ctx.moveTo(x1, y1);
           ctx.lineTo(x2, y2);
@@ -723,10 +726,7 @@
 
       case "fibfan": {
         /** @type {[number, string][]} */
-        const lvls = [
-          [0, "#808080"], [0.25, "#FF9800"], [0.382, "#00bcd4"],
-          [0.5, "#4caf50"], [0.618, "#089981"], [0.75, "#2962FF"], [1, "#808080"],
-        ];
+        const lvls = getShapeLevels(shape).map((o) => [o.l, o.color || col]);
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const xMin = Math.min(a.x, b.x);
@@ -771,10 +771,7 @@
       case "fibcircles": {
         const rad = Math.hypot(b.x - a.x, b.y - a.y);
         /** @type {[number, string][]} */
-        const lvls = [
-          [0.236, "#F23645"], [0.382, "#FF9800"], [0.5, "#089981"],
-          [0.618, "#4caf50"], [0.786, "#00bcd4"], [1, "#808080"], [1.618, "#2962FF"],
-        ];
+        const lvls = getShapeLevels(shape).map((o) => [o.l, o.color || col]);
         ctx.save();
         ctx.strokeStyle = "#808080";
         setLineDash("dash");
@@ -902,18 +899,21 @@
 
       case "fibext": {
         const c = pts[2] || b;
-        const lvls = FIBEXT_LEVELS;
+        const lvls = getShapeLevels(shape);
         const x1 = Math.min(a.x, b.x, c.x), x2 = Math.max(a.x, b.x, c.x, c.x + 120);
         const span = b.y - a.y;
         ctx.font = "11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
-        for (const l of lvls) {
+        for (const { l, color: lc } of lvls) {
           const y = c.y + l * span;
+          ctx.strokeStyle = lc || col;
+          ctx.fillStyle = lc || col;
           ctx.beginPath();
           ctx.moveTo(c.x, y);
           ctx.lineTo(x2, y);
           ctx.stroke();
           ctx.fillText(String(l), c.x + 4, y - 3);
         }
+        ctx.strokeStyle = col;
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
@@ -1035,23 +1035,13 @@
       case "gannfan": {
         const dx = b.x - a.x, dy = b.y - a.y;
         const k = 4000 / (Math.hypot(dx, dy) || 1);
-        const rays = [
-          { r: 8, label: "1/8" },
-          { r: 4, label: "1/4" },
-          { r: 3, label: "1/3" },
-          { r: 2, label: "1/2" },
-          { r: 1, label: "1/1" },
-          { r: 0.5, label: "2/1" },
-          { r: 1 / 3, label: "3/1" },
-          { r: 0.25, label: "4/1" },
-          { r: 0.125, label: "8/1" },
-        ];
+        const rays = getShapeLevels(shape).map((o) => ({ r: o.l, label: gannRatioLabel(o.l), color: o.color }));
         const ptsEnd = rays.map((ray) => ({
           ...ray,
           ex: a.x + dx * k,
           ey: a.y + dy * ray.r * k,
         }));
-        if (shape.showFill !== false && fillOp > 0) {
+        if (ptsEnd.length > 1 && shape.showFill !== false && fillOp > 0) {
           ctx.save();
           ctx.fillStyle = fillCol;
           ctx.globalAlpha = fillOp;
@@ -1070,6 +1060,8 @@
         ctx.strokeStyle = col;
         ctx.fillStyle = col;
         for (const ray of ptsEnd) {
+          ctx.strokeStyle = ray.color || col;
+          ctx.fillStyle = ray.color || col;
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
           ctx.lineTo(ray.ex, ray.ey);
@@ -1615,11 +1607,7 @@
         const c = pts[2] || b;
         const dx = b.x - a.x;
         /** @type {[number, string][]} */
-        const lvls = [
-          [0, "#808080"], [0.382, "#F23645"], [0.618, "#4caf50"], [1, "#089981"],
-          [1.382, "#00bcd4"], [1.618, "#808080"], [2, "#2962FF"],
-          [2.382, "#e91e63"], [2.618, "#9c27b0"], [3, "#673ab7"],
-        ];
+        const lvls = getShapeLevels(shape).map((o) => [o.l, o.color || col]);
         ctx.save();
         ctx.strokeStyle = "#808080";
         setLineDash("dash");
@@ -1684,11 +1672,11 @@
         ctx.lineTo(a.x, a.y);
         ctx.lineTo(e2.x, e2.y);
         ctx.stroke();
-        const wLvls = [0.236, 0.382, 0.5, 0.618, 0.786, 1];
+        const wLvls = getShapeLevels(shape);
         ctx.font = "11px sans-serif";
-        ctx.strokeStyle = col;
-        ctx.fillStyle = col;
-        for (const l of wLvls) {
+        for (const { l, color: lc } of wLvls) {
+          ctx.strokeStyle = lc || col;
+          ctx.fillStyle = lc || col;
           ctx.beginPath();
           ctx.arc(a.x, a.y, r * l, ang1, ang2, ccw);
           ctx.stroke();
@@ -1967,6 +1955,7 @@
         const yTop = Math.min(a.y, b.y);
         const yBot = Math.max(a.y, b.y);
         let drawn = false;
+        shape._vpBox = null;
         if (tv && Number.isFinite(a.x) && (isAnc || Number.isFinite(b.x))) {
           const i0 = Math.round(tv.ts.coordinateToFloatIndex(a.x));
           const bars = tv.series.bars();
@@ -2088,6 +2077,13 @@
               ctx.setLineDash([4, 4]);
               ctx.strokeRect(x, Math.min(pTopY, pBotY), profW, Math.max(rowH, Math.abs(pBotY - pTopY)));
               ctx.restore();
+              // Profile box as drawn (price range of the bars, not the anchor rectangle).
+              shape._vpBox = {
+                minX: Math.min(x, x + profW),
+                maxX: Math.max(x, x + profW),
+                minY: Math.min(pTopY, pBotY),
+                maxY: Math.min(pTopY, pBotY) + Math.max(rowH, Math.abs(pBotY - pTopY)),
+              };
               drawn = true;
             }
           }
@@ -2105,6 +2101,7 @@
       case "anchoredvwap": {
         const tv = frameTv || tvChart();
         let drawn = false;
+        shape._vwapHit = null;
         if (tv && Number.isFinite(a.x)) {
           const startIdx = Math.round(tv.ts.coordinateToFloatIndex(a.x));
           const bars = tv.series.bars();
@@ -2167,6 +2164,12 @@
               ctx.beginPath();
               vwapPts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
               ctx.stroke();
+              // Cache what was drawn so hit-testing follows the VWAP line / bands.
+              const bandOn = showBands && upPts.length >= 2;
+              shape._vwapHit = {
+                lines: bandOn ? [vwapPts, upPts, dnPts] : [vwapPts],
+                band: bandOn ? upPts.concat(dnPts.slice().reverse()) : null,
+              };
               drawn = true;
             }
           }
@@ -2343,24 +2346,19 @@
       }
 
       case "curve": {
-        const a = pts[0];
-        const cp = pts[1] || a;
-        const b = pts[2] || cp;
+        const g = getCurveGeometry(shape, pts);
         ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.quadraticCurveTo(cp.x, cp.y, b.x, b.y);
+        ctx.moveTo(g.p0.x, g.p0.y);
+        ctx.quadraticCurveTo(g.cp.x, g.cp.y, g.p2.x, g.p2.y);
         ctx.stroke();
         break;
       }
 
       case "doublecurve": {
-        const a = pts[0];
-        const cp1 = pts[1] || a;
-        const cp2 = pts[2] || cp1;
-        const b = pts[3] || cp2;
+        const g = getDoubleCurveGeometry(shape, pts);
         ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.bezierCurveTo(cp1.x, cp1.y, cp2.x, cp2.y, b.x, b.y);
+        ctx.moveTo(g.p0.x, g.p0.y);
+        ctx.bezierCurveTo(g.p1.x, g.p1.y, g.p2.x, g.p2.y, g.p3.x, g.p3.y);
         ctx.stroke();
         break;
       }

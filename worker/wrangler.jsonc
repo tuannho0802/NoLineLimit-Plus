@@ -1,12 +1,14 @@
 {
-	"name": "nolinelimit-downloads",
+	// Your own Cloudflare Worker for NoLineLimit-Plus (cloud sync + download counter).
+	// See DEPLOY.md. Replace the KV id below with the one printed by:
+	//   npx wrangler kv namespace create DOWNLOADS_KV
+	"name": "nolinelimit-plus",
 	"main": "src/index.js",
 	"compatibility_date": "2026-01-01",
 	"kv_namespaces": [
 		{
 			"binding": "DOWNLOADS_KV",
-			"id": "81c76eb7b7b140cf8891a28bede64040",
-			"remote": true
+			"id": "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
 		}
 	]
 }

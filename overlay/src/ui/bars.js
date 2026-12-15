@@ -409,7 +409,7 @@
           favBar.style.cursor = "";
           if (dragging) {
             suppressFavClick = true;
-            const newOrder = Array.from(favBar.querySelectorAll("button[data-tid]")).map((el) => el.dataset.tid);
+            const newOrder = Array.from(favBar.querySelectorAll("button[data-tid]")).map((el) => /** @type {HTMLElement} */ (el).dataset.tid);
             state.config.favorites = newOrder;
             saveConfig();
             refreshFavBar();
@@ -1016,7 +1016,8 @@
   }
 
   document.addEventListener("mouseover", (e) => {
-    const t = e.target && e.target.closest ? e.target.closest("#tv-draw-status [title], #tv-draw-status [data-tvd-tip], #tv-draw-propbar [title], #tv-draw-propbar [data-tvd-tip], #tv-draw-favbar [title], #tv-draw-favbar [data-tvd-tip], #tv-draw-replaybar [title], #tv-draw-replaybar [data-tvd-tip], #tv-draw-modal [title], #tv-draw-modal [data-tvd-tip]") : null;
+    const et = /** @type {any} */ (e.target);
+    const t = et && et.closest ? et.closest("#tv-draw-status [title], #tv-draw-status [data-tvd-tip], #tv-draw-propbar [title], #tv-draw-propbar [data-tvd-tip], #tv-draw-favbar [title], #tv-draw-favbar [data-tvd-tip], #tv-draw-replaybar [title], #tv-draw-replaybar [data-tvd-tip], #tv-draw-modal [title], #tv-draw-modal [data-tvd-tip]") : null;
     if (!t) {
       if (tipTarget) hideTvdTooltip();
       return;
@@ -1032,7 +1033,7 @@
   }, true);
   document.addEventListener("mouseout", (e) => {
     if (tipTarget && e.relatedTarget && tipTarget.contains(e.relatedTarget)) return;
-    if (tipTarget && (!e.relatedTarget || !e.relatedTarget.closest || e.relatedTarget.closest("[data-tvd-tip]") !== tipTarget)) {
+    if (tipTarget && (!e.relatedTarget || !/** @type {any} */ (e.relatedTarget).closest || /** @type {any} */ (e.relatedTarget).closest("[data-tvd-tip]") !== tipTarget)) {
       hideTvdTooltip();
     }
   }, true);

@@ -556,6 +556,22 @@
       return b;
     };
 
+    addSection(tr("secSyncServer"));
+    addRow(tr("syncServerLabel"), (ctrl) => {
+      const inp = document.createElement("input");
+      inp.type = "url";
+      inp.className = "tvd-input";
+      inp.style.cssText = "flex:1;min-width:0;";
+      inp.placeholder = DEFAULT_SYNC_SERVER;
+      inp.value = state.config.syncServerUrl || "";
+      inp.onchange = () => {
+        const v = inp.value.trim();
+        state.config.syncServerUrl = /^https?:\/\//i.test(v) ? v : "";
+        inp.value = state.config.syncServerUrl;
+      };
+      ctrl.appendChild(inp);
+    }, tr("syncServerHelp"));
+
     addSection(tr("secTvSync"));
     addRow(tr("importCopyBtn"), (ctrl) => {
       const b = mkActionBtn(tr("importCopyBtn"), "tvd-btn-sec", () => {

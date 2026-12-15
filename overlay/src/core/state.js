@@ -277,6 +277,7 @@
       textColor: p.textColor || td.textColor || state.config.textColor,
       pts,
     });
+    if (tool === "curve" || tool === "doublecurve") s.curveV2 = true;
     if (tool === "table" && !Array.isArray(s.cells)) {
       const rows = s.rowsCount || 3;
       const cols = s.colsCount || 3;

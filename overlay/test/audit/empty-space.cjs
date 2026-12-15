@@ -5,6 +5,9 @@ const tools=require('fs').readFileSync(process.argv[2]||require('path').join(__d
 const ptsFor=(n)=>n===2?[{x:300,y:400},{x:560,y:220}]:n===3?[{x:300,y:400},{x:560,y:220},{x:460,y:430}]:Array.from({length:n},(_,i)=>({x:200+i*100,y:i%2?220:400-i*8}));
 const dseg=(x,y,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1];const L=dx*dx+dy*dy;let t=L?((x-a[0])*dx+(y-a[1])*dy)/L:0;t=Math.max(0,Math.min(1,t));return Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy)};
 const pip=(x,y,poly)=>{let ins=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const[xi,yi]=poly[i],[xj,yj]=poly[j];if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi||1e-9)+xi)ins=!ins}return ins};
+// Known, accepted cases: points next to anchors/labels. vline: harness gives it a 2nd point a real vline never has.
+const MAX_FP={vline:120,forecast:90,ghostfeed:25};
+let bad=0;
 for(const t of tools){ if(t==='eraser')continue; const sh=o.build(t,ptsFor(PC[t]||2)); H.reset(); try{o.drawShape(sh,false,false)}catch(e){continue}
   const {strokes,fills,texts}=H.get(); if(!strokes.length) continue;
   const polys=fills.filter(f=>f.path&&f.path.length).map(f=>f.path.map(s=>s[0])); const boxes=fills.filter(f=>f.box).map(f=>f.box);
@@ -14,5 +17,8 @@ for(const t of tools){ if(t==='eraser')continue; const sh=o.build(t,ptsFor(PC[t]
     if(polys.some(p=>pip(x,y,p)))continue; if(boxes.some(([p,q])=>x>=Math.min(p[0],q[0])-20&&x<=Math.max(p[0],q[0])+20&&y>=Math.min(p[1],q[1])-20&&y<=Math.max(p[1],q[1])+20))continue;
     if(texts.some(tx=>Math.hypot(x-tx.p[0],y-tx.p[1])<40))continue;
     n++; if(o.hitTest(sh,x,y)){fp++; if(ex.length<2)ex.push([x,y]);}}
-  if(fp) console.log(t.padEnd(16),`${fp}/${n} empty-space points select the shape`,JSON.stringify(ex));
+  const limit=MAX_FP[t]??12;
+  if(fp) console.log(t.padEnd(16),`${fp}/${n} empty-space points select the shape`,JSON.stringify(ex),fp>limit?'  <- REGRESSION':'');
+  if(fp>limit) bad++;
 }
+if(bad){console.log(`${bad} tool(s) get selected from empty space`);process.exitCode=1;}

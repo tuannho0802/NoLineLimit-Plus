@@ -17,4 +17,8 @@ for(const t of tools){ if(['eraser'].includes(t)) continue;
     for(let i=0;i<=k;i++){const x=a[0]+(b[0]-a[0])*i/k,y=a[1]+(b[1]-a[1])*i/k; if(x<5||x>995||y<5||y>595) continue; tot++; if(!o.hitTest(sh,x,y)){miss++; if(missPts.length<3)missPts.push([Math.round(x),Math.round(y)]);}}}
   out.push([t, tot?`${(100*(tot-miss)/tot).toFixed(0)}% clickable (${miss}/${tot} miss) ${missPts.length?'e.g. '+JSON.stringify(missPts):''}`:'(no strokes)']);
 }
-for(const [t,r] of out) console.log(t.padEnd(16),r);
+// Ghost feed draws random wicks around its path: tolerate a little.
+const MIN_PCT={ghostfeed:85};
+let bad=0;
+for(const [t,r] of out){ console.log(t.padEnd(16),r); const m=/^(\d+)% clickable/.exec(r); if(/ERR/.test(r)||(m&&+m[1]<(MIN_PCT[t]??100))){bad++;console.log('  ^ REGRESSION');} }
+if(bad){console.log(`${bad} tool(s) draw parts that cannot be clicked`);process.exitCode=1;}

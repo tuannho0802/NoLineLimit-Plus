@@ -442,4 +442,7 @@
     elliottDeg_micro: "Vi mô (Micro)",
     elliottDeg_submicro: "Siêu vi mô (Submicro)",
     elliottDeg_miniscule: "Cực nhỏ (Miniscule)",
+    secSyncServer: "Máy chủ đồng bộ",
+    syncServerLabel: "Máy chủ đồng bộ",
+    syncServerHelp: "Nơi lưu hình vẽ khi đồng bộ giữa các thiết bị. Để trống để dùng máy chủ mặc định, hoặc nhập URL Cloudflare Worker của riêng bạn (xem worker/DEPLOY.md).",
   };

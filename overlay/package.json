@@ -5,7 +5,8 @@
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit",
-    "audit:tools": "node test/audit/clickable.cjs && node test/audit/empty-space.cjs"
+    "audit:tools": "node test/audit/clickable.cjs && node test/audit/empty-space.cjs",
+    "test": "node test/run-all.cjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.0",
