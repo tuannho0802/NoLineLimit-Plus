@@ -1,0 +1,148 @@
+name: Release macOS files
+
+# Builds the macOS binaries and adds them to an EXISTING release. Started automatically by
+# "Release NoLineLimit" after it publishes; can also be run by hand (tag e.g. v1.0.1).
+#
+# GitHub's macOS runners are often busy ("The job was not acquired by Runner..."), so:
+#   1. The build runs IN PARALLEL on several macOS runner types (Apple Silicon and Intel).
+#      Each one cross-compiles both architectures, so any single runner is enough.
+#   2. The first runner to finish uploads the files; runners that start later see the files
+#      are already there and stop at once.
+#   3. A runner that never starts does not fail this run (continue-on-error).
+#   4. "verify" checks the release. If no runner managed it, the workflow starts itself again
+#      (up to 3 attempts, a few minutes apart) before reporting an error.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag, e.g. v1.0.1"
+        required: true
+      attempt:
+        description: "Attempt number (set automatically on retries)"
+        required: false
+        default: "1"
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: release-macos-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  ASSETS: NoLineLimit-macos-arm64 NoLineLimit-macos-x86_64 NoLineLimit-macos-universal
+  MAX_ATTEMPTS: "3"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    continue-on-error: true
+    steps:
+      - name: Already uploaded by another runner?
+        id: have
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          names=$(gh release view "$TAG" -R "${{ github.repository }}" --json assets -q '.assets[].name')
+          missing=0
+          for a in $ASSETS; do printf '%s\n' "$names" | grep -qx "$a" || missing=1; done
+          echo "done=$([ $missing = 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          [ $missing = 0 ] && echo "macOS files are already on $TAG, nothing to do." || true
+
+      - uses: actions/checkout@v4
+        if: steps.have.outputs.done != 'true'
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Stamp version into Cargo.toml (build machine only)
+        if: steps.have.outputs.done != 'true'
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          export APP_VERSION="${TAG#v}"
+          perl -pi -e '$done ||= s/^version = "[^"]*"/version = "$ENV{APP_VERSION}"/' Cargo.toml
+          grep -m1 '^version' Cargo.toml
+
+      - name: Setup Node.js
+        if: steps.have.outputs.done != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build overlay bundle
+        if: steps.have.outputs.done != 'true'
+        run: npm --prefix overlay ci && npm --prefix overlay run build
+
+      - name: Install Rust targets
+        if: steps.have.outputs.done != 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+
+      - name: Build both architectures
+        if: steps.have.outputs.done != 'true'
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+
+      - name: Package
+        if: steps.have.outputs.done != 'true'
+        run: |
+          cp target/aarch64-apple-darwin/release/NoLineLimit NoLineLimit-macos-arm64
+          cp target/x86_64-apple-darwin/release/NoLineLimit NoLineLimit-macos-x86_64
+          lipo -create -output NoLineLimit-macos-universal NoLineLimit-macos-arm64 NoLineLimit-macos-x86_64
+          lipo -info NoLineLimit-macos-universal
+
+      - name: Add to the release (unless another runner was faster)
+        if: steps.have.outputs.done != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          names=$(gh release view "$TAG" -R "${{ github.repository }}" --json assets -q '.assets[].name')
+          missing=0
+          for a in $ASSETS; do printf '%s\n' "$names" | grep -qx "$a" || missing=1; done
+          if [ $missing = 0 ]; then
+            echo "Another runner already uploaded the macOS files."
+            exit 0
+          fi
+          # --clobber: two runners finishing at the same moment upload identical builds.
+          gh release upload "$TAG" $ASSETS --clobber -R "${{ github.repository }}"
+          echo "Uploaded macOS files from ${{ matrix.runner }}." >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the release and retry if needed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          ATTEMPT: ${{ inputs.attempt }}
+        run: |
+          names=$(gh release view "$TAG" -R "${{ github.repository }}" --json assets -q '.assets[].name')
+          missing=""
+          for a in $ASSETS; do printf '%s\n' "$names" | grep -qx "$a" || missing="$missing $a"; done
+          if [ -z "$missing" ]; then
+            echo "macOS files are on $TAG." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "${ATTEMPT:-1}" -lt "$MAX_ATTEMPTS" ]; then
+            next=$(( ${ATTEMPT:-1} + 1 ))
+            echo "No macOS runner managed the build (missing:$missing). Waiting 5 minutes, then attempt $next/$MAX_ATTEMPTS."
+            sleep 300
+            gh workflow run release-macos.yml -R "${{ github.repository }}" --ref "${{ github.ref_name }}" -f tag="$TAG" -f attempt="$next"
+            echo "::warning::macOS build not done yet; started attempt $next/$MAX_ATTEMPTS."
+            exit 0
+          fi
+          echo "::error::macOS files still missing after $MAX_ATTEMPTS attempts:$missing. Run \"Release macOS files\" again later."
+          exit 1
