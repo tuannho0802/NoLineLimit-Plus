@@ -1,3 +1,50 @@
+  // Elliott wave degrees, largest to smallest (same 15 as TradingView).
+  // Notation follows the standard Frost & Prechter scheme TradingView uses:
+  //   group style: roman upper (I II III), arabic (1 2 3) or roman lower (i ii iii)
+  //   wrap: "((x))" (circled degree), "(x)" or bare x.
+  const ELLIOTT_DEGREES = [
+    { key: "supermillennium", num: "RU", wrap: 2 },
+    { key: "millennium", num: "RU", wrap: 1 },
+    { key: "submillennium", num: "RU", wrap: 0 },
+    { key: "grandsupercycle", num: "RU", wrap: 2 },
+    { key: "supercycle", num: "RU", wrap: 1 },
+    { key: "cycle", num: "RU", wrap: 0 },
+    { key: "primary", num: "AR", wrap: 2 },
+    { key: "intermediate", num: "AR", wrap: 1 },
+    { key: "minor", num: "AR", wrap: 0 },
+    { key: "minute", num: "RL", wrap: 2 },
+    { key: "minuette", num: "RL", wrap: 1 },
+    { key: "subminuette", num: "RL", wrap: 0 },
+    { key: "micro", num: "AR", wrap: 2 },
+    { key: "submicro", num: "AR", wrap: 1 },
+    { key: "miniscule", num: "AR", wrap: 0 },
+  ];
+  const ELLIOTT_DEFAULT_DEGREE = "intermediate";
+  const ELLIOTT_TOKENS = {
+    elliott12345: ["0", "1", "2", "3", "4", "5"],
+    elliottabc: ["0", "A", "B", "C"],
+    elliottabcde: ["0", "A", "B", "C", "D", "E"],
+    elliottwxy: ["0", "W", "X", "Y"],
+    elliottwxyxz: ["0", "W", "X", "Y", "X", "Z"],
+  };
+  const ROMAN = ["0", "I", "II", "III", "IV", "V"];
+
+  function getElliottLabels(tool, degreeKey) {
+    const deg = ELLIOTT_DEGREES.find((d) => d.key === degreeKey) || ELLIOTT_DEGREES.find((d) => d.key === ELLIOTT_DEFAULT_DEGREE);
+    const wrap = (t) => (deg.wrap === 2 ? `((${t}))` : deg.wrap === 1 ? `(${t})` : t);
+    return (ELLIOTT_TOKENS[tool] || []).map((tok) => {
+      if (tok === "0") return wrap("0");
+      if (/^\d$/.test(tok)) {
+        const n = Number(tok);
+        if (deg.num === "RU") return wrap(ROMAN[n]);
+        if (deg.num === "RL") return wrap(ROMAN[n].toLowerCase());
+        return wrap(tok);
+      }
+      // Letters: uppercase for arabic-numbered degrees (Primary..Minor), lowercase otherwise.
+      return wrap(deg.num === "AR" ? tok : tok.toLowerCase());
+    });
+  }
+
   const DRAFT_LINE_FIRST_TOOLS = new Set([
     "channel", "flatchannel", "disjointchannel", "fibchannel", "fibext", "fibtimeext", "fibwedge",
     "pitchfork", "schiff", "modschiff", "inside", "pitchfan", "triangle", "rotatedrect", "curve", "arc",
@@ -2372,18 +2419,49 @@
 
       case "brush":
       case "path":
+      case "elliott12345":
+      case "elliottabc":
+      case "elliottabcde":
+      case "elliottwxy":
+      case "elliottwxyxz": {
+        // TradingView-style Elliott wave: optional wave line + degree-formatted labels placed
+        // above peaks / below troughs. Labels keep full opacity unless the user opts in.
+        if (shape.showWave !== false) {
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+          ctx.stroke();
+        }
+        const labels = getElliottLabels(shape.tool, shape.elliottDegree);
+        const fontPx = shape.labelFontSize || 14;
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = shape.labelsFollowOpacity ? lineOp : 1;
+        ctx.fillStyle = col;
+        ctx.font = `bold ${fontPx}px ${typeof UI_FONT_STACK !== "undefined" ? UI_FONT_STACK : "sans-serif"}`;
+        ctx.textAlign = "center";
+        for (let i = 0; i < pts.length; i++) {
+          const lbl = labels[i];
+          if (!lbl) continue;
+          const p = pts[i];
+          const prev = pts[i - 1];
+          const next = pts[i + 1];
+          const ref = prev && next ? (prev.y + next.y) / 2 : (prev || next || { y: p.y + 1 }).y;
+          const above = p.y <= ref;
+          ctx.textBaseline = above ? "bottom" : "top";
+          ctx.fillText(lbl, p.x, above ? p.y - 8 : p.y + 8);
+        }
+        ctx.restore();
+        break;
+      }
+
       case "polyline":
       case "pattern":
       case "xabcd":
       case "cypher":
       case "abcd":
       case "headshoulders":
-      case "threedrives":
-      case "elliott12345":
-      case "elliottabc":
-      case "elliottabcde":
-      case "elliottwxy":
-      case "elliottwxyxz": {
+      case "threedrives": {
         const PATTERN_META = {
           pattern: { labels: ["X", "A", "B", "C", "D", "E"], tris: [] },
           xabcd: { labels: ["X", "A", "B", "C", "D"], tris: [[0, 1, 2], [2, 3, 4]] },
@@ -2391,11 +2469,6 @@
           abcd: { labels: ["A", "B", "C", "D"], tris: [] },
           headshoulders: { labels: ["", "LS", "", "H", "", "RS", ""], tris: [[0, 1, 2], [2, 3, 4], [4, 5, 6]] },
           threedrives: { labels: ["", "1", "", "2", "", "3", ""], tris: [] },
-          elliott12345: { labels: ["(0)", "(1)", "(2)", "(3)", "(4)", "(5)"], tris: [] },
-          elliottabc: { labels: ["(0)", "(A)", "(B)", "(C)"], tris: [] },
-          elliottabcde: { labels: ["(0)", "(A)", "(B)", "(C)", "(D)", "(E)"], tris: [] },
-          elliottwxy: { labels: ["(0)", "(W)", "(X)", "(Y)"], tris: [] },
-          elliottwxyxz: { labels: ["(0)", "(W)", "(X)", "(Y)", "(X)", "(Z)"], tris: [] },
         };
         const meta = PATTERN_META[shape.tool];
         if (meta && meta.tris.length && shape.showFill !== false && fillOp > 0) {

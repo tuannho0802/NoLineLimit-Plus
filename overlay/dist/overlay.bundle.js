@@ -1960,7 +1960,26 @@
       alertCreateBtn: "Create",
       alertSaveBtn: "Save",
       alertDeleteBtn: "Delete alert",
-      alertActiveBadge: "Active"
+      alertActiveBadge: "Active",
+      elliottWave: "Wave",
+      elliottDegree: "Degree",
+      elliottLabelsFade: "Labels follow opacity",
+      elliottLabelsFadeHelp: "When on, the wave labels fade with the color opacity. Off = labels stay fully visible (TradingView behaviour).",
+      elliottDeg_supermillennium: "Supermillennium",
+      elliottDeg_millennium: "Millennium",
+      elliottDeg_submillennium: "Submillennium",
+      elliottDeg_grandsupercycle: "Grand Supercycle",
+      elliottDeg_supercycle: "Supercycle",
+      elliottDeg_cycle: "Cycle",
+      elliottDeg_primary: "Primary",
+      elliottDeg_intermediate: "Intermediate",
+      elliottDeg_minor: "Minor",
+      elliottDeg_minute: "Minute",
+      elliottDeg_minuette: "Minuette",
+      elliottDeg_subminuette: "Subminuette",
+      elliottDeg_micro: "Micro",
+      elliottDeg_submicro: "Submicro",
+      elliottDeg_miniscule: "Miniscule"
     };
     I18N.vi = {
       settingsTitle: "Cài đặt NoLineLimit",
@@ -2386,7 +2405,26 @@
       alertCreateBtn: "Tạo cảnh báo",
       alertSaveBtn: "Lưu",
       alertDeleteBtn: "Xóa cảnh báo",
-      alertActiveBadge: "Đang bật"
+      alertActiveBadge: "Đang bật",
+      elliottWave: "Sóng",
+      elliottDegree: "Độ",
+      elliottLabelsFade: "Mốc đánh dấu mờ theo màu",
+      elliottLabelsFadeHelp: "Bật: các số/chữ đánh dấu sóng mờ theo độ mờ của màu. Tắt: luôn hiện rõ (giống TradingView).",
+      elliottDeg_supermillennium: "Siêu thiên niên kỷ (Supermillennium)",
+      elliottDeg_millennium: "Thiên niên kỷ (Millennium)",
+      elliottDeg_submillennium: "Tiểu thiên niên kỷ (Submillennium)",
+      elliottDeg_grandsupercycle: "Đại siêu chu kỳ (Grand Supercycle)",
+      elliottDeg_supercycle: "Siêu chu kỳ (Supercycle)",
+      elliottDeg_cycle: "Chu kỳ (Cycle)",
+      elliottDeg_primary: "Sơ cấp (Primary)",
+      elliottDeg_intermediate: "Trung hạn (Intermediate)",
+      elliottDeg_minor: "Nhỏ (Minor)",
+      elliottDeg_minute: "Sóng nhỏ (Minute)",
+      elliottDeg_minuette: "Sóng rất nhỏ (Minuette)",
+      elliottDeg_subminuette: "Sóng siêu nhỏ (Subminuette)",
+      elliottDeg_micro: "Vi mô (Micro)",
+      elliottDeg_submicro: "Siêu vi mô (Submicro)",
+      elliottDeg_miniscule: "Cực nhỏ (Miniscule)"
     };
     function tvChart() {
       try {
@@ -6367,7 +6405,47 @@
     for (const t of ["box", "circle", "ellipse", "triangle", "xabcd", "cypher", "abcd", "headshoulders", "threedrives", "timecycles"]) {
       SHAPE_STYLE_PANELS[t] = renderGeometryPanel;
     }
-    for (const t of ["elliott12345", "elliottabc", "elliottabcde", "elliottwxy", "elliottwxyxz", "sineline", "cyclic", "path", "brush", "highlighter"]) {
+    function renderElliottPanel(ctx2, s, target) {
+      ctx2.addRow(tr("colorLabel"), (ctrl) => {
+        ctx2.addColorInput(ctrl, target.color || state.config.color, target.lineOpacity ?? 1, (c, op) => {
+          target.color = c;
+          target.lineOpacity = op;
+        });
+      });
+      ctx2.addRow(tr("elliottWave"), (ctrl) => {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "tvd-checkbox";
+        cb.checked = target.showWave !== false;
+        cb.onchange = () => {
+          target.showWave = cb.checked;
+        };
+        ctrl.appendChild(cb);
+        addLineWidthPicker(ctrl, target.lineWidth || 2, (w) => {
+          target.lineWidth = w;
+        });
+        addLineStylePicker(ctrl, target.lineStyle || "solid", (st) => {
+          target.lineStyle = st;
+        });
+      });
+      ctx2.addRow(tr("elliottDegree"), (ctrl) => {
+        ctx2.addCustomSelect(
+          ctrl,
+          ELLIOTT_DEGREES.map((d) => ({ value: d.key, label: tr("elliottDeg_" + d.key) })),
+          target.elliottDegree || ELLIOTT_DEFAULT_DEGREE,
+          (v) => {
+            target.elliottDegree = v;
+          }
+        );
+      });
+      ctx2.addCheckRow(tr("elliottLabelsFade"), !!target.labelsFollowOpacity, (v) => {
+        target.labelsFollowOpacity = v;
+      }, tr("elliottLabelsFadeHelp"));
+    }
+    for (const t of ["elliott12345", "elliottabc", "elliottabcde", "elliottwxy", "elliottwxyxz"]) {
+      SHAPE_STYLE_PANELS[t] = renderElliottPanel;
+    }
+    for (const t of ["sineline", "cyclic", "path", "brush", "highlighter"]) {
       SHAPE_STYLE_PANELS[t] = (ctx2) => ctx2.addBorderOrLineRow(false);
     }
     for (const t of ["textnote", "pricenote", "callout"]) {
@@ -9977,6 +10055,46 @@
         ctx.stroke();
       }
     }
+    const ELLIOTT_DEGREES = [
+      { key: "supermillennium", num: "RU", wrap: 2 },
+      { key: "millennium", num: "RU", wrap: 1 },
+      { key: "submillennium", num: "RU", wrap: 0 },
+      { key: "grandsupercycle", num: "RU", wrap: 2 },
+      { key: "supercycle", num: "RU", wrap: 1 },
+      { key: "cycle", num: "RU", wrap: 0 },
+      { key: "primary", num: "AR", wrap: 2 },
+      { key: "intermediate", num: "AR", wrap: 1 },
+      { key: "minor", num: "AR", wrap: 0 },
+      { key: "minute", num: "RL", wrap: 2 },
+      { key: "minuette", num: "RL", wrap: 1 },
+      { key: "subminuette", num: "RL", wrap: 0 },
+      { key: "micro", num: "AR", wrap: 2 },
+      { key: "submicro", num: "AR", wrap: 1 },
+      { key: "miniscule", num: "AR", wrap: 0 }
+    ];
+    const ELLIOTT_DEFAULT_DEGREE = "intermediate";
+    const ELLIOTT_TOKENS = {
+      elliott12345: ["0", "1", "2", "3", "4", "5"],
+      elliottabc: ["0", "A", "B", "C"],
+      elliottabcde: ["0", "A", "B", "C", "D", "E"],
+      elliottwxy: ["0", "W", "X", "Y"],
+      elliottwxyxz: ["0", "W", "X", "Y", "X", "Z"]
+    };
+    const ROMAN = ["0", "I", "II", "III", "IV", "V"];
+    function getElliottLabels(tool, degreeKey) {
+      const deg = ELLIOTT_DEGREES.find((d) => d.key === degreeKey) || ELLIOTT_DEGREES.find((d) => d.key === ELLIOTT_DEFAULT_DEGREE);
+      const wrap = (t) => deg.wrap === 2 ? `((${t}))` : deg.wrap === 1 ? `(${t})` : t;
+      return (ELLIOTT_TOKENS[tool] || []).map((tok) => {
+        if (tok === "0") return wrap("0");
+        if (/^\d$/.test(tok)) {
+          const n = Number(tok);
+          if (deg.num === "RU") return wrap(ROMAN[n]);
+          if (deg.num === "RL") return wrap(ROMAN[n].toLowerCase());
+          return wrap(tok);
+        }
+        return wrap(deg.num === "AR" ? tok : tok.toLowerCase());
+      });
+    }
     const DRAFT_LINE_FIRST_TOOLS = /* @__PURE__ */ new Set([
       "channel",
       "flatchannel",
@@ -12313,30 +12431,53 @@
         }
         case "brush":
         case "path":
+        case "elliott12345":
+        case "elliottabc":
+        case "elliottabcde":
+        case "elliottwxy":
+        case "elliottwxyxz": {
+          if (shape.showWave !== false) {
+            ctx.beginPath();
+            ctx.moveTo(pts[0].x, pts[0].y);
+            for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+            ctx.stroke();
+          }
+          const labels = getElliottLabels(shape.tool, shape.elliottDegree);
+          const fontPx = shape.labelFontSize || 14;
+          ctx.save();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = shape.labelsFollowOpacity ? lineOp : 1;
+          ctx.fillStyle = col;
+          ctx.font = `bold ${fontPx}px ${typeof UI_FONT_STACK !== "undefined" ? UI_FONT_STACK : "sans-serif"}`;
+          ctx.textAlign = "center";
+          for (let i = 0; i < pts.length; i++) {
+            const lbl = labels[i];
+            if (!lbl) continue;
+            const p = pts[i];
+            const prev = pts[i - 1];
+            const next = pts[i + 1];
+            const ref = prev && next ? (prev.y + next.y) / 2 : (prev || next || { y: p.y + 1 }).y;
+            const above = p.y <= ref;
+            ctx.textBaseline = above ? "bottom" : "top";
+            ctx.fillText(lbl, p.x, above ? p.y - 8 : p.y + 8);
+          }
+          ctx.restore();
+          break;
+        }
         case "polyline":
         case "pattern":
         case "xabcd":
         case "cypher":
         case "abcd":
         case "headshoulders":
-        case "threedrives":
-        case "elliott12345":
-        case "elliottabc":
-        case "elliottabcde":
-        case "elliottwxy":
-        case "elliottwxyxz": {
+        case "threedrives": {
           const PATTERN_META = {
             pattern: { labels: ["X", "A", "B", "C", "D", "E"], tris: [] },
             xabcd: { labels: ["X", "A", "B", "C", "D"], tris: [[0, 1, 2], [2, 3, 4]] },
             cypher: { labels: ["X", "A", "B", "C", "D"], tris: [[0, 1, 2], [2, 3, 4]] },
             abcd: { labels: ["A", "B", "C", "D"], tris: [] },
             headshoulders: { labels: ["", "LS", "", "H", "", "RS", ""], tris: [[0, 1, 2], [2, 3, 4], [4, 5, 6]] },
-            threedrives: { labels: ["", "1", "", "2", "", "3", ""], tris: [] },
-            elliott12345: { labels: ["(0)", "(1)", "(2)", "(3)", "(4)", "(5)"], tris: [] },
-            elliottabc: { labels: ["(0)", "(A)", "(B)", "(C)"], tris: [] },
-            elliottabcde: { labels: ["(0)", "(A)", "(B)", "(C)", "(D)", "(E)"], tris: [] },
-            elliottwxy: { labels: ["(0)", "(W)", "(X)", "(Y)"], tris: [] },
-            elliottwxyxz: { labels: ["(0)", "(W)", "(X)", "(Y)", "(X)", "(Z)"], tris: [] }
+            threedrives: { labels: ["", "1", "", "2", "", "3", ""], tris: [] }
           };
           const meta = PATTERN_META[shape.tool];
           if (meta && meta.tris.length && shape.showFill !== false && fillOp > 0) {
