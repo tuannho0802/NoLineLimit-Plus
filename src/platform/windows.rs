@@ -493,9 +493,19 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
         }
     });
     if let Some(aumid) = aumid_opt {
-        if let Some((pkg_family, app_id)) = aumid.split_once('!') {
+        // Preferred for Microsoft Store (MSIX) installs: activate the app through
+        // IApplicationActivationManager, which passes the debug flag without any shell dialog.
+        match activate_msix_app(&aumid, &flag) {
+            Ok(()) => return Ok(()),
+            Err(e) => append_err(&mut last_err, e),
+        }
+        // Fallback: run the packaged exe inside its package context. Only with a full path:
+        // a bare 'TradingView.exe' makes Windows pop up "Windows cannot find 'TradingView.exe'"
+        // and blocks until the user clicks OK.
+        if let (Some((pkg_family, app_id)), Some(exe)) = (aumid.split_once('!'), exe_opt.as_ref()) {
+            let exe_esc = exe.to_string_lossy().replace('\'', "''");
             let invoke_cmd = format!(
-                "Invoke-CommandInDesktopPackage -PackageFamilyName '{pkg_family}' -AppId '{app_id}' -Command 'TradingView.exe' -Args '{flag}'"
+                "Invoke-CommandInDesktopPackage -PackageFamilyName '{pkg_family}' -AppId '{app_id}' -Command '{exe_esc}' -Args '{flag}'"
             );
             if let Ok(out) = hidden_cmd("powershell").args(["-NoProfile", "-Command", &invoke_cmd]).output() {
                 if out.status.success() {
@@ -506,10 +516,6 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
                     append_err(&mut last_err, format!("InvokePackage: {err}"));
                 }
             }
-        }
-        match activate_msix_app(&aumid, &flag) {
-            Ok(()) => return Ok(()),
-            Err(e) => append_err(&mut last_err, e),
         }
     }
 

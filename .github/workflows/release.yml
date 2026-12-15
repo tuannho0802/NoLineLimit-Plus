@@ -1,20 +1,85 @@
-name: Build Multi-Platform NoLineLimit
+name: Release NoLineLimit
+
+# Publishes a GitHub Release ONLY when the latest pushed commit message contains "[release]"
+# (or when run manually from the Actions tab).
+#
+# Version source of truth: "version" in the root package.json.
+#   - package-lock.json (if present) must carry the same version.
+#   - The version is written into Cargo.toml on the build machine only, so the binary
+#     reports the same version as the release tag (needed by the in-app updater).
+#   - The tag vX.Y.Z must not exist yet: bump package.json before releasing.
+#
+# Example:  git commit -m "[release] Fib & channel drag improvements" && git push
 
 on:
   push:
     branches:
       - "main"
-    tags:
-      - "v*"
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.check.outputs.release }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - name: Should this push release?
+        id: check
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ] || printf '%s' "$HEAD_MSG" | grep -qF '[release]'; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "Release requested."
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "Latest commit has no [release] marker -> skipping release."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.release == 'true'
+
+      - name: Read version from package.json / package-lock.json
+        id: version
+        if: steps.check.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::package.json version '$VERSION' is not plain X.Y.Z"; exit 1
+          fi
+          if [ -f package-lock.json ]; then
+            LOCK=$(node -p "const l=require('./package-lock.json'); l.version || (l.packages && l.packages[''] && l.packages[''].version) || ''")
+            if [ "$LOCK" != "$VERSION" ]; then
+              echo "::error::package-lock.json version ($LOCK) != package.json version ($VERSION). Run: npm install --package-lock-only"; exit 1
+            fi
+          else
+            echo "::warning::No root package-lock.json found, using package.json only."
+          fi
+          TAG="v$VERSION"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::$TAG already exists. Bump \"version\" in package.json (and package-lock.json) before releasing."; exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Releasing $TAG"
+
   build:
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           - os: windows-latest
@@ -39,13 +104,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Stamp version into Cargo.toml (build machine only)
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          perl -pi -e '$done ||= s/^version = "[^"]*"/version = "$ENV{APP_VERSION}"/' Cargo.toml
+          grep -m1 '^version' Cargo.toml
+
       - name: Install Linux GUI dependencies
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
           sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev
 
-      - name: Setup Node.js & build overlay bundle
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -72,42 +145,23 @@ jobs:
           path: ${{ matrix.artifact }}
 
   publish:
-    needs: build
-    if: github.event_name == 'push'
+    needs: [prepare, build]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: Cargo.toml
-
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
 
-      - name: Archive download count & upload binaries to GitHub Release
+      - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          WORKER_URL: ${{ secrets.DOWNLOAD_WORKER_URL }}
-          ARCHIVE_SECRET: ${{ secrets.DOWNLOAD_ARCHIVE_SECRET }}
+          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            TAG="${{ github.ref_name }}"
-          else
-            TAG="v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-          fi
-
-          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
-            if [ -n "$WORKER_URL" ] && [ -n "$ARCHIVE_SECRET" ]; then
-              OLD_TAG_DL=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq '[.assets[].download_count] | add // 0' 2>/dev/null || echo 0)
-              if [ "$OLD_TAG_DL" -gt 0 ] 2>/dev/null; then
-                curl -fsS -X POST "${WORKER_URL%/}/archive" \
-                  -H "Authorization: Bearer $ARCHIVE_SECRET" \
-                  -H "Content-Type: application/json" \
-                  -d "{\"add\": $OLD_TAG_DL, \"tag\": \"$TAG\", \"runId\": \"${{ github.run_id }}\"}" || true
-              fi
-            fi
-            gh release upload "$TAG" dist/* --clobber -R "${{ github.repository }}"
-          else
-            gh release create "$TAG" dist/* --title "$TAG" --generate-notes -R "${{ github.repository }}"
-          fi
+          ls -la dist
+          gh release create "$TAG" dist/* \
+            --target "${{ github.sha }}" \
+            --title "$TAG" \
+            --generate-notes \
+            --latest \
+            -R "${{ github.repository }}"
