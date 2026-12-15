@@ -85,8 +85,9 @@ jobs:
   build:
     needs: prepare
     if: needs.prepare.outputs.release == 'true'
+    timeout-minutes: 45
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
@@ -96,14 +97,6 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             artifact: NoLineLimit-linux-x86_64
-            bin: NoLineLimit
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            artifact: NoLineLimit-macos-x86_64
-            bin: NoLineLimit
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            artifact: NoLineLimit-macos-arm64
             bin: NoLineLimit
 
     runs-on: ${{ matrix.os }}
@@ -190,3 +183,57 @@ jobs:
             --generate-notes \
             --latest \
             -R "${{ github.repository }}"
+
+  # macOS runs AFTER the release is published and adds its files to it. GitHub's macOS runners
+  # are sometimes busy or unavailable ("The job was not acquired by Runner..."), and that must
+  # not block or fail the Windows / Linux release (the in-app updater uses NoLineLimit.exe).
+  # Both macOS targets are built on ONE runner (cross-compiling) plus a universal binary.
+  # If it fails, re-run just this job from the Actions page ("Re-run failed jobs").
+  build-macos:
+    needs: [prepare, publish]
+    if: needs.prepare.outputs.release == 'true' && needs.publish.result == 'success'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Stamp version into Cargo.toml (build machine only)
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          perl -pi -e '$done ||= s/^version = "[^"]*"/version = "$ENV{APP_VERSION}"/' Cargo.toml
+          grep -m1 '^version' Cargo.toml
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build overlay bundle
+        run: npm --prefix overlay ci && npm --prefix overlay run build
+
+      - name: Install Rust targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+
+      - name: Build both architectures
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+
+      - name: Package
+        run: |
+          cp target/aarch64-apple-darwin/release/NoLineLimit NoLineLimit-macos-arm64
+          cp target/x86_64-apple-darwin/release/NoLineLimit NoLineLimit-macos-x86_64
+          lipo -create -output NoLineLimit-macos-universal NoLineLimit-macos-arm64 NoLineLimit-macos-x86_64
+          lipo -info NoLineLimit-macos-universal
+
+      - name: Add to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          gh release upload "$TAG" NoLineLimit-macos-arm64 NoLineLimit-macos-x86_64 NoLineLimit-macos-universal \
+            --clobber -R "${{ github.repository }}"
