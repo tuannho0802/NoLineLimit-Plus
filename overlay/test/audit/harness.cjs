@@ -1,7 +1,8 @@
 // Renders every tool on a recording canvas and checks that what is drawn is clickable.
 const fs=require('fs'),vm=require('vm');
 const dir=process.env.SRC||require('path').join(__dirname,'../../src');
-const files=['core/state.js','core/tv_sync.js','core/trade_math.js','core/sessions.js','core/actions.js','draw/hit.js','draw/render_helpers.js','draw/render.js'];
+const FX_NAMES=require('./fx-names.cjs');
+const files=['core/state.js','core/tv_sync.js','core/alerts.js','core/trade_math.js','core/sessions.js','core/actions.js','features/core.js','features/alerts_multi.js','features/countdown.js','features/shortcut_sheet.js','draw/hit.js','draw/render_helpers.js','draw/render.js'];
 const src=files.map(f=>fs.readFileSync(dir+'/'+f,'utf8')).join('\n');
 let strokes=[],fills=[],path=[],cur=null,start=null,texts=[],strokeColors=[];
 const T={};
@@ -35,10 +36,10 @@ const bar=(i)=>{const c=100+10*Math.sin(i/6);return [1.7e9+i*3600,c-1,c+3,c-3,c,
 const tvStub={ts:{coordinateToFloatIndex:x=>x/10,indexToCoordinate:i=>i*10,width:()=>1000,isEmpty:()=>false,visibleBarsStrictRange:()=>({firstBar:()=>0,lastBar:()=>99})},
   series:{bars:()=>({valueAt:i=>(i>=0&&i<100?bar(i):null),size:()=>100,firstIndex:()=>0,lastIndex:()=>99,first:()=>({index:0,value:bar(0)}),last:()=>({index:99,value:bar(99)})}),priceScale:()=>null,firstValue:()=>100},
   ps:{priceToCoordinate:p=>600-(p-60)*6,coordinateToPrice:y=>60+(600-y)/6},fv:100};
-const base={ctx,chartRect:{width:1000,height:600,left:0,top:0},Math,JSON,Set,Map,WeakMap,Promise,setTimeout,clearTimeout,RegExp,Error,Array,Object,Number,String,Date,console,Intl,isFinite,parseFloat,parseInt,Infinity,NaN,
+const base={ctx,chartRect:{width:1000,height:600,left:0,top:0},Math,JSON,Set,Map,WeakMap,Promise,setTimeout,clearTimeout,setInterval:()=>0,clearInterval:()=>{},RegExp,Error,Array,Object,Number,String,Date,console,Intl,isFinite,parseFloat,parseInt,Infinity,NaN,
   window:mkStub({devicePixelRatio:1,location:{href:'',hostname:''}}),navigator:mkStub({maxTouchPoints:0,language:'en',userAgent:''}),document:mkStub({}),localStorage:{getItem:()=>null,setItem:noop,removeItem:noop},
   XMLHttpRequest:function(){},location:{origin:'https://www.tradingview.com',href:''},frameTv:null,toShapeScreenPts:s=>s.pts, toScreenPt:p=>p, toChartPt:(x,y)=>({x,y}), tvChart:()=>tvStub, getCurrentResolution:()=>'60'};
 const g=new Proxy(base,{has:()=>true,get:(t,k)=>k in t?t[k]:(k===Symbol.unscopables?undefined:noop),set:(t,k,v)=>{t[k]=v;return true}});
 vm.createContext(base);
-vm.runInContext('with(__g){'+src+';__o.drawShape=drawShape;__o.hitTest=hitTest;__o.hitTestPoint=hitTestPoint;__o.state=state;__o.build=buildShapeFromPreset;__o.hb=typeof hitTestBoxHandle!=="undefined"?hitTestBoxHandle:null;__o.fn={computeSessionBoxes,computeAutoLevels,DEFAULT_SESSIONS,buildJournalNote,buildSymbolSpec,computePositionStats,formatQty,getChannelOffset,getFiboGeometry,getElliottLabels,hitTestBoxHandle,shapeIntersectsBox,getChannelGeometry,disjointChannelDrag,getCurveGeometry,getDoubleCurveGeometry,tvPropsToOverlayProps,getShapeLevels};}',Object.assign(base,{__g:g,__o:{}}));
+vm.runInContext('with(__g){'+src+';__o.drawShape=drawShape;__o.hitTest=hitTest;__o.hitTestPoint=hitTestPoint;__o.state=state;__o.build=buildShapeFromPreset;__o.hb=typeof hitTestBoxHandle!=="undefined"?hitTestBoxHandle:null;__o.fn={computeSessionBoxes,computeAutoLevels,DEFAULT_SESSIONS,buildJournalNote,buildSymbolSpec,computePositionStats,formatQty,getChannelOffset,getFiboGeometry,getElliottLabels,hitTestBoxHandle,shapeIntersectsBox,getChannelGeometry,disjointChannelDrag,getCurveGeometry,getDoubleCurveGeometry,tvPropsToOverlayProps,getShapeLevels};__o.fx={'+FX_NAMES.map(n=>n+':typeof '+n+'!=="undefined"?'+n+':undefined').join(',')+'};}',Object.assign(base,{__g:g,__o:{}}));
 module.exports={o:base.__o,reset:()=>{strokes=[];fills=[];texts=[];strokeColors=[];path=[];cur=null;tf=[1,0,0,1,0,0]},get:()=>({strokes,fills,texts,strokeColors})};

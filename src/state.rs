@@ -154,6 +154,9 @@ pub struct SharedState {
     pub update_info: Option<ReleaseInfo>,
     pub update_error: Option<String>,
     pub egui_ctx: Option<egui::Context>,
+    /// Bumped when the user restores a backup; each CDP connection pushes it once.
+    pub restore_seq: u64,
+    pub restore_payload: Option<std::sync::Arc<String>>,
 }
 
 impl SharedState {

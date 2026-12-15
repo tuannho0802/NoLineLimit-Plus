@@ -194,6 +194,13 @@
   function fireShapeAlert(shape, price, barIdx, now, detail) {
     const al = shape.alert;
     if (!al) return;
+    const am = feat("alertsMulti");
+    let quiet = false;
+    if (am) {
+      const g = alertsMultiBeforeFire(shape, now);
+      if (!g.allow) return;
+      quiet = !!g.quiet;
+    }
     const rt = alertRuntime.get(shape.id) || {};
     if (al.trigger === "bar" || al.trigger === "bar_close") {
       if (rt.lastTriggeredBarIdx === barIdx) return;
@@ -207,16 +214,19 @@
     }
     alertRuntime.set(shape.id, rt);
     overlayLog("info", "ALERT", `Triggered: ${state.ticker || "?"} ${shape.tool} (${al.condition || "cross"}) @ ${price}`);
-    if (al.playSound !== false) playAlertSound(al.sound || "beep");
-    if (al.showPopup !== false) showAlertToast(shape, price);
-    if (al.browserNotif && typeof Notification !== "undefined" && Notification.permission === "granted") {
+    const ch = am ? alertChannels(shape, quiet) : { popup: al.showPopup !== false, sound: al.playSound !== false, telegram: al.telegram !== false, browser: !!al.browserNotif };
+    const amText = am ? alertsMultiAfterFire(shape, price, detail, now, quiet) : "";
+    if (ch.sound) playAlertSound(al.sound || "beep");
+    if (ch.popup) showAlertToast(shape, price);
+    if (ch.browser && typeof Notification !== "undefined" && Notification.permission === "granted") {
       try {
         new Notification(al.name || `${state.ticker} Alert`, { body: al.message || trTool(shape.tool) });
       } catch {}
     }
-    if (al.telegram !== false && typeof telegramTarget === "function" && telegramTarget()) {
+    if (ch.telegram && !(am && al.x && al.x.telegramPhoto) && typeof telegramTarget === "function" && telegramTarget()) {
       const label = detail ? ` · ${detail}` : "";
-      sendTelegramText(`🔔 ${al.name || `${state.ticker} · ${trTool(shape.tool)}`}${label}\n${al.message || ""}\n${state.ticker} @ ${price}`).then((r) => {
+      if (amText && al.x && al.x.template) sendTelegramText(`🔔 ${amText}`);
+      else sendTelegramText(`🔔 ${al.name || `${state.ticker} · ${trTool(shape.tool)}`}${label}\n${al.message || ""}\n${state.ticker} @ ${price}`).then((r) => {
         if (!r.ok) overlayLog("error", "TELEGRAM", r.message);
       });
     }
@@ -268,6 +278,10 @@
         const initB = getShapeAlertBoundsAtTime(s, curTime);
         if (initB && initB.type === "range") rt.prevInside = curPrice >= initB.min && curPrice <= initB.max;
         alertRuntime.set(s.id, rt);
+        continue;
+      }
+      if (feat("alertsMulti") && alertsMultiEvaluate(s, curPrice, prevBar ? prevBar[4] : NaN, hasClosedBar, curTime, lastIdx, now)) {
+        rt.prevPrice = curPrice;
         continue;
       }
       if (al.trigger === "bar_close") {

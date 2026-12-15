@@ -18,6 +18,40 @@ pub struct LauncherConfig {
     pub last_release_stamp: String,
     pub install_id: String,
     pub install_reported: bool,
+    /// Optional add-on features. All OFF by default; enabled only from the launcher window.
+    pub features: FeatureFlags,
+    /// Hours between automatic backups of drawings.json (when the backup feature is on).
+    pub backup_every_hours: u32,
+    /// How many automatic backups to keep.
+    pub backup_keep: u32,
+}
+
+/// Add-on features pushed to the overlay as `window.__NLL_FEATURES__` (camelCase keys).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FeatureFlags {
+    pub alerts_multi: bool,
+    pub countdown: bool,
+    pub auto_backup: bool,
+    pub shortcut_sheet: bool,
+    pub prop_risk: bool,
+    pub journal_stats: bool,
+    pub trade_board: bool,
+    pub measure_plus: bool,
+    pub fvg_ob: bool,
+    pub mtf: bool,
+    pub layers: bool,
+    pub setup_templates: bool,
+    pub replay_practice: bool,
+    pub daily_report: bool,
+    pub color_palette: bool,
+    pub background_prices: bool,
+}
+
+impl FeatureFlags {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_else(|_| "{}".to_string())
+    }
 }
 
 impl Default for LauncherConfig {
@@ -33,6 +67,9 @@ impl Default for LauncherConfig {
             last_release_stamp: String::new(),
             install_id: String::new(),
             install_reported: false,
+            features: FeatureFlags::default(),
+            backup_every_hours: 6,
+            backup_keep: 20,
         }
     }
 }
@@ -97,5 +134,30 @@ pub fn load_launcher_config() -> LauncherConfig {
 pub fn save_launcher_config(cfg: &LauncherConfig) {
     if let Ok(txt) = serde_json::to_string_pretty(cfg) {
         let _ = std::fs::write(config_path(), txt);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn features_default_off_and_old_configs_load() {
+        let f = FeatureFlags::default();
+        assert_eq!(f.to_json().matches("true").count(), 0, "every feature starts disabled");
+        // A config written by an older version (no `features` key) still loads, all off.
+        let old = r#"{"cdp_port":9222,"auto_inject":true,"language":"vi"}"#;
+        let cfg: LauncherConfig = serde_json::from_str(old).unwrap();
+        assert_eq!(cfg.features, FeatureFlags::default());
+        assert_eq!(cfg.backup_keep, 20);
+    }
+
+    #[test]
+    fn features_json_uses_camel_case() {
+        let f = FeatureFlags { alerts_multi: true, prop_risk: true, ..Default::default() };
+        let v: serde_json::Value = serde_json::from_str(&f.to_json()).unwrap();
+        assert_eq!(v["alertsMulti"], true);
+        assert_eq!(v["propRisk"], true);
+        assert_eq!(v["countdown"], false);
     }
 }

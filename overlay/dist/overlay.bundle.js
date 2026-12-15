@@ -278,6 +278,7 @@
         s.rowHeights = Array.from({ length: rows }, () => 0);
       }
       if (extra) Object.assign(s, extra);
+      onFeatureShapeCreated(s);
       return s;
     }
     let saveDbTimer = null;
@@ -350,6 +351,7 @@
     }
     function isShapeVisible(s, currentRes) {
       if (!s || s.hidden) return false;
+      if (featureHidesShape(s, currentRes !== void 0 ? currentRes : getCurrentResolution())) return false;
       if (s.visAllTimeframes === false) {
         const res = currentRes !== void 0 ? currentRes : getCurrentResolution();
         if (!Array.isArray(s.visIntervals) || !s.visIntervals.length) return false;
@@ -1508,6 +1510,13 @@
     function fireShapeAlert(shape, price, barIdx, now, detail) {
       const al = shape.alert;
       if (!al) return;
+      const am = feat("alertsMulti");
+      let quiet = false;
+      if (am) {
+        const g = alertsMultiBeforeFire(shape, now);
+        if (!g.allow) return;
+        quiet = !!g.quiet;
+      }
       const rt = alertRuntime.get(shape.id) || {};
       if (al.trigger === "bar" || al.trigger === "bar_close") {
         if (rt.lastTriggeredBarIdx === barIdx) return;
@@ -1521,17 +1530,20 @@
       }
       alertRuntime.set(shape.id, rt);
       overlayLog("info", "ALERT", `Triggered: ${state.ticker || "?"} ${shape.tool} (${al.condition || "cross"}) @ ${price}`);
-      if (al.playSound !== false) playAlertSound(al.sound || "beep");
-      if (al.showPopup !== false) showAlertToast(shape, price);
-      if (al.browserNotif && typeof Notification !== "undefined" && Notification.permission === "granted") {
+      const ch = am ? alertChannels(shape, quiet) : { popup: al.showPopup !== false, sound: al.playSound !== false, telegram: al.telegram !== false, browser: !!al.browserNotif };
+      const amText = am ? alertsMultiAfterFire(shape, price, detail, now, quiet) : "";
+      if (ch.sound) playAlertSound(al.sound || "beep");
+      if (ch.popup) showAlertToast(shape, price);
+      if (ch.browser && typeof Notification !== "undefined" && Notification.permission === "granted") {
         try {
           new Notification(al.name || `${state.ticker} Alert`, { body: al.message || trTool(shape.tool) });
         } catch {
         }
       }
-      if (al.telegram !== false && typeof telegramTarget === "function" && telegramTarget()) {
+      if (ch.telegram && !(am && al.x && al.x.telegramPhoto) && typeof telegramTarget === "function" && telegramTarget()) {
         const label = detail ? ` · ${detail}` : "";
-        sendTelegramText(`🔔 ${al.name || `${state.ticker} · ${trTool(shape.tool)}`}${label}
+        if (amText && al.x && al.x.template) sendTelegramText(`🔔 ${amText}`);
+        else sendTelegramText(`🔔 ${al.name || `${state.ticker} · ${trTool(shape.tool)}`}${label}
 ${al.message || ""}
 ${state.ticker} @ ${price}`).then((r) => {
           if (!r.ok) overlayLog("error", "TELEGRAM", r.message);
@@ -1585,6 +1597,10 @@ ${state.ticker} @ ${price}`).then((r) => {
           const initB = getShapeAlertBoundsAtTime(s, curTime);
           if (initB && initB.type === "range") rt.prevInside = curPrice >= initB.min && curPrice <= initB.max;
           alertRuntime.set(s.id, rt);
+          continue;
+        }
+        if (feat("alertsMulti") && alertsMultiEvaluate(s, curPrice, prevBar ? prevBar[4] : NaN, hasClosedBar, curTime, lastIdx, now)) {
+          rt.prevPrice = curPrice;
           continue;
         }
         if (al.trigger === "bar_close") {
@@ -2590,6 +2606,194 @@ ${state.ticker} @ ${price}`).then((r) => {
       lvWeekOpenLabel: "Giá mở cửa tuần",
       autoLevelsHint: "Các mức tự cập nhật theo nến. Đặt cảnh báo cho hình này để được báo khi giá cắt qua bất kỳ mức nào."
     };
+    Object.assign(I18N.en, {
+      featuresMenu: "Add-on panels",
+      close: "Close",
+      backupRestored: "Drawings restored from backup",
+      exportCsv: "Export CSV",
+      exportJson: "Export JSON",
+      amPanelTitle: "Alerts — all symbols",
+      amNote: "Alerts only run while that symbol is open on a chart. Alerts of other symbols are paused and are checked against the missed bars when you open the symbol again.",
+      amNoteBg: "Alerts run while the symbol is open. Crypto symbols on Binance are also watched in the background (last price, about every 15 s).",
+      amAdvanced: "Advanced (add-on)",
+      amCondition: "Extra condition",
+      amCondDefault: "Use the condition above",
+      amCondTouch: "Touch (within ticks)",
+      amCondHoldAbove: "Close above N bars",
+      amCondHoldBelow: "Close below N bars",
+      amTolTicks: "ticks",
+      amHoldBars: "bars",
+      amBars: "bars",
+      amSessions: "Only during",
+      amWeekdays: "Weekdays",
+      amWeekdayNames: "Su,Mo,Tu,We,Th,Fr,Sa",
+      amQuiet: "Quiet hours (popup only)",
+      amLimits: "Limits",
+      amCooldown: "cooldown min",
+      amMaxDay: "max/day",
+      amExpire: "Expires at",
+      amChain: "Only after alert",
+      amWithinMin: "within min",
+      amSeverity: "Severity",
+      amSevCustom: "Use settings above",
+      amSevInfo: "Info",
+      amSevImportant: "Important",
+      amSevCritical: "Critical",
+      amTemplate: "Message template",
+      amTelegramPhoto: "Send chart screenshot to Telegram",
+      amCatchUp: "missed at",
+      amStExpired: "Expired",
+      amStFired: "Fired",
+      amStOff: "Off",
+      amStRunning: "Running",
+      amStBackground: "Background",
+      amStPaused: "Paused (symbol not open)",
+      amColSymbol: "Symbol",
+      amColName: "Name",
+      amColCond: "Condition",
+      amColStatus: "Status",
+      amColLast: "Last fired",
+      amColOn: "On",
+      amColTime: "Time",
+      amColPrice: "Price",
+      amColDetail: "Detail",
+      amNone: "No alerts yet. Right-click a drawing → Add alert.",
+      amHistory: "History",
+      amNoHistory: "Nothing fired yet.",
+      amClearHistory: "Clear history",
+      amQuietShort: "quiet",
+      amSettings: "Settings",
+      amCatchUpMode: "Missed alerts on reopen",
+      amCatchNotify: "Notify",
+      amCatchLog: "Log only",
+      amCatchIgnore: "Ignore",
+      amShowNote: "Show the 'symbol must be open' note",
+      amCh_popup: "popup",
+      amCh_sound: "sound",
+      amCh_telegram: "Telegram",
+      amCh_browser: "system",
+      cdPanelTitle: "Countdown clocks",
+      cdCandle: "Candle",
+      cdEnds: "ends",
+      cdStarts: "starts",
+      cdShowCurrent: "Current candle",
+      cdOtherTfs: "Other timeframes",
+      cdShowSession: "Session / killzone",
+      cdWorld: "World clocks",
+      cdDayClose: "Daily close (time zone, time)",
+      cdLook: "Look",
+      cdCorner: "Corner, offset X/Y",
+      cdFont: "Font size",
+      cdSeconds: "seconds",
+      cdColors: "Text, warning, background",
+      cdIntradayOnly: "Only on intraday charts",
+      cdWarn: "Warnings",
+      cdWarnSec: "Red when under (sec)",
+      cdPreCandle: "Beep before candle close (sec, 0=off)",
+      cdPreSession: "Notice before session (min, 0=off)",
+      cdSound: "Sound",
+      ssTitle: "Keyboard shortcuts",
+      ssOpen: "Open this sheet",
+      ssFilter: "Filter…",
+      ssAction: "Action",
+      ssKeys: "Keys",
+      ssConflict: "Conflicts",
+      ssHint: "Click a key to change it. Backspace clears, Esc cancels. ⚠ = also used by another action or by TradingView."
+    });
+    Object.assign(I18N.vi, {
+      featuresMenu: "Bảng tính năng mở rộng",
+      close: "Đóng",
+      backupRestored: "Đã khôi phục bản vẽ từ bản sao lưu",
+      exportCsv: "Xuất CSV",
+      exportJson: "Xuất JSON",
+      amPanelTitle: "Cảnh báo — mọi mã",
+      amNote: "Cảnh báo chỉ chạy khi mã đó đang mở trên chart. Cảnh báo của mã khác bị tạm dừng và sẽ được dò lại trên các nến đã lỡ khi bạn mở lại mã.",
+      amNoteBg: "Cảnh báo chạy khi mã đang mở. Mã crypto trên Binance còn được theo dõi nền (giá gần nhất, khoảng 15 giây/lần).",
+      amAdvanced: "Nâng cao (tính năng mở rộng)",
+      amCondition: "Điều kiện thêm",
+      amCondDefault: "Dùng điều kiện phía trên",
+      amCondTouch: "Chạm (trong N tick)",
+      amCondHoldAbove: "Đóng cửa trên N nến",
+      amCondHoldBelow: "Đóng cửa dưới N nến",
+      amTolTicks: "tick",
+      amHoldBars: "nến",
+      amBars: "nến",
+      amSessions: "Chỉ trong phiên",
+      amWeekdays: "Ngày trong tuần",
+      amWeekdayNames: "CN,T2,T3,T4,T5,T6,T7",
+      amQuiet: "Giờ yên lặng (chỉ popup)",
+      amLimits: "Giới hạn",
+      amCooldown: "nghỉ (phút)",
+      amMaxDay: "tối đa/ngày",
+      amExpire: "Hết hạn lúc",
+      amChain: "Chỉ sau cảnh báo",
+      amWithinMin: "trong (phút)",
+      amSeverity: "Mức độ",
+      amSevCustom: "Theo cài đặt phía trên",
+      amSevInfo: "Thông tin",
+      amSevImportant: "Quan trọng",
+      amSevCritical: "Khẩn cấp",
+      amTemplate: "Mẫu tin nhắn",
+      amTelegramPhoto: "Gửi ảnh chart qua Telegram",
+      amCatchUp: "bị lỡ lúc",
+      amStExpired: "Hết hạn",
+      amStFired: "Đã kích hoạt",
+      amStOff: "Tắt",
+      amStRunning: "Đang chạy",
+      amStBackground: "Chạy nền",
+      amStPaused: "Tạm dừng (mã chưa mở)",
+      amColSymbol: "Mã",
+      amColName: "Tên",
+      amColCond: "Điều kiện",
+      amColStatus: "Trạng thái",
+      amColLast: "Lần cuối",
+      amColOn: "Bật",
+      amColTime: "Thời gian",
+      amColPrice: "Giá",
+      amColDetail: "Chi tiết",
+      amNone: "Chưa có cảnh báo. Chuột phải vào hình vẽ → Thêm cảnh báo.",
+      amHistory: "Lịch sử",
+      amNoHistory: "Chưa có cảnh báo nào kích hoạt.",
+      amClearHistory: "Xoá lịch sử",
+      amQuietShort: "yên lặng",
+      amSettings: "Cài đặt",
+      amCatchUpMode: "Cảnh báo bị lỡ khi mở lại mã",
+      amCatchNotify: "Thông báo",
+      amCatchLog: "Chỉ ghi lịch sử",
+      amCatchIgnore: "Bỏ qua",
+      amShowNote: "Hiện ghi chú 'mã phải đang mở'",
+      amCh_popup: "popup",
+      amCh_sound: "âm thanh",
+      amCh_telegram: "Telegram",
+      amCh_browser: "hệ thống",
+      cdPanelTitle: "Đồng hồ đếm ngược",
+      cdCandle: "Nến",
+      cdEnds: "kết thúc",
+      cdStarts: "bắt đầu",
+      cdShowCurrent: "Nến hiện tại",
+      cdOtherTfs: "Khung khác",
+      cdShowSession: "Phiên / killzone",
+      cdWorld: "Giờ thế giới",
+      cdDayClose: "Đóng nến ngày (múi giờ, giờ)",
+      cdLook: "Hiển thị",
+      cdCorner: "Góc, lệch X/Y",
+      cdFont: "Cỡ chữ",
+      cdSeconds: "hiện giây",
+      cdColors: "Chữ, cảnh báo, nền",
+      cdIntradayOnly: "Chỉ ở khung trong ngày",
+      cdWarn: "Cảnh báo sớm",
+      cdWarnSec: "Đổi màu khi còn dưới (giây)",
+      cdPreCandle: "Kêu trước khi đóng nến (giây, 0=tắt)",
+      cdPreSession: "Báo trước phiên (phút, 0=tắt)",
+      cdSound: "Âm thanh",
+      ssTitle: "Phím tắt",
+      ssOpen: "Mở bảng này",
+      ssFilter: "Lọc…",
+      ssAction: "Thao tác",
+      ssKeys: "Phím",
+      ssConflict: "Trùng",
+      ssHint: "Bấm vào phím để đổi. Backspace để xoá, Esc để huỷ. ⚠ = trùng với thao tác khác hoặc với TradingView."
+    });
     function tvChart() {
       try {
         const c = window.TradingViewApi && window.TradingViewApi.activeChart && window.TradingViewApi.activeChart();
@@ -3038,18 +3242,18 @@ ${state.ticker} @ ${price}`).then((r) => {
       axisPane = axCanvas;
       return { paneRect, axRect };
     }
-    function applyCanvasBox(el, c, r, prevKey, dpr) {
+    function applyCanvasBox(el2, c, r, prevKey, dpr) {
       const key = `${r.left}|${r.top}|${r.width}|${r.height}|${dpr}`;
       if (key !== prevKey) {
-        el.style.left = `${r.left}px`;
-        el.style.top = `${r.top}px`;
-        el.style.width = `${r.width}px`;
-        el.style.height = `${r.height}px`;
+        el2.style.left = `${r.left}px`;
+        el2.style.top = `${r.top}px`;
+        el2.style.width = `${r.width}px`;
+        el2.style.height = `${r.height}px`;
         const targetW = Math.round(r.width * dpr);
         const targetH = Math.round(r.height * dpr);
-        if (el.width !== targetW || el.height !== targetH) {
-          el.width = targetW;
-          el.height = targetH;
+        if (el2.width !== targetW || el2.height !== targetH) {
+          el2.width = targetW;
+          el2.height = targetH;
         }
         c.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
@@ -3508,9 +3712,9 @@ ${state.ticker} @ ${price}`).then((r) => {
       return { markdown: lines.join("\n"), caption: capLines.join("\n"), when };
     }
     function journalClip() {
-      const el = document.querySelector(".layout__area--center") || document.querySelector(".chart-container");
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
+      const el2 = document.querySelector(".layout__area--center") || document.querySelector(".chart-container");
+      if (!el2) return null;
+      const r = el2.getBoundingClientRect();
       if (r.width < 50 || r.height < 50) return null;
       return { x: Math.max(0, r.left + window.scrollX), y: Math.max(0, r.top + window.scrollY), width: r.width, height: r.height };
     }
@@ -3530,6 +3734,357 @@ ${state.ticker} @ ${price}`).then((r) => {
       }, 45e3);
       showNotice(res.ok ? `${tr("journalSaved")} ${res.message}` : res.message, res.ok);
       return res;
+    }
+    const FEATURES = Object.assign({}, window.__NLL_FEATURES__ || {});
+    const featureListeners = [];
+    function feat(key) {
+      return FEATURES[key] === true;
+    }
+    function onFeaturesChanged(fn) {
+      featureListeners.push(fn);
+    }
+    window.__nllSetFeatures = (next) => {
+      const prev = Object.assign({}, FEATURES);
+      for (const k of Object.keys(FEATURES)) delete FEATURES[k];
+      Object.assign(FEATURES, next || {});
+      for (const fn of featureListeners) {
+        try {
+          fn(prev, FEATURES);
+        } catch (e) {
+          overlayLog("error", "FEATURE", String(e && e.message ? e.message : e));
+        }
+      }
+      refreshFeatureLauncher();
+      if (typeof refreshFavBar === "function") refreshFavBar();
+      if (!isToolEnabled(state.tool)) state.tool = "cursor";
+      refreshStatus();
+    };
+    window.__nllRestoreDb = (db) => {
+      if (!db || typeof db !== "object") return;
+      pushHistory();
+      state.db = db;
+      state.selectedId = null;
+      state.selectedIds.clear();
+      saveDb();
+      refreshStatus();
+      refreshPropBar();
+      if (typeof showNotice === "function") showNotice(tr("backupRestored"));
+    };
+    const FEATURE_TOOLS = { autofvg: "fvgOb" };
+    function isToolEnabled(tid) {
+      const k = FEATURE_TOOLS[tid];
+      return !k || feat(k);
+    }
+    function featCfg(key, defaults) {
+      if (!state.config.featureSettings || typeof state.config.featureSettings !== "object") state.config.featureSettings = {};
+      const cur = state.config.featureSettings[key];
+      const merged = Object.assign({}, defaults || {}, cur && typeof cur === "object" ? cur : {});
+      state.config.featureSettings[key] = merged;
+      return merged;
+    }
+    function saveFeatCfg() {
+      if (typeof saveConfig === "function") saveConfig();
+    }
+    const shapeHiders = [];
+    const shapeCreatedHooks = [];
+    const frameHooks = [];
+    const tickerHooks = [];
+    const keyHooks = [];
+    const featureHooks = {};
+    function featureHidesShape(s, res) {
+      for (const fn of shapeHiders) {
+        try {
+          if (fn(s, res)) return true;
+        } catch {
+        }
+      }
+      return false;
+    }
+    function onFeatureShapeCreated(s) {
+      for (const fn of shapeCreatedHooks) {
+        try {
+          fn(s);
+        } catch {
+        }
+      }
+    }
+    function runFeatureFrame(tv) {
+      for (const fn of frameHooks) {
+        try {
+          fn(tv);
+        } catch {
+        }
+      }
+    }
+    function onFeatureTickerChange(prev, next) {
+      for (const fn of tickerHooks) {
+        try {
+          fn(prev, next);
+        } catch {
+        }
+      }
+    }
+    function handleFeatureKeydown(e, combo) {
+      for (const fn of keyHooks) {
+        try {
+          if (fn(e, combo)) return true;
+        } catch {
+        }
+      }
+      return false;
+    }
+    const FEATURE_PANELS = [];
+    function registerFeaturePanel(key, id, labelKey, open) {
+      FEATURE_PANELS.push({ key, id, labelKey, open });
+    }
+    const openPanels = /* @__PURE__ */ new Map();
+    function openFloatingPanel(id, title, render, opts) {
+      const o = Object.assign({ width: 420, live: 0 }, opts || {});
+      let p = openPanels.get(id);
+      if (p) {
+        p.el.style.zIndex = String(nextPanelZ());
+        p.refresh();
+        return p;
+      }
+      const pos = featCfg("panelPos")[id] || { x: 80 + openPanels.size * 30, y: 90 + openPanels.size * 30 };
+      const el2 = document.createElement("div");
+      el2.className = "tvd-feature-panel";
+      el2.style.cssText = `position:fixed;left:${pos.x}px;top:${pos.y}px;width:${o.width}px;max-height:70vh;display:flex;flex-direction:column;z-index:${nextPanelZ()};background:#1e222d;color:#d1d4dc;border:1px solid #363a45;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.45);font:12.5px ${UI_FONT_STACK};resize:both;overflow:hidden;min-width:260px;min-height:120px;`;
+      const head = document.createElement("div");
+      head.style.cssText = "display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid #2a2e39;cursor:move;user-select:none;font-weight:600;";
+      const ttl = document.createElement("div");
+      ttl.style.flex = "1";
+      ttl.textContent = title;
+      const x = document.createElement("button");
+      x.className = "tvd-btn";
+      x.textContent = "✕";
+      x.title = tr("close");
+      head.appendChild(ttl);
+      head.appendChild(x);
+      const body = document.createElement("div");
+      body.style.cssText = "padding:10px;overflow:auto;flex:1;";
+      el2.appendChild(head);
+      el2.appendChild(body);
+      document.body.appendChild(el2);
+      let timer = null;
+      const api = {
+        el: el2,
+        body,
+        refresh() {
+          const st = body.scrollTop;
+          body.innerHTML = "";
+          try {
+            render(body, api);
+          } catch (e) {
+            body.textContent = String(e && e.message ? e.message : e);
+          }
+          body.scrollTop = st;
+        },
+        close() {
+          if (timer) clearInterval(timer);
+          el2.remove();
+          openPanels.delete(id);
+        }
+      };
+      x.onclick = () => api.close();
+      el2.addEventListener("mousedown", () => {
+        el2.style.zIndex = String(nextPanelZ());
+      });
+      head.addEventListener("mousedown", (e) => {
+        if (e.target === x) return;
+        const sx = e.clientX - el2.offsetLeft;
+        const sy = e.clientY - el2.offsetTop;
+        const move = (ev) => {
+          el2.style.left = `${Math.max(0, Math.min(window.innerWidth - 80, ev.clientX - sx))}px`;
+          el2.style.top = `${Math.max(0, Math.min(window.innerHeight - 40, ev.clientY - sy))}px`;
+        };
+        const up = () => {
+          window.removeEventListener("mousemove", move, true);
+          window.removeEventListener("mouseup", up, true);
+          const pp = featCfg("panelPos");
+          pp[id] = { x: el2.offsetLeft, y: el2.offsetTop };
+          saveFeatCfg();
+        };
+        window.addEventListener("mousemove", move, true);
+        window.addEventListener("mouseup", up, true);
+        e.preventDefault();
+      });
+      el2.addEventListener("keydown", (e) => e.stopPropagation());
+      if (o.live > 0) timer = setInterval(() => {
+        if (!el2.contains(document.activeElement)) api.refresh();
+      }, o.live);
+      openPanels.set(id, api);
+      api.refresh();
+      return api;
+    }
+    let panelZ = 2147483e3;
+    function nextPanelZ() {
+      panelZ += 1;
+      return panelZ;
+    }
+    function closePanelsForDisabledFeatures() {
+      for (const p of FEATURE_PANELS) {
+        if (!feat(p.key) && openPanels.has(p.id)) openPanels.get(p.id).close();
+      }
+    }
+    onFeaturesChanged(() => closePanelsForDisabledFeatures());
+    function el(tag, css, text) {
+      const n = document.createElement(tag);
+      if (css) n.style.cssText = css;
+      if (text != null) n.textContent = text;
+      return n;
+    }
+    function btn(label, onClick, primary) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = primary ? "tvd-btn-primary" : "tvd-btn-sec";
+      b.textContent = label;
+      b.onclick = onClick;
+      b.style.margin = "2px 4px 2px 0";
+      return b;
+    }
+    function numInput(value, onChange, step, width) {
+      const i = document.createElement("input");
+      i.type = "number";
+      i.className = "tvd-input";
+      i.step = step || "any";
+      i.value = value == null ? "" : String(value);
+      i.style.width = `${width || 80}px`;
+      i.onchange = () => {
+        const v = parseFloat(i.value);
+        onChange(Number.isFinite(v) ? v : null);
+      };
+      return i;
+    }
+    function textInput(value, onChange, width, placeholder) {
+      const i = document.createElement("input");
+      i.type = "text";
+      i.className = "tvd-input";
+      i.value = value == null ? "" : String(value);
+      if (placeholder) i.placeholder = placeholder;
+      i.style.width = `${width || 140}px`;
+      i.onchange = () => onChange(i.value.trim());
+      return i;
+    }
+    function checkInput(checked, onChange) {
+      const c = document.createElement("input");
+      c.type = "checkbox";
+      c.className = "tvd-checkbox";
+      c.checked = !!checked;
+      c.onchange = () => onChange(c.checked);
+      return c;
+    }
+    function selectInput(options, value, onChange) {
+      const s = document.createElement("select");
+      s.className = "tvd-input";
+      for (const [v, label] of options) {
+        const o = document.createElement("option");
+        o.value = v;
+        o.textContent = label;
+        if (String(v) === String(value)) o.selected = true;
+        s.appendChild(o);
+      }
+      s.onchange = () => onChange(s.value);
+      return s;
+    }
+    function row(label, ...controls) {
+      const r = el("div", "display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap;");
+      if (label) r.appendChild(el("div", "min-width:150px;color:#b2b5be;", label));
+      for (const c of controls) if (c) r.appendChild(c);
+      return r;
+    }
+    function section(title) {
+      return el("div", "margin:10px 0 4px;font-weight:600;color:#e0e3eb;border-top:1px solid #2a2e39;padding-top:8px;", title);
+    }
+    function table(headers, rows) {
+      const t = el("table", "width:100%;border-collapse:collapse;font-size:12px;");
+      const hr = el("tr");
+      for (const h of headers) hr.appendChild(el("th", "text-align:left;color:#787b86;font-weight:600;padding:3px 4px;border-bottom:1px solid #2a2e39;white-space:nowrap;", h));
+      t.appendChild(hr);
+      for (const r of rows) {
+        const tr_ = el("tr");
+        for (const c of r) {
+          const td = el("td", "padding:3px 4px;border-bottom:1px solid #22262f;white-space:nowrap;");
+          if (c instanceof Node) td.appendChild(c);
+          else td.textContent = c == null ? "" : String(c);
+          tr_.appendChild(td);
+        }
+        t.appendChild(tr_);
+      }
+      return t;
+    }
+    function downloadText(name, text, mime) {
+      const blob = new Blob([text], { type: mime || "text/plain" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        URL.revokeObjectURL(a.href);
+        a.remove();
+      }, 1e3);
+    }
+    function toCsv(rows) {
+      const q = (v) => {
+        const s = v == null ? "" : String(v);
+        return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      return rows.map((r) => r.map(q).join(",")).join("\n");
+    }
+    let featureMenu = null;
+    function refreshFeatureLauncher() {
+      if (typeof pillPlusBtn === "undefined") return;
+      const any = FEATURE_PANELS.some((p) => feat(p.key));
+      pillPlusBtn.style.display = any ? "inline-flex" : "none";
+      if (!any && featureMenu) {
+        featureMenu.remove();
+        featureMenu = null;
+      }
+    }
+    function toggleFeatureMenu(anchor) {
+      if (featureMenu) {
+        featureMenu.remove();
+        featureMenu = null;
+        return;
+      }
+      featureMenu = el("div", `position:fixed;z-index:${nextPanelZ()};background:#1e222d;border:1px solid #363a45;border-radius:6px;padding:4px;box-shadow:0 6px 18px rgba(0,0,0,.4);font:12.5px ${UI_FONT_STACK};min-width:200px;`);
+      const r = anchor.getBoundingClientRect();
+      featureMenu.style.left = `${r.left}px`;
+      featureMenu.style.top = `${r.bottom + 6}px`;
+      for (const p of FEATURE_PANELS) {
+        if (!feat(p.key)) continue;
+        const it = el("div", "padding:6px 10px;border-radius:4px;cursor:pointer;color:#d1d4dc;", tr(p.labelKey));
+        it.onmouseenter = () => {
+          it.style.background = "#2a2e39";
+        };
+        it.onmouseleave = () => {
+          it.style.background = "transparent";
+        };
+        it.onclick = () => {
+          featureMenu.remove();
+          featureMenu = null;
+          p.open();
+        };
+        featureMenu.appendChild(it);
+      }
+      document.body.appendChild(featureMenu);
+      setTimeout(() => {
+        const off = (ev) => {
+          if (featureMenu && !featureMenu.contains(ev.target) && ev.target !== anchor) {
+            featureMenu.remove();
+            featureMenu = null;
+          }
+          window.removeEventListener("mousedown", off, true);
+        };
+        window.addEventListener("mousedown", off, true);
+      }, 0);
+    }
+    function fmtTime(tSec, withDate) {
+      const d = new Date(tSec * 1e3);
+      const p = (n) => String(n).padStart(2, "0");
+      const hm = `${p(d.getHours())}:${p(d.getMinutes())}`;
+      return withDate ? `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${hm}` : hm;
     }
     const QR_GF_EXP = new Uint8Array(512);
     const QR_GF_LOG = new Uint8Array(256);
@@ -3770,7 +4325,7 @@ ${state.ticker} @ ${price}`).then((r) => {
       let bestScore = Infinity;
       let bestMat = null;
       for (let mask = 0; mask < 8; mask++) {
-        const cand = mat.map((row) => row.slice());
+        const cand = mat.map((row2) => row2.slice());
         for (let r = 0; r < n; r++) {
           for (let c = 0; c < n; c++) {
             if (isFunc[r][c]) continue;
@@ -4315,8 +4870,8 @@ ${state.ticker} @ ${price}`).then((r) => {
     document.head.appendChild(styleEl);
     function tvIcon(selectors, fallbackPaths, size = 18) {
       for (const sel of selectors) {
-        const el = document.querySelector(sel);
-        const svg = el ? el.tagName === "svg" ? el : el.querySelector("svg") : null;
+        const el2 = document.querySelector(sel);
+        const svg = el2 ? el2.tagName === "svg" ? el2 : el2.querySelector("svg") : null;
         if (svg) {
           const clone = svg.cloneNode(true);
           clone.setAttribute("width", String(size));
@@ -4897,6 +5452,13 @@ ${state.ticker} @ ${price}`).then((r) => {
       if (typeof openQrShareModal === "function") openQrShareModal();
     };
     statusPill.appendChild(pillQrBtn);
+    const pillPlusBtn = document.createElement("button");
+    pillPlusBtn.className = "tvd-btn";
+    pillPlusBtn.style.display = "none";
+    pillPlusBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>`;
+    pillPlusBtn.title = tr("featuresMenu");
+    pillPlusBtn.onclick = () => toggleFeatureMenu(pillPlusBtn);
+    statusPill.appendChild(pillPlusBtn);
     const pillSyncBackBtn = document.createElement("button");
     pillSyncBackBtn.className = "tvd-prop-btn";
     pillSyncBackBtn.style.cssText = "display:none;font-size:11px;font-weight:600;padding:0 8px;height:22px;border-radius:5px;color:#26c281;background:rgba(8,153,129,0.16);border:1px solid rgba(8,153,129,0.3);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
@@ -4954,6 +5516,7 @@ ${state.ticker} @ ${price}`).then((r) => {
       const favs = Array.isArray(state.config.favorites) ? state.config.favorites : [];
       let suppressFavClick = false;
       for (const tid of favs) {
+        if (!isToolEnabled(tid)) continue;
         const b = document.createElement("button");
         b.type = "button";
         b.dataset.tid = tid;
@@ -5002,9 +5565,9 @@ ${state.ticker} @ ${price}`).then((r) => {
             favBar.style.cursor = "";
             if (dragging) {
               suppressFavClick = true;
-              const newOrder = Array.from(favBar.querySelectorAll("button[data-tid]")).map((el) => (
+              const newOrder = Array.from(favBar.querySelectorAll("button[data-tid]")).map((el2) => (
                 /** @type {HTMLElement} */
-                el.dataset.tid
+                el2.dataset.tid
               ));
               state.config.favorites = newOrder;
               saveConfig();
@@ -5037,9 +5600,9 @@ ${state.ticker} @ ${price}`).then((r) => {
           hdr.textContent = tr(grp.key);
           popover.appendChild(hdr);
           for (const tid of grp.tools) {
-            if (!TOOL_NAMES[tid]) continue;
-            const row = document.createElement("label");
-            row.className = "tvd-menu-item";
+            if (!TOOL_NAMES[tid] || !isToolEnabled(tid)) continue;
+            const row2 = document.createElement("label");
+            row2.className = "tvd-menu-item";
             const cb = document.createElement("input");
             cb.type = "checkbox";
             cb.className = "tvd-checkbox";
@@ -5055,10 +5618,10 @@ ${state.ticker} @ ${price}`).then((r) => {
             const ico = document.createElement("span");
             ico.style.cssText = "display:inline-flex;align-items:center;opacity:0.9;flex-shrink:0;";
             ico.innerHTML = getToolIconSvg(tid);
-            row.appendChild(cb);
-            row.appendChild(ico);
-            row.appendChild(document.createTextNode(trTool(tid)));
-            popover.appendChild(row);
+            row2.appendChild(cb);
+            row2.appendChild(ico);
+            row2.appendChild(document.createTextNode(trTool(tid)));
+            popover.appendChild(row2);
           }
         });
         positionPopover(addFavBtn);
@@ -5077,8 +5640,8 @@ ${state.ticker} @ ${price}`).then((r) => {
     function applyPillCollapsed(collapsed) {
       pillCollapsed = collapsed;
       saveUiState({ pillCollapsed: collapsed });
-      for (const el of pillExpandedChildren) {
-        el.style.display = collapsed ? "none" : "";
+      for (const el2 of pillExpandedChildren) {
+        el2.style.display = collapsed ? "none" : "";
       }
       pillLogoBtn.style.display = collapsed ? "inline-flex" : "none";
       pillDrag.style.order = collapsed ? "0" : "";
@@ -5459,14 +6022,14 @@ ${state.ticker} @ ${price}`).then((r) => {
       popover.appendChild(hsvPanel);
       positionPopover(anchorEl);
     }
-    function bindPropColorButton(btn, colorKey, opacityKey, defaultOpacity, fallbackColorFn) {
-      btn.onclick = (e) => {
+    function bindPropColorButton(btn2, colorKey, opacityKey, defaultOpacity, fallbackColorFn) {
+      btn2.onclick = (e) => {
         e.stopPropagation();
         const selected = getSelectedShapes();
         if (!selected.length) return;
         const s = selected[0];
         let pushed = false;
-        showColorPopover(btn, fallbackColorFn(s), s[opacityKey] ?? defaultOpacity, (c, op) => {
+        showColorPopover(btn2, fallbackColorFn(s), s[opacityKey] ?? defaultOpacity, (c, op) => {
           if (!pushed) {
             pushHistory();
             pushed = true;
@@ -5549,12 +6112,12 @@ ${state.ticker} @ ${price}`).then((r) => {
       tipTarget = null;
       tvdTooltip.style.display = "none";
     }
-    function showTvdTooltip(el) {
-      const raw = el.getAttribute("data-tvd-tip") || el.getAttribute("title");
+    function showTvdTooltip(el2) {
+      const raw = el2.getAttribute("data-tvd-tip") || el2.getAttribute("title");
       if (!raw) return;
-      if (el.hasAttribute("title")) {
-        el.setAttribute("data-tvd-tip", raw);
-        el.removeAttribute("title");
+      if (el2.hasAttribute("title")) {
+        el2.setAttribute("data-tvd-tip", raw);
+        el2.removeAttribute("title");
       }
       tvdTooltip.innerHTML = "";
       const match = raw.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
@@ -5570,7 +6133,7 @@ ${state.ticker} @ ${price}`).then((r) => {
         tvdTooltip.textContent = raw;
       }
       tvdTooltip.style.display = "inline-flex";
-      const r = el.getBoundingClientRect();
+      const r = el2.getBoundingClientRect();
       const tw = tvdTooltip.offsetWidth;
       const th = tvdTooltip.offsetHeight;
       let left = r.left + r.width / 2 - tw / 2;
@@ -5854,49 +6417,49 @@ ${state.ticker} @ ${price}`).then((r) => {
       return res;
     }
     function addCtxItem(parent, opts) {
-      const row = document.createElement("div");
-      row.className = "tvd-ctx-item" + (opts.disabled ? " disabled" : "") + (opts.danger ? " danger" : "");
+      const row2 = document.createElement("div");
+      row2.className = "tvd-ctx-item" + (opts.disabled ? " disabled" : "") + (opts.danger ? " danger" : "");
       if (opts.checkable) {
         const chk = document.createElement("span");
         chk.className = "tvd-ctx-check";
         chk.textContent = opts.checked ? "✓" : "";
-        row.appendChild(chk);
+        row2.appendChild(chk);
       } else if (opts.icon !== void 0) {
         const ico = document.createElement("span");
         ico.className = "tvd-ctx-ico";
         ico.innerHTML = opts.icon || "";
-        row.appendChild(ico);
+        row2.appendChild(ico);
       }
       const lbl = document.createElement("span");
       lbl.className = "tvd-ctx-lbl";
       lbl.textContent = opts.label;
-      row.appendChild(lbl);
+      row2.appendChild(lbl);
       if (opts.shortcut) {
         const sc = document.createElement("span");
         sc.className = "tvd-ctx-shortcut";
         sc.textContent = opts.shortcut;
-        row.appendChild(sc);
+        row2.appendChild(sc);
       }
       if (opts.hasSubmenu) {
         const arr = document.createElement("span");
         arr.className = "tvd-ctx-arrow";
         arr.textContent = "›";
-        row.appendChild(arr);
+        row2.appendChild(arr);
       }
       if (!opts.disabled) {
-        row.onmouseenter = () => {
+        row2.onmouseenter = () => {
           if (parent === ctxMenu) {
-            if (opts.onHover) opts.onHover(row);
+            if (opts.onHover) opts.onHover(row2);
             else hideCtxSubmenu();
           }
         };
-        row.onclick = (ev) => {
+        row2.onclick = (ev) => {
           ev.stopPropagation();
-          if (opts.onClick) opts.onClick(row);
+          if (opts.onClick) opts.onClick(row2);
         };
       }
-      parent.appendChild(row);
-      return row;
+      parent.appendChild(row2);
+      return row2;
     }
     function addCtxSep(parent) {
       const sep = document.createElement("div");
@@ -6791,19 +7354,19 @@ ${state.ticker} @ ${price}`).then((r) => {
       if (!["trend", "infoline", "trendangle"].includes(s.tool)) return;
       ctx2.addRow(tr("lineEndsLabel"), (ctrl) => {
         const mkEndMenu = (key, isLeft) => {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "tvd-seg-btn";
-          btn.style.flex = "1";
+          const btn2 = document.createElement("button");
+          btn2.type = "button";
+          btn2.className = "tvd-seg-btn";
+          btn2.style.flex = "1";
           const normIcon = isLeft ? `<svg width="24" height="14" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="7" r="2.5"/><line x1="8.5" y1="7" x2="21" y2="7"/></svg>` : `<svg width="24" height="14" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="3" y1="7" x2="15.5" y2="7"/><circle cx="18" cy="7" r="2.5"/></svg>`;
           const arrIcon = isLeft ? `<svg width="24" height="14" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="6" y1="7" x2="21" y2="7"/><polyline points="10 3 5 7 10 11"/></svg>` : `<svg width="24" height="14" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="3" y1="7" x2="18" y2="7"/><polyline points="14 3 19 7 14 11"/></svg>`;
           const renderBtn = () => {
             const isArr = (s[key] || "normal") === "arrow";
-            btn.classList.toggle("active", isArr);
-            btn.innerHTML = isArr ? arrIcon : normIcon;
+            btn2.classList.toggle("active", isArr);
+            btn2.innerHTML = isArr ? arrIcon : normIcon;
           };
           renderBtn();
-          btn.onclick = (ev) => {
+          btn2.onclick = (ev) => {
             ev.stopPropagation();
             popover.innerHTML = "";
             for (const [val, lbl, ico] of [["normal", tr("endNormal"), normIcon], ["arrow", tr("endArrow"), arrIcon]]) {
@@ -6817,9 +7380,9 @@ ${state.ticker} @ ${price}`).then((r) => {
               };
               popover.appendChild(item);
             }
-            positionPopover(btn);
+            positionPopover(btn2);
           };
-          ctrl.appendChild(btn);
+          ctrl.appendChild(btn2);
         };
         mkEndMenu("leftEnd", true);
         mkEndMenu("rightEnd", false);
@@ -6835,21 +7398,21 @@ ${state.ticker} @ ${price}`).then((r) => {
       infoHdr.textContent = tr("infoHeader");
       ctx2.body.appendChild(infoHdr);
       ctx2.addRow(tr("statsLabel"), (ctrl) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "tvd-icon-select";
-        btn.style.flex = "1";
+        const btn2 = document.createElement("button");
+        btn2.type = "button";
+        btn2.className = "tvd-icon-select";
+        btn2.style.flex = "1";
         const updateStatsLbl = () => {
           const flds = s.statsFields || [];
-          btn.innerHTML = `<span>${flds.length ? `${flds.length} ${tr("statsSelected")}` : tr("statsHidden")}</span><span style="opacity:0.65;font-size:10px;">▾</span>`;
+          btn2.innerHTML = `<span>${flds.length ? `${flds.length} ${tr("statsSelected")}` : tr("statsHidden")}</span><span style="opacity:0.65;font-size:10px;">▾</span>`;
         };
         updateStatsLbl();
-        btn.onclick = (ev) => {
+        btn2.onclick = (ev) => {
           ev.stopPropagation();
           popover.innerHTML = "";
           for (const [fk, fl] of [["price", tr("statPrice")], ["percent", tr("statPercent")], ["bars", tr("statBars")], ["angle", tr("statAngle")]]) {
-            const row = document.createElement("label");
-            row.className = "tvd-menu-item";
+            const row2 = document.createElement("label");
+            row2.className = "tvd-menu-item";
             const cb = document.createElement("input");
             cb.type = "checkbox";
             cb.className = "tvd-checkbox";
@@ -6862,13 +7425,13 @@ ${state.ticker} @ ${price}`).then((r) => {
               s.showStats = s.statsFields.length > 0;
               updateStatsLbl();
             };
-            row.appendChild(cb);
-            row.appendChild(document.createTextNode(fl));
-            popover.appendChild(row);
+            row2.appendChild(cb);
+            row2.appendChild(document.createTextNode(fl));
+            popover.appendChild(row2);
           }
-          positionPopover(btn);
+          positionPopover(btn2);
         };
-        ctrl.appendChild(btn);
+        ctrl.appendChild(btn2);
       });
       ctx2.addRow(tr("statsPosLabel"), (ctrl) => {
         ctx2.addCustomSelect(
@@ -7964,15 +8527,15 @@ ${state.ticker} @ ${price}`).then((r) => {
     }
     function addLineWidthPicker(ctrl, curVal, onChange) {
       let val = Number(curVal || 2);
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "tvd-icon-select";
-      btn.style.minWidth = "72px";
+      const btn2 = document.createElement("button");
+      btn2.type = "button";
+      btn2.className = "tvd-icon-select";
+      btn2.style.minWidth = "72px";
       const renderBtn = () => {
-        btn.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;">${lineWidthIconSvg(val)}<span>${val}px</span></span><span style="opacity:0.65;font-size:10px;">▾</span>`;
+        btn2.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;">${lineWidthIconSvg(val)}<span>${val}px</span></span><span style="opacity:0.65;font-size:10px;">▾</span>`;
       };
       renderBtn();
-      btn.onclick = (ev) => {
+      btn2.onclick = (ev) => {
         ev.stopPropagation();
         popover.innerHTML = "";
         for (const w of [1, 2, 3, 4]) {
@@ -7989,21 +8552,21 @@ ${state.ticker} @ ${price}`).then((r) => {
           };
           popover.appendChild(it);
         }
-        positionPopover(btn);
+        positionPopover(btn2);
       };
-      ctrl.appendChild(btn);
+      ctrl.appendChild(btn2);
     }
     function addLineStylePicker(ctrl, curVal, onChange) {
       let val = curVal || "solid";
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "tvd-icon-select";
-      btn.style.minWidth = "56px";
+      const btn2 = document.createElement("button");
+      btn2.type = "button";
+      btn2.className = "tvd-icon-select";
+      btn2.style.minWidth = "56px";
       const renderBtn = () => {
-        btn.innerHTML = `<span style="display:inline-flex;align-items:center;">${lineStyleIconSvg(val)}</span><span style="opacity:0.65;font-size:10px;">▾</span>`;
+        btn2.innerHTML = `<span style="display:inline-flex;align-items:center;">${lineStyleIconSvg(val)}</span><span style="opacity:0.65;font-size:10px;">▾</span>`;
       };
       renderBtn();
-      btn.onclick = (ev) => {
+      btn2.onclick = (ev) => {
         ev.stopPropagation();
         popover.innerHTML = "";
         for (const [id, lbl] of [["solid", tr("solid")], ["dash", tr("dashed")], ["dot", tr("dotted")]]) {
@@ -8020,9 +8583,9 @@ ${state.ticker} @ ${price}`).then((r) => {
           };
           popover.appendChild(it);
         }
-        positionPopover(btn);
+        positionPopover(btn2);
       };
-      ctrl.appendChild(btn);
+      ctrl.appendChild(btn2);
     }
     const tooltipEl = document.createElement("div");
     tooltipEl.className = "tvd-tooltip";
@@ -8046,19 +8609,19 @@ ${state.ticker} @ ${price}`).then((r) => {
     }
     function addCustomSelect(ctrl, opts, value, onChange, extraCss) {
       let cur = value;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "tvd-icon-select";
-      btn.style.cssText = extraCss || "flex:1;min-width:90px;";
+      const btn2 = document.createElement("button");
+      btn2.type = "button";
+      btn2.className = "tvd-icon-select";
+      btn2.style.cssText = extraCss || "flex:1;min-width:90px;";
       const renderLbl = () => {
         const found = opts.find((o) => String(o.value) === String(cur)) || opts[0];
-        btn.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${found ? found.label : ""}</span><span style="opacity:0.65;font-size:10px;flex-shrink:0;">▾</span>`;
+        btn2.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${found ? found.label : ""}</span><span style="opacity:0.65;font-size:10px;flex-shrink:0;">▾</span>`;
       };
       renderLbl();
-      btn.onclick = (ev) => {
+      btn2.onclick = (ev) => {
         ev.stopPropagation();
         popover.innerHTML = "";
-        popover.style.minWidth = `${Math.max(120, btn.getBoundingClientRect().width)}px`;
+        popover.style.minWidth = `${Math.max(120, btn2.getBoundingClientRect().width)}px`;
         for (const o of opts) {
           const it = document.createElement("div");
           it.className = "tvd-menu-item" + (String(o.value) === String(cur) ? " active" : "");
@@ -8072,9 +8635,9 @@ ${state.ticker} @ ${price}`).then((r) => {
           };
           popover.appendChild(it);
         }
-        positionPopover(btn);
+        positionPopover(btn2);
       };
-      ctrl.appendChild(btn);
+      ctrl.appendChild(btn2);
     }
     function renderGlobalGeneralTab(helpers) {
       const { addSection, addRow, addCheck, addSelect } = helpers;
@@ -8136,16 +8699,16 @@ ${state.ticker} @ ${price}`).then((r) => {
       addSection(tr("secStrokeFill"));
       addRow(tr("lineLabel"), (ctrl) => {
         let curCol = state.config.color || "#2962ff";
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "tvd-swatch-btn";
+        const btn2 = document.createElement("button");
+        btn2.type = "button";
+        btn2.className = "tvd-swatch-btn";
         const box = document.createElement("span");
         box.className = "tvd-swatch";
         box.style.cssText = `width:100%;height:100%;background:${curCol};border-radius:4px;`;
-        btn.appendChild(box);
-        btn.onclick = (ev) => {
+        btn2.appendChild(box);
+        btn2.onclick = (ev) => {
           ev.stopPropagation();
-          showColorPopover(btn, curCol, state.config.lineOpacity, (c, op) => {
+          showColorPopover(btn2, curCol, state.config.lineOpacity, (c, op) => {
             curCol = c;
             box.style.background = c;
             state.config.color = c;
@@ -8153,7 +8716,7 @@ ${state.ticker} @ ${price}`).then((r) => {
             saveConfig();
           });
         };
-        ctrl.appendChild(btn);
+        ctrl.appendChild(btn2);
         addLineWidthPicker(ctrl, state.config.lineWidth || 2, (w) => {
           state.config.lineWidth = w;
           saveConfig();
@@ -8166,16 +8729,16 @@ ${state.ticker} @ ${price}`).then((r) => {
       addRow(tr("backgroundLabel"), (ctrl) => {
         let curCol = state.config.fillColor || "#2962ff";
         let curOp = state.config.fillOpacity ?? 0.2;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "tvd-swatch-btn";
+        const btn2 = document.createElement("button");
+        btn2.type = "button";
+        btn2.className = "tvd-swatch-btn";
         const box = document.createElement("span");
         box.className = "tvd-swatch";
         box.style.cssText = `width:100%;height:100%;background:${curCol};opacity:${curOp};border-radius:4px;`;
-        btn.appendChild(box);
-        btn.onclick = (ev) => {
+        btn2.appendChild(box);
+        btn2.onclick = (ev) => {
           ev.stopPropagation();
-          showColorPopover(btn, curCol, curOp, (c, op) => {
+          showColorPopover(btn2, curCol, curOp, (c, op) => {
             curCol = c;
             if (op !== void 0) curOp = op;
             box.style.background = c;
@@ -8185,27 +8748,27 @@ ${state.ticker} @ ${price}`).then((r) => {
             saveConfig();
           });
         };
-        ctrl.appendChild(btn);
+        ctrl.appendChild(btn2);
       });
       addRow(tr("textLabel"), (ctrl) => {
         let curCol = state.config.textColor || "#d1d4dc";
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "tvd-swatch-btn";
+        const btn2 = document.createElement("button");
+        btn2.type = "button";
+        btn2.className = "tvd-swatch-btn";
         const box = document.createElement("span");
         box.className = "tvd-swatch";
         box.style.cssText = `width:100%;height:100%;background:${curCol};border-radius:4px;`;
-        btn.appendChild(box);
-        btn.onclick = (ev) => {
+        btn2.appendChild(box);
+        btn2.onclick = (ev) => {
           ev.stopPropagation();
-          showColorPopover(btn, curCol, void 0, (c) => {
+          showColorPopover(btn2, curCol, void 0, (c) => {
             curCol = c;
             box.style.background = c;
             state.config.textColor = c;
             saveConfig();
           });
         };
-        ctrl.appendChild(btn);
+        ctrl.appendChild(btn2);
         addSelect(
           ctrl,
           [10, 11, 12, 14, 16, 18, 20, 24, 28, 32].map((sz) => ({ value: sz, label: `${sz}px` })),
@@ -8261,12 +8824,12 @@ ${state.ticker} @ ${price}`).then((r) => {
       };
       const addShortcutRow = (id, label, removable) => {
         addRow(label, (ctrl) => {
-          const btn = document.createElement("button");
-          btn.type = "button";
+          const btn2 = document.createElement("button");
+          btn2.type = "button";
           const isRec = modalCtx.recordingKey === id;
-          btn.className = "tvd-kbd" + (isRec ? " recording" : "");
-          btn.textContent = isRec ? tr("pressKeys") : state.config.shortcuts[id] || "—";
-          btn.onclick = () => {
+          btn2.className = "tvd-kbd" + (isRec ? " recording" : "");
+          btn2.textContent = isRec ? tr("pressKeys") : state.config.shortcuts[id] || "—";
+          btn2.onclick = () => {
             modalCtx.recordingKey = id;
             renderGlobalSettingsModal();
           };
@@ -8297,9 +8860,9 @@ ${state.ticker} @ ${price}`).then((r) => {
               renderGlobalSettingsModal();
             };
             window.addEventListener("keydown", onKey, true);
-            setTimeout(() => btn.focus(), 0);
+            setTimeout(() => btn2.focus(), 0);
           }
-          ctrl.appendChild(btn);
+          ctrl.appendChild(btn2);
           if (removable) {
             const rmBtn = document.createElement("button");
             rmBtn.type = "button";
@@ -8631,23 +9194,23 @@ ${state.ticker} @ ${price}`).then((r) => {
         { id: "data", label: tr("dataSync") }
       ];
       for (const ni of navItems) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "tvd-nav-item" + (modalCtx.tab === ni.id ? " active" : "");
-        btn.innerHTML = `<span style="display:inline-flex;align-items:center;opacity:0.85;">${navIcons[ni.id] || ""}</span><span>${ni.label}</span>`;
-        btn.onclick = () => {
+        const btn2 = document.createElement("button");
+        btn2.type = "button";
+        btn2.className = "tvd-nav-item" + (modalCtx.tab === ni.id ? " active" : "");
+        btn2.innerHTML = `<span style="display:inline-flex;align-items:center;opacity:0.85;">${navIcons[ni.id] || ""}</span><span>${ni.label}</span>`;
+        btn2.onclick = () => {
           modalCtx.tab = ni.id;
           modalCtx.recordingKey = null;
           renderGlobalSettingsModal();
         };
-        sidebar.appendChild(btn);
+        sidebar.appendChild(btn2);
       }
       split.appendChild(sidebar);
       const content = document.createElement("div");
       content.className = "tvd-content";
       const addRow = (labelText, buildCtrl, helpText) => {
-        const row = document.createElement("div");
-        row.className = "tvd-row";
+        const row2 = document.createElement("div");
+        row2.className = "tvd-row";
         const lbl = document.createElement("div");
         lbl.className = "tvd-row-label";
         const txt = document.createElement("span");
@@ -8657,9 +9220,9 @@ ${state.ticker} @ ${price}`).then((r) => {
         const ctrl = document.createElement("div");
         ctrl.className = "tvd-row-ctrl";
         buildCtrl(ctrl);
-        row.appendChild(lbl);
-        row.appendChild(ctrl);
-        content.appendChild(row);
+        row2.appendChild(lbl);
+        row2.appendChild(ctrl);
+        content.appendChild(row2);
       };
       const addSection = (titleText) => {
         const sec = document.createElement("div");
@@ -8824,8 +9387,8 @@ ${state.ticker} @ ${price}`).then((r) => {
       const body = document.createElement("div");
       body.className = "tvd-modal-body";
       const addRow = (labelText, buildCtrl, helpText) => {
-        const row = document.createElement("div");
-        row.className = "tvd-row";
+        const row2 = document.createElement("div");
+        row2.className = "tvd-row";
         const lbl = document.createElement("div");
         lbl.className = "tvd-row-label";
         const txt = document.createElement("span");
@@ -8835,23 +9398,23 @@ ${state.ticker} @ ${price}`).then((r) => {
         const ctrl = document.createElement("div");
         ctrl.className = "tvd-row-ctrl";
         buildCtrl(ctrl);
-        row.appendChild(lbl);
-        row.appendChild(ctrl);
-        body.appendChild(row);
+        row2.appendChild(lbl);
+        row2.appendChild(ctrl);
+        body.appendChild(row2);
       };
       const addColorInput = (ctrl, colorVal, opVal, onUpdate) => {
         let curCol = colorVal || "#2962ff";
         let curOp = opVal;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "tvd-swatch-btn";
+        const btn2 = document.createElement("button");
+        btn2.type = "button";
+        btn2.className = "tvd-swatch-btn";
         const box = document.createElement("span");
         box.className = "tvd-swatch";
         box.style.cssText = `width:100%;height:100%;background:${curCol};opacity:${curOp ?? 1};border-radius:4px;`;
-        btn.appendChild(box);
-        btn.onclick = (ev) => {
+        btn2.appendChild(box);
+        btn2.onclick = (ev) => {
           ev.stopPropagation();
-          showColorPopover(btn, curCol, curOp ?? 1, (c, op) => {
+          showColorPopover(btn2, curCol, curOp ?? 1, (c, op) => {
             curCol = c;
             curOp = op;
             box.style.background = c;
@@ -8859,7 +9422,7 @@ ${state.ticker} @ ${price}`).then((r) => {
             onUpdate(c, op);
           });
         };
-        ctrl.appendChild(btn);
+        ctrl.appendChild(btn2);
       };
       const addCheckRow = (labelText, checked, onChange, helpText) => {
         addRow(labelText, (ctrl) => {
@@ -8897,21 +9460,21 @@ ${state.ticker} @ ${price}`).then((r) => {
       };
       const addExtendRow = () => {
         addRow(tr("extendLabel"), (ctrl) => {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "tvd-icon-select";
-          btn.style.flex = "1";
+          const btn2 = document.createElement("button");
+          btn2.type = "button";
+          btn2.className = "tvd-icon-select";
+          btn2.style.flex = "1";
           const updateExtLabel = () => {
             const l = !!target.extendLeft, r = !!target.extendRight;
-            btn.innerHTML = `<span>${l && r ? tr("extendBoth") : l ? tr("extendLeft") : r ? tr("extendRight") : tr("dontExtend")}</span><span style="opacity:0.65;font-size:10px;">▾</span>`;
+            btn2.innerHTML = `<span>${l && r ? tr("extendBoth") : l ? tr("extendLeft") : r ? tr("extendRight") : tr("dontExtend")}</span><span style="opacity:0.65;font-size:10px;">▾</span>`;
           };
           updateExtLabel();
-          btn.onclick = (ev) => {
+          btn2.onclick = (ev) => {
             ev.stopPropagation();
             popover.innerHTML = "";
             for (const [k, lbl] of [["extendLeft", tr("extendLeftLine")], ["extendRight", tr("extendRightLine")]]) {
-              const row = document.createElement("label");
-              row.className = "tvd-menu-item";
+              const row2 = document.createElement("label");
+              row2.className = "tvd-menu-item";
               const cb = document.createElement("input");
               cb.type = "checkbox";
               cb.className = "tvd-checkbox";
@@ -8920,13 +9483,13 @@ ${state.ticker} @ ${price}`).then((r) => {
                 target[k] = cb.checked;
                 updateExtLabel();
               };
-              row.appendChild(cb);
-              row.appendChild(document.createTextNode(lbl));
-              popover.appendChild(row);
+              row2.appendChild(cb);
+              row2.appendChild(document.createTextNode(lbl));
+              popover.appendChild(row2);
             }
-            positionPopover(btn);
+            positionPopover(btn2);
           };
-          ctrl.appendChild(btn);
+          ctrl.appendChild(btn2);
         });
       };
       const addBackgroundRow = () => {
@@ -9324,8 +9887,8 @@ ${state.ticker} @ ${price}`).then((r) => {
             const listWrap = document.createElement("div");
             listWrap.style.cssText = "display:flex;flex-direction:column;gap:5px;max-height:110px;overflow-y:auto;";
             peers.forEach((p) => {
-              const row = document.createElement("div");
-              row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px;border-radius:8px;background:var(--tvd-bg-input);border:1px solid var(--tvd-border);font-size:11px;";
+              const row2 = document.createElement("div");
+              row2.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px;border-radius:8px;background:var(--tvd-bg-input);border:1px solid var(--tvd-border);font-size:11px;";
               const leftP = document.createElement("span");
               leftP.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tvd-text-strong);";
               leftP.textContent = `${p.label || "Device"}${p.isSelf ? ` (${tr("qrYouTag")})` : ""}`;
@@ -9357,9 +9920,9 @@ ${state.ticker} @ ${price}`).then((r) => {
                 rightP.appendChild(toggleBtn);
                 rightP.appendChild(kickBtn);
               }
-              row.appendChild(leftP);
-              row.appendChild(rightP);
-              listWrap.appendChild(row);
+              row2.appendChild(leftP);
+              row2.appendChild(rightP);
+              listWrap.appendChild(row2);
             });
             secBox.appendChild(listWrap);
           }
@@ -9608,12 +10171,12 @@ ${state.ticker} @ ${price}`).then((r) => {
         for (let i = shapes.length - 1; i >= 0; i--) {
           const s = shapes[i];
           const isSel = s.id === state.selectedId || state.selectedIds.has(s.id);
-          const row = document.createElement("div");
-          row.className = "tvd-tree-row" + (isSel ? " selected" : "") + (s.hidden ? " is-hidden" : "");
+          const row2 = document.createElement("div");
+          row2.className = "tvd-tree-row" + (isSel ? " selected" : "") + (s.hidden ? " is-hidden" : "");
           const ico = document.createElement("span");
           ico.style.cssText = `width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:${s.color || state.config.color};`;
           ico.innerHTML = typeof getToolIconSvg === "function" ? getToolIconSvg(s.tool) : "";
-          row.appendChild(ico);
+          row2.appendChild(ico);
           const nameEl = document.createElement("div");
           nameEl.className = "tvd-tree-name";
           nameEl.textContent = trTool(s.tool);
@@ -9624,7 +10187,7 @@ ${state.ticker} @ ${price}`).then((r) => {
             sub.textContent = snippet.length > 22 ? `${snippet.slice(0, 22)}...` : snippet;
             nameEl.appendChild(sub);
           }
-          row.appendChild(nameEl);
+          row2.appendChild(nameEl);
           const acts = document.createElement("div");
           acts.className = "tvd-tree-acts";
           const mkAct = (svgHtml, tip, disabled, onClick, isDanger) => {
@@ -9681,8 +10244,8 @@ ${state.ticker} @ ${price}`).then((r) => {
             refreshPropBar();
             renderObjectTreeModal();
           }, true));
-          row.appendChild(acts);
-          row.onclick = (ev) => {
+          row2.appendChild(acts);
+          row2.onclick = (ev) => {
             if (s.hidden) return;
             if (ev.ctrlKey || ev.metaKey) {
               if (state.selectedIds.has(s.id)) {
@@ -9698,7 +10261,7 @@ ${state.ticker} @ ${price}`).then((r) => {
             refreshPropBar();
             renderObjectTreeModal();
           };
-          list.appendChild(row);
+          list.appendChild(row2);
         }
         body.appendChild(list);
       }
@@ -9764,7 +10327,8 @@ ${state.ticker} @ ${price}`).then((r) => {
         sound: existing.sound || "beep",
         browserNotif: !!existing.browserNotif,
         webhookUrl: existing.webhookUrl || "",
-        telegram: existing.telegram !== false
+        telegram: existing.telegram !== false,
+        x: existing.x ? JSON.parse(JSON.stringify(existing.x)) : void 0
       };
       modal.className = "tvd-modal";
       modal.innerHTML = "";
@@ -9788,8 +10352,8 @@ ${state.ticker} @ ${price}`).then((r) => {
       body.className = "tvd-modal-body";
       body.style.paddingTop = "10px";
       const addField = (labelText, buildCtrl) => {
-        const row = document.createElement("div");
-        row.className = "tvd-row";
+        const row2 = document.createElement("div");
+        row2.className = "tvd-row";
         const lbl = document.createElement("div");
         lbl.className = "tvd-row-lbl";
         lbl.textContent = labelText;
@@ -9798,9 +10362,9 @@ ${state.ticker} @ ${price}`).then((r) => {
         ctrl.style.flex = "1";
         ctrl.style.justifyContent = "flex-end";
         buildCtrl(ctrl);
-        row.appendChild(lbl);
-        row.appendChild(ctrl);
-        body.appendChild(row);
+        row2.appendChild(lbl);
+        row2.appendChild(ctrl);
+        body.appendChild(row2);
       };
       const condOpts = isChannel ? [
         { value: "entering", label: tr("alertCondEntering") },
@@ -9859,8 +10423,8 @@ ${state.ticker} @ ${price}`).then((r) => {
       notifHdr.textContent = tr("alertNotifications");
       body.appendChild(notifHdr);
       const addChk = (label, checked, onChange, extraBuilder) => {
-        const row = document.createElement("div");
-        row.className = "tvd-row";
+        const row2 = document.createElement("div");
+        row2.className = "tvd-row";
         const lblWrap = document.createElement("label");
         lblWrap.style.cssText = "display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;color:var(--tvd-text);";
         const cb = document.createElement("input");
@@ -9872,14 +10436,14 @@ ${state.ticker} @ ${price}`).then((r) => {
         sp.textContent = label;
         lblWrap.appendChild(cb);
         lblWrap.appendChild(sp);
-        row.appendChild(lblWrap);
+        row2.appendChild(lblWrap);
         if (extraBuilder) {
           const right2 = document.createElement("div");
           right2.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
           extraBuilder(right2);
-          row.appendChild(right2);
+          row2.appendChild(right2);
         }
-        body.appendChild(row);
+        body.appendChild(row2);
       };
       addChk(tr("alertShowPopup"), draft.showPopup, (v) => {
         draft.showPopup = v;
@@ -9933,6 +10497,7 @@ ${state.ticker} @ ${price}`).then((r) => {
         };
         ctrl.appendChild(wh);
       });
+      if (feat("alertsMulti")) renderAlertExtras(body, draft, shape, addField);
       modal.appendChild(body);
       const ftr = document.createElement("div");
       ftr.className = "tvd-modal-footer";
@@ -13833,12 +14398,12 @@ ${state.ticker} @ ${price}`).then((r) => {
       }
       ctx.restore();
     }
-    function mapTvControl(el, clientX) {
-      if (!el || typeof el.closest !== "function") return null;
-      if (!el.closest('[data-name="menu-inner"], [role="menu"]')) {
-        if (el.closest('[data-name="arrow"], [data-role="arrow"], [class*="arrow" i], [class*="Arrow"]')) return null;
+    function mapTvControl(el2, clientX) {
+      if (!el2 || typeof el2.closest !== "function") return null;
+      if (!el2.closest('[data-name="menu-inner"], [role="menu"]')) {
+        if (el2.closest('[data-name="arrow"], [data-role="arrow"], [class*="arrow" i], [class*="Arrow"]')) return null;
       }
-      if (el.closest('[data-name="menu-inner"], [role="menu"]') && el.closest('[class*="favorite" i], [class*="star" i]')) {
+      if (el2.closest('[data-name="menu-inner"], [role="menu"]') && el2.closest('[class*="favorite" i], [class*="star" i]')) {
         if (typeof syncTvFavorites === "function") {
           setTimeout(() => {
             if (syncTvFavorites() && typeof refreshFavBar === "function") refreshFavBar();
@@ -13846,31 +14411,31 @@ ${state.ticker} @ ${price}`).then((r) => {
         }
         return null;
       }
-      const btn = el.closest('button, [role="button"], [role="menuitem"], [data-name^="LineTool"]') || el.closest("[data-name]");
-      if (!btn) return null;
-      const leftToolbar = btn.closest('[data-name="left-toolbar"], .layout__area--left, [class*="drawingToolbar"]');
+      const btn2 = el2.closest('button, [role="button"], [role="menuitem"], [data-name^="LineTool"]') || el2.closest("[data-name]");
+      if (!btn2) return null;
+      const leftToolbar = btn2.closest('[data-name="left-toolbar"], .layout__area--left, [class*="drawingToolbar"]');
       const inLeftToolbar = leftToolbar !== null;
-      const inPopupOrFav = btn.closest('[class*="floating-toolbar" i], [class*="favorite" i], [data-name="favorite-drawings-toolbar"], [data-name="menu-inner"], [role="menu"], [class*="menuWrap"]') !== null;
+      const inPopupOrFav = btn2.closest('[class*="floating-toolbar" i], [class*="favorite" i], [data-name="favorite-drawings-toolbar"], [data-name="menu-inner"], [role="menu"], [class*="menuWrap"]') !== null;
       if (!inLeftToolbar && !inPopupOrFav) return null;
       if (inLeftToolbar && typeof clientX === "number") {
-        const r = btn.getBoundingClientRect();
+        const r = btn2.getBoundingClientRect();
         if (r.width <= 18 || r.width > 20 && clientX >= r.right - 14) return null;
         const ltRect = leftToolbar.getBoundingClientRect();
         if (clientX >= ltRect.right - 12) return null;
       }
-      const namedEl = el.closest("[data-name]") || btn.querySelector("[data-name]");
-      const labeledEl = el.closest("[aria-label], [data-tooltip], [title]") || btn.querySelector("[aria-label], [data-tooltip], [title]");
+      const namedEl = el2.closest("[data-name]") || btn2.querySelector("[data-name]");
+      const labeledEl = el2.closest("[aria-label], [data-tooltip], [title]") || btn2.querySelector("[aria-label], [data-tooltip], [title]");
       const candidates = [
-        btn.getAttribute("aria-label"),
-        btn.getAttribute("data-tooltip"),
-        btn.getAttribute("title"),
+        btn2.getAttribute("aria-label"),
+        btn2.getAttribute("data-tooltip"),
+        btn2.getAttribute("title"),
         labeledEl && labeledEl.getAttribute("aria-label"),
         labeledEl && labeledEl.getAttribute("data-tooltip"),
         labeledEl && labeledEl.getAttribute("title"),
-        namedEl && namedEl !== btn && namedEl.getAttribute("data-name"),
-        btn.getAttribute("data-name")
+        namedEl && namedEl !== btn2 && namedEl.getAttribute("data-name"),
+        btn2.getAttribute("data-name")
       ].filter(Boolean);
-      if (btn.textContent) candidates.push(btn.textContent);
+      if (btn2.textContent) candidates.push(btn2.textContent);
       const attrs = candidates.join(" ").toLowerCase().replace(/[_-]+/g, " ");
       if (attrs.includes("stay-in-drawing") || attrs.includes("stay in drawing") || attrs.includes("keep drawing") || attrs.includes("drawginmode")) return { action: "stay" };
       if (attrs.includes("strong-magnet") || attrs.includes("strong magnet")) return { action: "magnetStrong" };
@@ -14216,9 +14781,9 @@ ${state.ticker} @ ${price}`).then((r) => {
     function isTvSidebarToggleAt(clientX, clientY) {
       if (clientX > chartRect.left + 28) return false;
       const els = document.elementsFromPoint(clientX, clientY);
-      for (const el of els) {
-        if (!el || el === overlay || el === axisOverlay || !el.closest || isUiTarget(el)) continue;
-        if (el.closest(
+      for (const el2 of els) {
+        if (!el2 || el2 === overlay || el2 === axisOverlay || !el2.closest || isUiTarget(el2)) continue;
+        if (el2.closest(
           '[class*="toggleButton" i], [data-name*="toggle-left" i], [aria-label*="drawing toolbar" i], [data-tooltip*="drawing toolbar" i], [data-name="left-toolbar"], .layout__area--left, [class*="drawingToolbar" i]'
         )) {
           return true;
@@ -15061,6 +15626,11 @@ ${state.ticker} @ ${price}`).then((r) => {
         const sc = state.config.shortcuts || DEFAULT_SHORTCUTS;
         const combo = formatShortcutCombo(e);
         const matchSc = (id) => combo && sc[id] && combo.toLowerCase() === sc[id].toLowerCase();
+        if (!state.nativeTvMode && handleFeatureKeydown(e, combo)) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
         if (matchSc("toggleMode")) {
           e.preventDefault();
           e.stopImmediatePropagation();
@@ -15439,11 +16009,11 @@ ${state.ticker} @ ${price}`).then((r) => {
       } catch {
       }
     }
-    function hideTvAdElement(el) {
-      if (!el || el.closest("#tvd-root, [class*='tvd-'], [id^='tvd-']") || el.id && el.id.startsWith("tvd-")) return;
-      const closeBtn = el.querySelector('button[data-name="close"], button[aria-label="Close" i], [data-role="close-button"], [class*="close" i]');
+    function hideTvAdElement(el2) {
+      if (!el2 || el2.closest("#tvd-root, [class*='tvd-'], [id^='tvd-']") || el2.id && el2.id.startsWith("tvd-")) return;
+      const closeBtn = el2.querySelector('button[data-name="close"], button[aria-label="Close" i], [data-role="close-button"], [class*="close" i]');
       if (closeBtn && typeof closeBtn.click === "function") closeBtn.click();
-      let target = el;
+      let target = el2;
       for (let depth = 0; depth < 6; depth++) {
         const p = target.parentElement;
         if (!p || p === document.body || p === document.documentElement) break;
@@ -15453,24 +16023,24 @@ ${state.ticker} @ ${price}`).then((r) => {
         target = p;
       }
       target.style.setProperty("display", "none", "important");
-      el.style.setProperty("display", "none", "important");
+      el2.style.setProperty("display", "none", "important");
     }
     function dismissTvPopupsAndAds() {
       if (state.config.blockTvAds === false) return;
       syncTvPaywallFlag(true);
       const nodes = document.querySelectorAll('[role="dialog"], [data-dialog-name], [data-name*="dialog" i], [data-role="toast-container"] > *, [class*="toast" i], [class*="promo" i], [class*="banner" i], [class*="adBadge" i], [class*="ad-badge" i]');
-      for (const el of nodes) {
-        if (el.closest("#tvd-root, [class*='tvd-'], [id^='tvd-']") || el.id && el.id.startsWith("tvd-")) continue;
-        const dn = (el.getAttribute("data-dialog-name") || el.getAttribute("data-name") || "").toLowerCase();
+      for (const el2 of nodes) {
+        if (el2.closest("#tvd-root, [class*='tvd-'], [id^='tvd-']") || el2.id && el2.id.startsWith("tvd-")) continue;
+        const dn = (el2.getAttribute("data-dialog-name") || el2.getAttribute("data-name") || "").toLowerCase();
         if (TV_SAFE_DIALOGS.has(dn)) continue;
         const isPromoAttr = /gopro|go-pro|trial|promo|upgrade|paywall|paid-only|black-friday|cyber-monday|special-offer|upsell|toast-ad/.test(dn);
-        const hasPromoLink = !!el.querySelector('a[href*="/pricing"], a[href*="/gopro"], a[href*="/black-friday"], a[href*="/cyber-monday"]');
-        const hasAdIframe = !!el.querySelector('iframe[src*="doubleclick"], iframe[src*="googlesyndication"], iframe[src*="adservice"], iframe[id*="google_ads"], iframe[title*="ad" i]');
-        const rawTxt = (el.textContent || "").trim();
-        const isToast = el.matches('[data-role="toast-container"] > *, [class*="toast" i]');
+        const hasPromoLink = !!el2.querySelector('a[href*="/pricing"], a[href*="/gopro"], a[href*="/black-friday"], a[href*="/cyber-monday"]');
+        const hasAdIframe = !!el2.querySelector('iframe[src*="doubleclick"], iframe[src*="googlesyndication"], iframe[src*="adservice"], iframe[id*="google_ads"], iframe[title*="ad" i]');
+        const rawTxt = (el2.textContent || "").trim();
+        const isToast = el2.matches('[data-role="toast-container"] > *, [class*="toast" i]');
         let isEmptyAdToast = false;
-        if (isToast && rawTxt.length <= 3 && el.querySelector('button, [role="button"], [class*="close" i]')) {
-          const r = el.getBoundingClientRect();
+        if (isToast && rawTxt.length <= 3 && el2.querySelector('button, [role="button"], [class*="close" i]')) {
+          const r = el2.getBoundingClientRect();
           if (r.width >= 140 && r.height >= 50) isEmptyAdToast = true;
         }
         let isPromoText = false;
@@ -15481,7 +16051,7 @@ ${state.ticker} @ ${price}`).then((r) => {
           }
         }
         if (!isPromoAttr && !hasPromoLink && !hasAdIframe && !isEmptyAdToast && !isPromoText) continue;
-        hideTvAdElement(el);
+        hideTvAdElement(el2);
       }
       try {
         const snap = document.evaluate(
@@ -15578,7 +16148,9 @@ ${state.ticker} @ ${price}`).then((r) => {
       dismissTvPopupsAndAds();
       const t = detectTicker();
       if (t !== state.ticker) {
+        const prevTicker = state.ticker;
         state.ticker = t;
+        onFeatureTickerChange(prevTicker, t);
         state.selectedId = null;
         if (typeof syncState !== "undefined" && syncState.active && syncState.ticker && typeof sameTicker === "function" && sameTicker(t, syncState.ticker) && t !== syncState.ticker && Array.isArray(state.db[syncState.ticker])) {
           state.db[t] = state.db[syncState.ticker];
@@ -15593,8 +16165,8 @@ ${state.ticker} @ ${price}`).then((r) => {
         if (bg && typeof bg === "string") return bg;
       } catch {
       }
-      const el = document.querySelector(".layout__area--center") || document.body;
-      const c = getComputedStyle(el).backgroundColor;
+      const el2 = document.querySelector(".layout__area--center") || document.body;
+      const c = getComputedStyle(el2).backgroundColor;
       return c && c !== "rgba(0, 0, 0, 0)" && c !== "transparent" ? c : "#131722";
     }
     function drawReplayMask() {
@@ -15697,6 +16269,7 @@ ${state.ticker} @ ${price}`).then((r) => {
         if (!isShapeVisible(s, frameRes)) continue;
         drawShape(s, s.id === state.selectedId || state.selectedIds.has(s.id), s.id === state.hoverId);
       }
+      runFeatureFrame(frameTv);
       if (state.magnetSnap) {
         ctx.save();
         ctx.beginPath();
@@ -16002,6 +16575,780 @@ ${state.ticker} @ ${price}`).then((r) => {
       );
       window.addEventListener("touchcancel", cancelTouchSession, { capture: true });
     })();
+    const ALERT_HISTORY_KEY = "nll_alert_history_v1";
+    const ALERT_SEEN_KEY = "nll_alert_seen_v1";
+    const AM_DEFAULTS = {
+      catchUp: "notify",
+      // notify | log | ignore
+      showNote: true,
+      channels: {
+        info: { popup: true, sound: false, telegram: false, browser: false },
+        important: { popup: true, sound: true, telegram: true, browser: false },
+        critical: { popup: true, sound: true, telegram: true, browser: true }
+      }
+    };
+    function amCfg() {
+      return featCfg("alertsMulti", AM_DEFAULTS);
+    }
+    function loadJsonLS(key, def) {
+      try {
+        const v = JSON.parse(localStorage.getItem(key) || "null");
+        return v == null ? def : v;
+      } catch {
+        return def;
+      }
+    }
+    function saveJsonLS(key, v) {
+      try {
+        localStorage.setItem(key, JSON.stringify(v));
+      } catch {
+      }
+    }
+    let alertHistory = loadJsonLS(ALERT_HISTORY_KEY, []);
+    const lastSeenBarTime = loadJsonLS(ALERT_SEEN_KEY, {});
+    function recordAlertHistory(entry) {
+      alertHistory.push(entry);
+      if (alertHistory.length > 1e3) alertHistory = alertHistory.slice(-1e3);
+      saveJsonLS(ALERT_HISTORY_KEY, alertHistory);
+    }
+    function hhmmNow(d) {
+      return d.getHours() * 60 + d.getMinutes();
+    }
+    function inWindow(minNow, from, to) {
+      const f = hhmmToMin(from), t = hhmmToMin(to);
+      if (f == null || t == null || f === t) return false;
+      return f < t ? minNow >= f && minNow < t : minNow >= f || minNow < t;
+    }
+    function activeSessionConfig() {
+      for (const list of Object.values(state.db || {})) {
+        if (!Array.isArray(list)) continue;
+        const s = list.find((x) => x && x.tool === "sessions");
+        if (s) return { sessions: s.sessions || DEFAULT_SESSIONS, tz: s.sessTz || "America/New_York" };
+      }
+      return { sessions: DEFAULT_SESSIONS, tz: "America/New_York" };
+    }
+    function currentSessionKeys(nowMs) {
+      const { sessions, tz } = activeSessionConfig();
+      const { minutes } = tzParts(nowMs / 1e3, tz);
+      const out = [];
+      for (const s of sessions) {
+        const a = hhmmToMin(s.start), b = hhmmToMin(s.end);
+        if (a == null || b == null || a === b) continue;
+        const inside = a < b ? minutes >= a && minutes < b : minutes >= a || minutes < b;
+        if (inside) out.push(s.key);
+      }
+      return out;
+    }
+    function alertGate(x, ctx2) {
+      if (!x) return { allow: true, quiet: false };
+      if (x.expireAt && ctx2.nowMs > x.expireAt) return { allow: false, reason: "expired" };
+      if (Array.isArray(x.weekdays) && x.weekdays.length && !x.weekdays.includes(ctx2.weekday)) return { allow: false, reason: "weekday" };
+      if (Array.isArray(x.sessions) && x.sessions.length && !x.sessions.some((k) => ctx2.sessionKeys.includes(k))) return { allow: false, reason: "session" };
+      if (x.cooldownMin > 0 && ctx2.lastFireMs && ctx2.nowMs - ctx2.lastFireMs < x.cooldownMin * 6e4) return { allow: false, reason: "cooldown" };
+      if (x.maxPerDay > 0 && ctx2.firesToday >= x.maxPerDay) return { allow: false, reason: "maxPerDay" };
+      if (x.requiresId) {
+        const win = (x.requiresWithinMin > 0 ? x.requiresWithinMin : 60) * 6e4;
+        if (!ctx2.requiredLastFireMs || ctx2.nowMs - ctx2.requiredLastFireMs > win) return { allow: false, reason: "chain" };
+      }
+      const quiet = !!(x.quietFrom && x.quietTo && inWindow(ctx2.minuteOfDay, x.quietFrom, x.quietTo));
+      return { allow: true, quiet };
+    }
+    function lastFireOf(shapeId) {
+      for (let i = alertHistory.length - 1; i >= 0; i--) if (alertHistory[i].shapeId === shapeId && !alertHistory[i].blocked) return alertHistory[i].ms;
+      return 0;
+    }
+    function firesTodayOf(shapeId, nowMs) {
+      const d0 = new Date(nowMs);
+      d0.setHours(0, 0, 0, 0);
+      return alertHistory.filter((h) => h.shapeId === shapeId && !h.blocked && h.ms >= d0.getTime()).length;
+    }
+    function alertsMultiBeforeFire(shape, nowMs) {
+      const x = shape.alert && shape.alert.x;
+      const d = new Date(nowMs);
+      const res = alertGate(x, {
+        nowMs,
+        firesToday: firesTodayOf(shape.id, nowMs),
+        lastFireMs: lastFireOf(shape.id),
+        sessionKeys: x && x.sessions && x.sessions.length ? currentSessionKeys(nowMs) : [],
+        weekday: d.getDay(),
+        minuteOfDay: hhmmNow(d),
+        requiredLastFireMs: x && x.requiresId ? lastFireOf(x.requiresId) : 0
+      });
+      if (!res.allow && res.reason === "expired" && shape.alert.enabled) {
+        shape.alert.enabled = false;
+        saveDb();
+      }
+      return res;
+    }
+    function formatAlertTemplate(tpl, vars) {
+      return String(tpl || "").replace(/\{(\w+)\}/g, (m, k) => vars[k] != null ? String(vars[k]) : m);
+    }
+    function alertChannels(shape, quiet) {
+      const al = shape.alert || {};
+      const x = al.x || {};
+      let ch = { popup: al.showPopup !== false, sound: al.playSound !== false, telegram: al.telegram !== false, browser: !!al.browserNotif };
+      if (x.severity && amCfg().channels[x.severity]) ch = Object.assign({}, amCfg().channels[x.severity]);
+      if (quiet) ch = { popup: ch.popup, sound: false, telegram: false, browser: false };
+      return ch;
+    }
+    function alertsMultiAfterFire(shape, price, detail, nowMs, quiet) {
+      const al = shape.alert || {};
+      const x = al.x || {};
+      const vars = { symbol: state.ticker, price, level: detail || "", tf: getCurrentResolution(), time: fmtTime(nowMs / 1e3, true), name: al.name || "", tool: trTool(shape.tool) };
+      const text = x.template ? formatAlertTemplate(x.template, vars) : `${al.name || state.ticker} ${detail ? "· " + detail : ""}`.trim();
+      recordAlertHistory({ ms: nowMs, ticker: state.ticker, shapeId: shape.id, tool: shape.tool, name: al.name || "", price, detail: detail || "", severity: x.severity || "", quiet: !!quiet, text });
+      if (x.telegramPhoto && !quiet && typeof telegramTarget === "function" && telegramTarget() && alertChannels(shape, quiet).telegram) {
+        runLauncherAction({
+          action: "journal",
+          clip: journalClip(),
+          file_stem: `alert ${fmtTime(nowMs / 1e3, true).replace(/:/g, "-")} ${state.ticker}`,
+          markdown: "",
+          save: false,
+          caption: `🔔 ${text}
+${state.ticker} @ ${price}`,
+          telegram: telegramTarget()
+        }, 45e3);
+      }
+      return text;
+    }
+    const holdState = /* @__PURE__ */ new Map();
+    function alertsMultiEvaluate(s, curPrice, prevClose, hasClosedBar, curTime, lastIdx, now) {
+      const x = s.alert && s.alert.x;
+      if (!x || !x.cond) return false;
+      const bounds = getShapeAlertBoundsAtTime(s, curTime);
+      if (!bounds) return true;
+      const levels = bounds.type === "levels" ? bounds.levels.map((l) => ({ price: l.price, label: l.label })) : bounds.type === "line" ? [{ price: bounds.price, label: "" }] : [{ price: bounds.min, label: "min" }, { price: bounds.max, label: "max" }];
+      if (x.cond === "touch") {
+        const tick = tickSizeFor({}, getSymbolSpec());
+        const tol = Math.max(1, x.tolTicks || 0) * tick;
+        const hit = levels.find((l) => Math.abs(curPrice - l.price) <= tol);
+        if (hit) fireShapeAlert(s, curPrice, lastIdx, now, hit.label || "touch");
+        return true;
+      }
+      if ((x.cond === "hold_above" || x.cond === "hold_below") && hasClosedBar && Number.isFinite(prevClose)) {
+        const n = Math.max(1, x.holdBars || 2);
+        const ok = levels.some((l) => x.cond === "hold_above" ? prevClose > l.price : prevClose < l.price);
+        const c = ok ? (holdState.get(s.id) || 0) + 1 : 0;
+        holdState.set(s.id, c);
+        if (c === n) fireShapeAlert(s, prevClose, lastIdx - 1, now, `${n} ${tr("amBars")}`);
+      }
+      return true;
+    }
+    let catchUpPending = null;
+    function rememberLastBar(tv) {
+      try {
+        const bars = tv.series.bars();
+        const v = bars.valueAt(bars.lastIndex());
+        if (v && state.ticker) lastSeenBarTime[state.ticker] = v[0];
+      } catch {
+      }
+    }
+    tickerHooks.push((prev, next) => {
+      if (!feat("alertsMulti")) return;
+      saveJsonLS(ALERT_SEEN_KEY, lastSeenBarTime);
+      catchUpPending = { ticker: next, since: lastSeenBarTime[next] || 0, at: Date.now() };
+    });
+    function findMissedAlerts(shapes, bars, since) {
+      const out = [];
+      for (const s of shapes) {
+        const al = s.alert;
+        if (!al || !al.enabled || !isAlertSupportedTool(s.tool)) continue;
+        let prev = null;
+        let prevInside = null;
+        for (const b of bars) {
+          if (b.t <= since) {
+            prev = b.c;
+            continue;
+          }
+          if (prev == null) {
+            prev = b.c;
+            continue;
+          }
+          const bounds = getShapeAlertBoundsAtTime(s, b.t);
+          const res = checkAlertCondition(al.condition, bounds, b.c, prev, prevInside);
+          if (bounds && bounds.type === "range" && prevInside === null) prevInside = prev >= bounds.min && prev <= bounds.max;
+          if (res.matched) {
+            out.push({ shape: s, price: b.c, time: b.t, detail: res.detail || "" });
+            break;
+          }
+          prevInside = res.inside;
+          prev = b.c;
+        }
+      }
+      return out;
+    }
+    function runCatchUp(tv) {
+      if (!catchUpPending || catchUpPending.ticker !== state.ticker) return;
+      if (Date.now() - catchUpPending.at < 1500) return;
+      const since = catchUpPending.since;
+      catchUpPending = null;
+      const mode = amCfg().catchUp;
+      if (!since || mode === "ignore") return;
+      let bars = [];
+      try {
+        const b = tv.series.bars();
+        bars = readBars(tv, Math.max(b.firstIndex(), b.lastIndex() - 5e3), b.lastIndex() - 1);
+      } catch {
+        return;
+      }
+      for (const m of findMissedAlerts(getShapes(), bars, since)) {
+        const detail = `${tr("amCatchUp")} ${fmtTime(m.time)}${m.detail ? " · " + m.detail : ""}`;
+        if (mode === "notify") fireShapeAlert(m.shape, m.price, -1, Date.now(), detail);
+        else recordAlertHistory({ ms: Date.now(), ticker: state.ticker, shapeId: m.shape.id, tool: m.shape.tool, name: m.shape.alert && m.shape.alert.name || "", price: m.price, detail, severity: "", quiet: true, text: detail });
+      }
+    }
+    frameHooks.push((tv) => {
+      if (!feat("alertsMulti") || !tv) return;
+      rememberLastBar(tv);
+      runCatchUp(tv);
+    });
+    setInterval(() => {
+      if (feat("alertsMulti")) saveJsonLS(ALERT_SEEN_KEY, lastSeenBarTime);
+    }, 3e4);
+    function renderAlertExtras(body, draft, shape, addField) {
+      draft.x = Object.assign({}, draft.x || {});
+      const x = draft.x;
+      if (amCfg().showNote) {
+        body.appendChild(el("div", "font-size:11.5px;color:#f0b90b;margin:8px 0 4px;line-height:1.45;", feat("backgroundPrices") ? tr("amNoteBg") : tr("amNote")));
+      }
+      body.appendChild(el("div", "font-weight:600;margin:10px 0 4px;color:#e0e3eb;", tr("amAdvanced")));
+      addField(tr("amCondition"), (c) => {
+        c.appendChild(selectInput([["", tr("amCondDefault")], ["touch", tr("amCondTouch")], ["hold_above", tr("amCondHoldAbove")], ["hold_below", tr("amCondHoldBelow")]], x.cond || "", (v) => {
+          x.cond = v;
+        }));
+        c.appendChild(el("span", "color:#787b86;", tr("amTolTicks")));
+        c.appendChild(numInput(x.tolTicks ?? 5, (v) => {
+          x.tolTicks = v;
+        }, "1", 56));
+        c.appendChild(el("span", "color:#787b86;", tr("amHoldBars")));
+        c.appendChild(numInput(x.holdBars ?? 2, (v) => {
+          x.holdBars = v;
+        }, "1", 50));
+      });
+      addField(tr("amSessions"), (c) => {
+        const cur = new Set(x.sessions || []);
+        for (const s of activeSessionConfig().sessions) {
+          const lb = el("label", "display:inline-flex;align-items:center;gap:3px;margin-right:6px;");
+          lb.appendChild(checkInput(cur.has(s.key), (v) => {
+            if (v) cur.add(s.key);
+            else cur.delete(s.key);
+            x.sessions = Array.from(cur);
+          }));
+          lb.appendChild(document.createTextNode(s.name));
+          c.appendChild(lb);
+        }
+      });
+      addField(tr("amWeekdays"), (c) => {
+        const cur = new Set(x.weekdays || []);
+        tr("amWeekdayNames").split(",").forEach((nm, i) => {
+          const lb = el("label", "display:inline-flex;align-items:center;gap:2px;margin-right:4px;");
+          lb.appendChild(checkInput(cur.has(i), (v) => {
+            if (v) cur.add(i);
+            else cur.delete(i);
+            x.weekdays = Array.from(cur).sort();
+          }));
+          lb.appendChild(document.createTextNode(nm));
+          c.appendChild(lb);
+        });
+      });
+      addField(tr("amQuiet"), (c) => {
+        const mk = (val, set) => {
+          const t = document.createElement("input");
+          t.type = "time";
+          t.className = "tvd-input";
+          t.value = val || "";
+          t.onchange = () => set(t.value);
+          return t;
+        };
+        c.appendChild(mk(x.quietFrom, (v) => {
+          x.quietFrom = v;
+        }));
+        c.appendChild(el("span", "color:#787b86;", "→"));
+        c.appendChild(mk(x.quietTo, (v) => {
+          x.quietTo = v;
+        }));
+      });
+      addField(tr("amLimits"), (c) => {
+        c.appendChild(el("span", "color:#787b86;", tr("amCooldown")));
+        c.appendChild(numInput(x.cooldownMin ?? "", (v) => {
+          x.cooldownMin = v || 0;
+        }, "1", 56));
+        c.appendChild(el("span", "color:#787b86;", tr("amMaxDay")));
+        c.appendChild(numInput(x.maxPerDay ?? "", (v) => {
+          x.maxPerDay = v || 0;
+        }, "1", 50));
+      });
+      addField(tr("amExpire"), (c) => {
+        const t = document.createElement("input");
+        t.type = "datetime-local";
+        t.className = "tvd-input";
+        if (x.expireAt) {
+          const d = new Date(x.expireAt - (/* @__PURE__ */ new Date()).getTimezoneOffset() * 6e4);
+          t.value = d.toISOString().slice(0, 16);
+        }
+        t.onchange = () => {
+          x.expireAt = t.value ? new Date(t.value).getTime() : 0;
+        };
+        c.appendChild(t);
+      });
+      addField(tr("amChain"), (c) => {
+        const opts = [["", "—"]];
+        for (const s of getShapes()) if (s.id !== shape.id && s.alert) opts.push([String(s.id), s.alert.name || trTool(s.tool)]);
+        c.appendChild(selectInput(opts, x.requiresId ? String(x.requiresId) : "", (v) => {
+          const found = getShapes().find((s) => String(s.id) === v);
+          x.requiresId = found ? found.id : 0;
+        }));
+        c.appendChild(el("span", "color:#787b86;", tr("amWithinMin")));
+        c.appendChild(numInput(x.requiresWithinMin ?? 60, (v) => {
+          x.requiresWithinMin = v || 60;
+        }, "1", 56));
+      });
+      addField(tr("amSeverity"), (c) => {
+        c.appendChild(selectInput([["", tr("amSevCustom")], ["info", tr("amSevInfo")], ["important", tr("amSevImportant")], ["critical", tr("amSevCritical")]], x.severity || "", (v) => {
+          x.severity = v;
+        }));
+      });
+      addField(tr("amTemplate"), (c) => {
+        c.appendChild(textInput(x.template || "", (v) => {
+          x.template = v;
+        }, 230, "{symbol} {level} @ {price} ({tf}, {time})"));
+      });
+      addField(tr("amTelegramPhoto"), (c) => {
+        c.appendChild(checkInput(x.telegramPhoto, (v) => {
+          x.telegramPhoto = v;
+        }));
+      });
+    }
+    function alertStatus(ticker, s) {
+      const al = s.alert;
+      const x = al.x || {};
+      if (x.expireAt && Date.now() > x.expireAt) return tr("amStExpired");
+      if (!al.enabled) return lastFireOf(s.id) ? tr("amStFired") : tr("amStOff");
+      if (ticker === state.ticker) return tr("amStRunning");
+      if (feat("backgroundPrices") && featureHooks.bgCovers && featureHooks.bgCovers(ticker)) return tr("amStBackground");
+      return tr("amStPaused");
+    }
+    function renderAlertsPanel(body, api) {
+      const rows = [];
+      for (const [ticker, list] of Object.entries(state.db || {})) {
+        if (!Array.isArray(list)) continue;
+        for (const s of list) {
+          if (!s || !s.alert) continue;
+          const last = lastFireOf(s.id);
+          const toggle = checkInput(s.alert.enabled, (v) => {
+            s.alert.enabled = v;
+            saveDb();
+            api.refresh();
+          });
+          rows.push([ticker, s.alert.name || trTool(s.tool), s.alert.x && s.alert.x.cond || s.alert.condition || "", alertStatus(ticker, s), last ? fmtTime(last / 1e3, true) : "", toggle]);
+        }
+      }
+      body.appendChild(el("div", "font-size:11.5px;color:#787b86;margin-bottom:6px;", feat("backgroundPrices") ? tr("amNoteBg") : tr("amNote")));
+      body.appendChild(rows.length ? table([tr("amColSymbol"), tr("amColName"), tr("amColCond"), tr("amColStatus"), tr("amColLast"), tr("amColOn")], rows) : el("div", "color:#787b86;", tr("amNone")));
+      body.appendChild(section(tr("amHistory")));
+      const hist = alertHistory.slice(-60).reverse();
+      body.appendChild(hist.length ? table([tr("amColTime"), tr("amColSymbol"), tr("amColName"), tr("amColPrice"), tr("amColDetail")], hist.map((h) => [fmtTime(h.ms / 1e3, true), h.ticker, h.name, h.price, h.detail + (h.quiet ? " (" + tr("amQuietShort") + ")" : "")])) : el("div", "color:#787b86;", tr("amNoHistory")));
+      body.appendChild(el("div", "margin-top:8px;"));
+      body.appendChild(btn(tr("exportCsv"), () => {
+        downloadText("alert-history.csv", toCsv([["time", "symbol", "name", "tool", "price", "detail", "severity", "quiet"], ...alertHistory.map((h) => [new Date(h.ms).toISOString(), h.ticker, h.name, h.tool, h.price, h.detail, h.severity, h.quiet ? 1 : 0])]), "text/csv");
+      }));
+      body.appendChild(btn(tr("amClearHistory"), () => {
+        alertHistory = [];
+        saveJsonLS(ALERT_HISTORY_KEY, alertHistory);
+        api.refresh();
+      }));
+      const cfg = amCfg();
+      body.appendChild(section(tr("amSettings")));
+      body.appendChild(row(tr("amCatchUpMode"), selectInput([["notify", tr("amCatchNotify")], ["log", tr("amCatchLog")], ["ignore", tr("amCatchIgnore")]], cfg.catchUp, (v) => {
+        cfg.catchUp = v;
+        saveFeatCfg();
+      })));
+      body.appendChild(row(tr("amShowNote"), checkInput(cfg.showNote, (v) => {
+        cfg.showNote = v;
+        saveFeatCfg();
+      })));
+      for (const sev of ["info", "important", "critical"]) {
+        const ch = cfg.channels[sev];
+        const mk = (k) => {
+          const lb = el("label", "display:inline-flex;gap:3px;align-items:center;margin-right:6px;");
+          lb.appendChild(checkInput(ch[k], (v) => {
+            ch[k] = v;
+            saveFeatCfg();
+          }));
+          lb.appendChild(document.createTextNode(tr("amCh_" + k)));
+          return lb;
+        };
+        body.appendChild(row(tr("amSev" + sev[0].toUpperCase() + sev.slice(1)), mk("popup"), mk("sound"), mk("telegram"), mk("browser")));
+      }
+    }
+    registerFeaturePanel("alertsMulti", "alerts", "amPanelTitle", () => openFloatingPanel("alerts", tr("amPanelTitle"), renderAlertsPanel, { width: 560, live: 3e3 }));
+    const CD_DEFAULTS = {
+      showCurrent: true,
+      otherTfs: "15,60,240",
+      // comma list of TradingView resolutions
+      showSession: true,
+      worldClocks: "",
+      // e.g. "New York=America/New_York,London=Europe/London"
+      corner: "br",
+      // tl | tr | bl | br
+      offsetX: 70,
+      offsetY: 34,
+      fontSize: 12,
+      color: "#d1d4dc",
+      bg: "rgba(19,23,34,0.82)",
+      warnColor: "#f23645",
+      warnSec: 30,
+      preAlertCandleSec: 0,
+      // beep N seconds before the current candle closes (0 = off)
+      preAlertSessionMin: 0,
+      // notice N minutes before a session/killzone opens (0 = off)
+      preAlertSound: "chime",
+      intradayOnly: false,
+      showSeconds: true,
+      dayCloseTz: "UTC",
+      dayCloseTime: "00:00"
+    };
+    function cdCfg() {
+      return featCfg("countdown", CD_DEFAULTS);
+    }
+    function nextCloseMs(nowMs, resMin, opts) {
+      if (!(resMin > 0)) return null;
+      const o = opts || {};
+      const tz = o.dayCloseTz || "UTC";
+      const anchor = hhmmToMin(o.dayCloseTime || "00:00") || 0;
+      const p = tzParts(nowMs / 1e3, tz);
+      const curSec = p.minutes * 60 + new Date(nowMs).getUTCSeconds();
+      let sinceAnchor = curSec - anchor * 60;
+      if (sinceAnchor < 0) sinceAnchor += 86400;
+      const periodSec = Math.round(resMin * 60);
+      if (resMin < 1440) {
+        const left = periodSec - sinceAnchor % periodSec;
+        const toAnchor = 86400 - sinceAnchor;
+        return nowMs + Math.min(left, toAnchor) * 1e3;
+      }
+      if (resMin === 1440) return nowMs + (86400 - sinceAnchor) * 1e3;
+      if (resMin === 10080) {
+        const dow = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(String(p.weekday).slice(0, 3));
+        let days = (8 - (dow < 0 ? 1 : dow)) % 7;
+        if (sinceAnchor >= 0 && days === 0) days = 7;
+        return nowMs + ((days - 1) * 86400 + (86400 - sinceAnchor)) * 1e3;
+      }
+      return null;
+    }
+    function sessionClock(nowMs, sessions, tz) {
+      const { minutes } = tzParts(nowMs / 1e3, tz);
+      const sec = new Date(nowMs).getUTCSeconds();
+      let current = null;
+      let next = null;
+      for (const s of sessions || []) {
+        if (!s || s.on === false) continue;
+        const a = hhmmToMin(s.start), b = hhmmToMin(s.end);
+        if (a == null || b == null || a === b) continue;
+        const inside = a < b ? minutes >= a && minutes < b : minutes >= a || minutes < b;
+        if (inside) {
+          let left = b - minutes;
+          if (left <= 0) left += 1440;
+          const endsMs = nowMs + (left * 60 - sec) * 1e3;
+          if (!current || endsMs < current.endsMs) current = { s, endsMs };
+        }
+        let until = a - minutes;
+        if (until <= 0) until += 1440;
+        const startsMs = nowMs + (until * 60 - sec) * 1e3;
+        if (!next || startsMs < next.startsMs) next = { s, startsMs };
+      }
+      return { current, next };
+    }
+    function fmtLeft(ms, withSec) {
+      const t = Math.max(0, Math.round(ms / 1e3));
+      const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+      const p = (n) => String(n).padStart(2, "0");
+      if (!withSec) return h ? `${h}:${p(m)}` : `${m}m`;
+      return h ? `${h}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`;
+    }
+    function tfLabel(res) {
+      const m = resolutionMinutes(res);
+      if (m >= 10080) return "1W";
+      if (m >= 1440) return `${m / 1440}D`;
+      if (m >= 60) return `${m / 60}h`;
+      return `${m}m`;
+    }
+    let cdEl = null;
+    const cdFired = /* @__PURE__ */ new Set();
+    function cdPosition() {
+      const c = cdCfg();
+      const clip = journalClip() || { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+      const s = cdEl.style;
+      s.left = s.right = s.top = s.bottom = "auto";
+      if (c.corner[1] === "l") s.left = `${clip.x + c.offsetX}px`;
+      else s.right = `${Math.max(0, window.innerWidth - (clip.x + clip.width) + c.offsetX)}px`;
+      if (c.corner[0] === "t") s.top = `${clip.y + c.offsetY}px`;
+      else s.bottom = `${Math.max(0, window.innerHeight - (clip.y + clip.height) + c.offsetY)}px`;
+    }
+    function cdTick() {
+      if (!feat("countdown")) {
+        if (cdEl) {
+          cdEl.remove();
+          cdEl = null;
+        }
+        return;
+      }
+      const c = cdCfg();
+      const now = Date.now();
+      const res = getCurrentResolution();
+      const resMin = resolutionMinutes(res);
+      if (c.intradayOnly && !(resMin > 0 && resMin < 1440)) {
+        if (cdEl) cdEl.style.display = "none";
+        return;
+      }
+      if (!cdEl) {
+        cdEl = el("div", `position:fixed;z-index:2147482990;pointer-events:none;border-radius:6px;padding:5px 8px;font-variant-numeric:tabular-nums;line-height:1.5;font-family:${UI_FONT_STACK};`);
+        document.body.appendChild(cdEl);
+      }
+      cdEl.style.display = "block";
+      cdEl.style.background = c.bg;
+      cdEl.style.color = c.color;
+      cdEl.style.fontSize = `${c.fontSize}px`;
+      cdPosition();
+      const lines = [];
+      const line = (label, ms, warnable) => {
+        const left = ms - now;
+        const warn = warnable && c.warnSec > 0 && left <= c.warnSec * 1e3;
+        lines.push(`<div><span style="opacity:.7">${escapeHtml(label)}</span> <b style="color:${warn ? c.warnColor : "inherit"}">${fmtLeft(left, c.showSeconds)}</b></div>`);
+      };
+      const opts = { dayCloseTz: c.dayCloseTz, dayCloseTime: c.dayCloseTime };
+      if (c.showCurrent && resMin > 0) {
+        const ms = nextCloseMs(now, resMin, opts);
+        if (ms) {
+          line(`${tr("cdCandle")} ${tfLabel(res)}`, ms, true);
+          if (c.preAlertCandleSec > 0) {
+            const key = `c${ms}`;
+            if (ms - now <= c.preAlertCandleSec * 1e3 && !cdFired.has(key)) {
+              cdFired.add(key);
+              playAlertSound(c.preAlertSound);
+            }
+          }
+        }
+      }
+      for (const r of String(c.otherTfs || "").split(",").map((x) => x.trim()).filter(Boolean)) {
+        const m = resolutionMinutes(r);
+        if (!(m > 0) || m === resMin) continue;
+        const ms = nextCloseMs(now, m, opts);
+        if (ms) line(tfLabel(r), ms, false);
+      }
+      if (c.showSession) {
+        const sc = activeSessionConfig();
+        const { current, next } = sessionClock(now, sc.sessions, sc.tz);
+        if (current) line(`${current.s.name} ${tr("cdEnds")}`, current.endsMs, false);
+        if (next) {
+          line(`${next.s.name} ${tr("cdStarts")}`, next.startsMs, false);
+          if (c.preAlertSessionMin > 0) {
+            const key = `s${next.s.key}${Math.round(next.startsMs / 6e4)}`;
+            if (next.startsMs - now <= c.preAlertSessionMin * 6e4 && !cdFired.has(key)) {
+              cdFired.add(key);
+              playAlertSound(c.preAlertSound);
+              showNotice(`${next.s.name} ${tr("cdStarts")} ${fmtLeft(next.startsMs - now, false)}`);
+            }
+          }
+        }
+      }
+      for (const part of String(c.worldClocks || "").split(",").map((x) => x.trim()).filter(Boolean)) {
+        const [name, tz] = part.includes("=") ? part.split("=") : [part.split("/").pop(), part];
+        try {
+          const t = new Intl.DateTimeFormat("en-GB", { timeZone: tz.trim(), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(now));
+          lines.push(`<div><span style="opacity:.7">${escapeHtml(name.trim())}</span> <b>${t}</b></div>`);
+        } catch {
+        }
+      }
+      if (cdFired.size > 200) cdFired.clear();
+      cdEl.innerHTML = lines.join("") || "";
+      cdEl.style.display = lines.length ? "block" : "none";
+    }
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+    }
+    setInterval(() => {
+      try {
+        cdTick();
+      } catch {
+      }
+    }, 500);
+    function renderCountdownPanel(body) {
+      const c = cdCfg();
+      const set = (k) => (v) => {
+        c[k] = v;
+        saveFeatCfg();
+        cdTick();
+      };
+      body.appendChild(row(tr("cdShowCurrent"), checkInput(c.showCurrent, set("showCurrent"))));
+      body.appendChild(row(tr("cdOtherTfs"), textInput(c.otherTfs, set("otherTfs"), 160, "15,60,240,1D")));
+      body.appendChild(row(tr("cdShowSession"), checkInput(c.showSession, set("showSession"))));
+      body.appendChild(row(tr("cdWorld"), textInput(c.worldClocks, set("worldClocks"), 260, "NY=America/New_York,LDN=Europe/London")));
+      body.appendChild(row(tr("cdDayClose"), selectInput(SESSION_TIMEZONES.map((z) => [z, z]), c.dayCloseTz, set("dayCloseTz")), textInput(c.dayCloseTime, set("dayCloseTime"), 60, "00:00")));
+      body.appendChild(section(tr("cdLook")));
+      body.appendChild(row(tr("cdCorner"), selectInput([["tl", "↖"], ["tr", "↗"], ["bl", "↙"], ["br", "↘"]], c.corner, set("corner")), numInput(c.offsetX, set("offsetX"), "1", 56), numInput(c.offsetY, set("offsetY"), "1", 56)));
+      body.appendChild(row(tr("cdFont"), numInput(c.fontSize, set("fontSize"), "1", 56), checkInput(c.showSeconds, set("showSeconds")), el("span", "", tr("cdSeconds"))));
+      const color = (k) => {
+        const i = document.createElement("input");
+        i.type = "color";
+        i.value = /^#/.test(c[k]) ? c[k] : "#131722";
+        i.onchange = () => set(k)(i.value);
+        return i;
+      };
+      body.appendChild(row(tr("cdColors"), color("color"), color("warnColor"), textInput(c.bg, set("bg"), 150)));
+      body.appendChild(row(tr("cdIntradayOnly"), checkInput(c.intradayOnly, set("intradayOnly"))));
+      body.appendChild(section(tr("cdWarn")));
+      body.appendChild(row(tr("cdWarnSec"), numInput(c.warnSec, set("warnSec"), "1", 60)));
+      body.appendChild(row(tr("cdPreCandle"), numInput(c.preAlertCandleSec, set("preAlertCandleSec"), "1", 60)));
+      body.appendChild(row(tr("cdPreSession"), numInput(c.preAlertSessionMin, set("preAlertSessionMin"), "1", 60)));
+      body.appendChild(row(tr("cdSound"), selectInput([["beep", "beep"], ["chime", "chime"], ["ding", "ding"], ["silent", "—"]], c.preAlertSound, set("preAlertSound"))));
+    }
+    registerFeaturePanel("countdown", "countdown", "cdPanelTitle", () => openFloatingPanel("countdown", tr("cdPanelTitle"), renderCountdownPanel, { width: 430 }));
+    const TV_SHORTCUTS = {
+      "Alt+H": "TV: Horizontal line",
+      "Alt+V": "TV: Vertical line",
+      "Alt+C": "TV: Cross line",
+      "Alt+T": "TV: Trend line",
+      "Alt+F": "TV: Fib retracement",
+      "Alt+R": "TV: Reset chart",
+      "Alt+A": "TV: Add alert",
+      "Alt+I": "TV: Invert scale",
+      "Alt+L": "TV: Log scale",
+      "Alt+P": "TV: Percent scale",
+      "Alt+S": "TV: Screenshot",
+      "Alt+W": "TV: Add to watchlist",
+      "Alt+G": "TV: Go to date",
+      "Ctrl+K": "TV: Search",
+      "Ctrl+S": "TV: Save layout",
+      "Ctrl+Z": "TV: Undo",
+      "Ctrl+Y": "TV: Redo",
+      "Ctrl+C": "TV: Copy",
+      "Ctrl+V": "TV: Paste",
+      "Shift+F": "TV: Toggle fullscreen",
+      "Alt+Shift+H": "TV: Horizontal ray",
+      "Alt+Shift+R": "TV: Rectangle",
+      "Ctrl+Alt+H": "TV: Hide drawings"
+    };
+    const SS_DEFAULTS = { openKey: "Ctrl+/" };
+    function ssCfg() {
+      return featCfg("shortcutSheet", SS_DEFAULTS);
+    }
+    const FEATURE_SHORTCUTS = [];
+    function registerFeatureShortcut(key, id, labelKey, cfgFn, field, run) {
+      FEATURE_SHORTCUTS.push({ key, id, labelKey, run, get: () => cfgFn()[field] || "", set: (v) => {
+        cfgFn()[field] = v;
+        saveFeatCfg();
+      } });
+    }
+    function combosEqual(a, b) {
+      return !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
+    }
+    function collectShortcuts() {
+      const out = [];
+      const sc = state.config.shortcuts || {};
+      for (const id of Object.keys(sc)) {
+        const isGeneral = GENERAL_SHORTCUT_IDS.includes(id);
+        if (!isGeneral && !TOOL_NAMES[id]) continue;
+        if (!isGeneral && !isToolEnabled(id)) continue;
+        const k = "sc" + id[0].toUpperCase() + id.slice(1);
+        const label = isGeneral ? tr(k) !== k ? tr(k) : id : trTool(id);
+        out.push({ id, label, combo: sc[id] || "", set: (v) => {
+          state.config.shortcuts[id] = v;
+          saveConfig();
+        } });
+      }
+      for (const f of FEATURE_SHORTCUTS) if (feat(f.key)) out.push({ id: f.id, label: tr(f.labelKey), combo: f.get(), set: f.set });
+      out.push({ id: "__sheet", label: tr("ssOpen"), combo: ssCfg().openKey, set: (v) => {
+        ssCfg().openKey = v;
+        saveFeatCfg();
+      } });
+      return out;
+    }
+    function shortcutConflicts(list, tvMap) {
+      const res = {};
+      for (const a of list) {
+        if (!a.combo) continue;
+        const msgs = [];
+        for (const b of list) if (b !== a && combosEqual(a.combo, b.combo)) msgs.push(b.label);
+        for (const [k, v] of Object.entries(tvMap || {})) if (combosEqual(k, a.combo)) msgs.push(v);
+        if (msgs.length) res[a.id] = msgs;
+      }
+      return res;
+    }
+    let ssFilter = "";
+    let ssRecording = null;
+    function renderShortcutSheet(body, api) {
+      const f = textInput(ssFilter, () => {
+      }, 240, tr("ssFilter"));
+      f.oninput = () => {
+        ssFilter = f.value;
+        api.refresh();
+        setTimeout(() => {
+          const n = api.body.querySelector("input");
+          if (n) {
+            n.focus();
+            n.setSelectionRange(n.value.length, n.value.length);
+          }
+        }, 0);
+      };
+      body.appendChild(f);
+      const list = collectShortcuts();
+      const conf = shortcutConflicts(list, TV_SHORTCUTS);
+      const q = ssFilter.trim().toLowerCase();
+      const rows = [];
+      for (const s of list) {
+        if (q && !(s.label.toLowerCase().includes(q) || s.combo.toLowerCase().includes(q))) continue;
+        const k = el("button", "", ssRecording === s.id ? tr("pressKeys") : s.combo || "—");
+        k.className = "tvd-kbd" + (ssRecording === s.id ? " recording" : "");
+        k.onclick = () => {
+          ssRecording = s.id;
+          api.refresh();
+          const onKey = (ev) => {
+            ev.preventDefault();
+            ev.stopImmediatePropagation();
+            window.removeEventListener("keydown", onKey, true);
+            if (ev.key === "Backspace" || ev.key === "Delete") s.set("");
+            else if (ev.key !== "Escape") {
+              const c = formatShortcutCombo(ev);
+              if (c) s.set(c);
+            }
+            ssRecording = null;
+            api.refresh();
+          };
+          window.addEventListener("keydown", onKey, true);
+        };
+        const warn = conf[s.id] ? el("span", "color:#f0b90b;", "⚠ " + conf[s.id].join(", ")) : el("span", "color:#4caf50;", "✓");
+        rows.push([s.label, k, warn]);
+      }
+      body.appendChild(el("div", "height:6px;"));
+      body.appendChild(table([tr("ssAction"), tr("ssKeys"), tr("ssConflict")], rows));
+      body.appendChild(el("div", "font-size:11.5px;color:#787b86;margin-top:8px;", tr("ssHint")));
+    }
+    function openShortcutSheet() {
+      openFloatingPanel("shortcuts", tr("ssTitle"), renderShortcutSheet, { width: 520 });
+    }
+    keyHooks.push((e, combo) => {
+      if (!feat("shortcutSheet")) return false;
+      if (combo && combosEqual(combo, ssCfg().openKey)) {
+        const p = openPanels.get("shortcuts");
+        if (p) p.close();
+        else openShortcutSheet();
+        return true;
+      }
+      return false;
+    });
+    keyHooks.push((e, combo) => {
+      if (!combo) return false;
+      for (const f of FEATURE_SHORTCUTS) {
+        if (feat(f.key) && combosEqual(combo, f.get()) && typeof f.run === "function") {
+          f.run();
+          return true;
+        }
+      }
+      return false;
+    });
+    registerFeaturePanel("shortcutSheet", "shortcuts", "ssTitle", openShortcutSheet);
+    refreshFeatureLauncher();
+    if (typeof refreshFavBar === "function") refreshFavBar();
   }
   if (document.body && document.head) {
     startOverlay();

@@ -9,7 +9,7 @@ name = "NoLineLimit"
 path = "src/main.rs"
 
 [dependencies]
-tokio = { version = "1", features = ["rt", "fs", "time", "net", "sync"] }
+tokio = { version = "1", features = ["rt", "fs", "time", "net", "sync", "macros"] }
 tokio-tungstenite = "0.24"
 futures-util = "0.3"
 reqwest = { version = "0.12", features = ["json"] }

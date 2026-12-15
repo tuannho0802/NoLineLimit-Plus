@@ -18,6 +18,11 @@ interface Window {
   tvDrawStateChanged: any;
   tvDrawAction: any;
   __nllActionResult: any;
+  __NLL_FEATURES__: any;
+  __nllSetFeatures: any;
+  __nllRestoreDb: any;
+  __nllBgPrices: any;
+  __nllReportResult: any;
 }
 
 interface HTMLCanvasElement {

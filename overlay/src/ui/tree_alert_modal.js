@@ -228,6 +228,7 @@
       browserNotif: !!existing.browserNotif,
       webhookUrl: existing.webhookUrl || "",
       telegram: existing.telegram !== false,
+      x: existing.x ? JSON.parse(JSON.stringify(existing.x)) : undefined,
     };
 
     modal.className = "tvd-modal";
@@ -390,6 +391,7 @@
       ctrl.appendChild(wh);
     });
 
+    if (feat("alertsMulti")) renderAlertExtras(body, draft, shape, addField);
     modal.appendChild(body);
 
     const ftr = document.createElement("div");

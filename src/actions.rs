@@ -55,7 +55,14 @@ pub enum ActionRequest {
         caption: String,
         #[serde(default)]
         telegram: Option<TelegramTarget>,
+        /// false = only send the photo to Telegram (alert screenshots), don't write files.
+        #[serde(default = "default_true")]
+        save: bool,
     },
+}
+
+fn default_true() -> bool {
+    true
 }
 
 pub fn http_client() -> reqwest::Client {

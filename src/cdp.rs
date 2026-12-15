@@ -109,10 +109,15 @@ async fn attach_and_inject(
         );
     }
     let css_json = serde_json::to_string(OVERLAY_CSS).unwrap_or_else(|_| "\"\"".to_string());
+    let (features_json, restore_seq_at_start) = match shared.lock() {
+        Ok(st) => (st.config.features.to_json(), st.restore_seq),
+        Err(_) => ("{}".to_string(), 0),
+    };
     let bootstrap = format!(
-        "window.__TV_DRAW_DISK_SEED__ = {};\nwindow.__TV_DRAW_CSS__ = {};\n{}",
+        "window.__TV_DRAW_DISK_SEED__ = {};\nwindow.__TV_DRAW_CSS__ = {};\nwindow.__NLL_FEATURES__ = {};\n{}",
         seed_json,
         css_json,
+        features_json,
         OVERLAY_JS
     );
 
@@ -166,7 +171,40 @@ async fn attach_and_inject(
     let http = actions::http_client();
     next_id += 1;
 
-    while let Some(msg) = read.next().await {
+    // Feature toggles and backup restores made in the launcher window are pushed live.
+    let mut sent_features = features_json;
+    let mut seen_restore = restore_seq_at_start;
+    let mut tick = tokio::time::interval(Duration::from_millis(500));
+    loop {
+        let msg = tokio::select! {
+            m = read.next() => match m { Some(m) => m, None => break },
+            _ = tick.tick() => {
+                let (now_features, restore) = match shared.lock() {
+                    Ok(st) => (
+                        st.config.features.to_json(),
+                        if st.restore_seq != seen_restore { Some((st.restore_seq, st.restore_payload.clone())) } else { None },
+                    ),
+                    Err(_) => continue,
+                };
+                if now_features != sent_features {
+                    let expr = format!("window.__nllSetFeatures && window.__nllSetFeatures({now_features})");
+                    let cmd = json!({ "id": next_id, "method": "Runtime.evaluate", "params": { "expression": expr } });
+                    next_id += 1;
+                    if write.send(Message::Text(cmd.to_string())).await.is_err() { break; }
+                    sent_features = now_features;
+                }
+                if let Some((seq, payload)) = restore {
+                    seen_restore = seq;
+                    if let Some(p) = payload {
+                        let expr = format!("window.__nllRestoreDb && window.__nllRestoreDb({})", p.as_str());
+                        let cmd = json!({ "id": next_id, "method": "Runtime.evaluate", "params": { "expression": expr } });
+                        next_id += 1;
+                        if write.send(Message::Text(cmd.to_string())).await.is_err() { break; }
+                    }
+                }
+                continue;
+            }
+        };
         let txt = match msg {
             Ok(Message::Text(t)) => t,
             Ok(_) => continue,
@@ -281,7 +319,7 @@ fn action_result_cmd(id: u64, req_id: &str, outcome: &Result<String, String>) ->
 }
 
 async fn finish_journal(http: &reqwest::Client, req: ActionRequest, resp: &Value) -> Result<String, String> {
-    let ActionRequest::Journal { file_stem, markdown, caption, telegram, .. } = req else {
+    let ActionRequest::Journal { file_stem, markdown, caption, telegram, save, .. } = req else {
         return Err("unexpected request".into());
     };
     if let Some(err) = resp.get("error") {
@@ -289,8 +327,12 @@ async fn finish_journal(http: &reqwest::Client, req: ActionRequest, resp: &Value
     }
     let data = resp["result"]["data"].as_str().ok_or("screenshot returned no data")?;
     let png = actions::b64_decode(data).ok_or("screenshot data is not valid base64")?;
-    let path = actions::save_journal(&file_stem, &png, &markdown).await?;
-    let mut msg = format!("Saved {}", path.display());
+    let mut msg = if save {
+        let path = actions::save_journal(&file_stem, &png, &markdown).await?;
+        format!("Saved {}", path.display())
+    } else {
+        "Screenshot taken".to_string()
+    };
     if let Some(t) = telegram.filter(|t| t.is_set()) {
         match actions::telegram_send_photo(http, &t, &caption, &png).await {
             Ok(()) => msg.push_str(" · sent to Telegram"),

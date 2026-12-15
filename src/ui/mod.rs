@@ -1,4 +1,5 @@
 mod changelog_modal;
+mod features_panel;
 mod main_panel;
 mod theme;
 mod tray;
@@ -39,6 +40,8 @@ pub struct NoLineLimitApp {
     show_debug_logs: bool,
     log_only_issues: bool,
     log_search: String,
+    show_features: bool,
+    backup_list: Vec<std::path::PathBuf>,
 }
 
 impl NoLineLimitApp {
@@ -71,6 +74,8 @@ impl NoLineLimitApp {
             show_debug_logs: false,
             log_only_issues: false,
             log_search: String::new(),
+            show_features: false,
+            backup_list: Vec::new(),
         }
     }
 }
@@ -134,6 +139,8 @@ impl eframe::App for NoLineLimitApp {
                 self.render_launch_button(ui, snap.vi, snap.cdp_ok, snap.is_launching, cfg.cdp_port);
                 ui.add_space(12.0);
                 self.render_settings_card(ctx, ui, snap.vi, &mut cfg, &mut cfg_changed);
+                ui.add_space(10.0);
+                self.render_features_card(ui, snap.vi, &mut cfg, &mut cfg_changed);
                 ui.add_space(10.0);
                 self.render_activity_card(ctx, ui, snap.vi, &snap.logs);
             });

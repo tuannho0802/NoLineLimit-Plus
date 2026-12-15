@@ -290,6 +290,7 @@
       s.rowHeights = Array.from({ length: rows }, () => 0);
     }
     if (extra) Object.assign(s, extra);
+    onFeatureShapeCreated(s);
     return s;
   }
 
@@ -372,6 +373,7 @@
 
   function isShapeVisible(s, currentRes) {
     if (!s || s.hidden) return false;
+    if (featureHidesShape(s, currentRes !== undefined ? currentRes : getCurrentResolution())) return false;
     if (s.visAllTimeframes === false) {
       const res = currentRes !== undefined ? currentRes : getCurrentResolution();
       if (!Array.isArray(s.visIntervals) || !s.visIntervals.length) return false;

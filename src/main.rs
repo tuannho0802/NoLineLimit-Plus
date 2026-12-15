@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
+mod backup;
 mod cdp;
 mod config;
 mod i18n;
@@ -40,6 +41,8 @@ fn main() -> eframe::Result<()> {
         update_info: None,
         update_error: None,
         egui_ctx: None,
+        restore_seq: 0,
+        restore_payload: None,
     };
     initial_state.log(
         LogLevel::Info,
@@ -56,6 +59,7 @@ fn main() -> eframe::Result<()> {
     let shared = Arc::new(StdMutex::new(initial_state));
     start_cdp_watcher(Arc::clone(&shared), start_hidden);
     spawn_report_install(Arc::clone(&shared));
+    backup::spawn_auto_backup(Arc::clone(&shared));
     spawn_check_updates(Arc::clone(&shared), false);
 
     let mut viewport = egui::ViewportBuilder::default()

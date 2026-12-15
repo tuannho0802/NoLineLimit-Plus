@@ -11,10 +11,13 @@ const FILES = [
   "src/core/alerts.js",
   "src/i18n/en.js",
   "src/i18n/vi.js",
+  "src/i18n/features_en.js",
+  "src/i18n/features_vi.js",
   "src/core/anchor.js",
   "src/core/trade_math.js",
   "src/core/sessions.js",
   "src/core/actions.js",
+  "src/features/core.js",
   "src/core/qr.js",
   "src/core/sync.js",
   "src/ui/styles.js",
@@ -35,6 +38,10 @@ const FILES = [
   "src/draw/render.js",
   "src/core/events.js",
   "src/core/touch.js",
+  "src/features/alerts_multi.js",
+  "src/features/countdown.js",
+  "src/features/shortcut_sheet.js",
+  "src/features/init.js",
 ];
 
 const body = FILES.map((rel) => fs.readFileSync(path.join(rootDir, rel), "utf8")).join("\n");

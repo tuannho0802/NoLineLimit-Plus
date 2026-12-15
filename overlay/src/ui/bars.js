@@ -297,6 +297,15 @@
   };
   statusPill.appendChild(pillQrBtn);
 
+  // Add-on panels (only visible when at least one add-on is enabled in the launcher).
+  const pillPlusBtn = document.createElement("button");
+  pillPlusBtn.className = "tvd-btn";
+  pillPlusBtn.style.display = "none";
+  pillPlusBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>`;
+  pillPlusBtn.title = tr("featuresMenu");
+  pillPlusBtn.onclick = () => toggleFeatureMenu(pillPlusBtn);
+  statusPill.appendChild(pillPlusBtn);
+
   const pillSyncBackBtn = document.createElement("button");
   pillSyncBackBtn.className = "tvd-prop-btn";
   pillSyncBackBtn.style.cssText = "display:none;font-size:11px;font-weight:600;padding:0 8px;height:22px;border-radius:5px;color:#26c281;background:rgba(8,153,129,0.16);border:1px solid rgba(8,153,129,0.3);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
@@ -361,6 +370,7 @@
     const favs = Array.isArray(state.config.favorites) ? state.config.favorites : [];
     let suppressFavClick = false;
     for (const tid of favs) {
+      if (!isToolEnabled(tid)) continue;
       const b = document.createElement("button");
       b.type = "button";
       b.dataset.tid = tid;
@@ -441,7 +451,7 @@
         hdr.textContent = tr(grp.key);
         popover.appendChild(hdr);
         for (const tid of grp.tools) {
-          if (!TOOL_NAMES[tid]) continue;
+          if (!TOOL_NAMES[tid] || !isToolEnabled(tid)) continue;
           const row = document.createElement("label");
           row.className = "tvd-menu-item";
           const cb = document.createElement("input");

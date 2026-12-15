@@ -1279,6 +1279,11 @@ window.addEventListener(
     const sc = state.config.shortcuts || DEFAULT_SHORTCUTS;
     const combo = formatShortcutCombo(e);
     const matchSc = (id) => combo && sc[id] && combo.toLowerCase() === sc[id].toLowerCase();
+    if (!state.nativeTvMode && handleFeatureKeydown(e, combo)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
 
     if (matchSc("toggleMode")) {
       e.preventDefault();
@@ -1804,7 +1809,9 @@ setInterval(() => {
   dismissTvPopupsAndAds();
   const t = detectTicker();
   if (t !== state.ticker) {
+    const prevTicker = state.ticker;
     state.ticker = t;
+    onFeatureTickerChange(prevTicker, t);
     state.selectedId = null;
     if (
       typeof syncState !== "undefined" &&
@@ -1932,6 +1939,7 @@ function frame() {
     if (!isShapeVisible(s, frameRes)) continue;
     drawShape(s, s.id === state.selectedId || state.selectedIds.has(s.id), s.id === state.hoverId);
   }
+  runFeatureFrame(frameTv);
   if (state.magnetSnap) {
     ctx.save();
     ctx.beginPath();

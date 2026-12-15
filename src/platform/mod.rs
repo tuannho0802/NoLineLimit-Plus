@@ -11,7 +11,10 @@ pub use unix::*;
 use std::process::Command;
 
 pub fn open_data_folder() {
-    let dir = crate::config::app_data_dir();
+    open_folder(&crate::config::app_data_dir());
+}
+
+pub fn open_folder(dir: &std::path::Path) {
     #[cfg(target_os = "windows")]
     let _ = Command::new("explorer").arg(&dir).spawn();
     #[cfg(target_os = "macos")]
