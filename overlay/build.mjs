@@ -5,12 +5,20 @@ import { transformSync } from "esbuild";
 import { createHash } from "node:crypto";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
-let appVersion = "0.1.3";
+// App version shown in the overlay: Cargo.toml (stamped from package.json on release builds),
+// falling back to the root package.json. Keep them equal with: node scripts/version.mjs set X.Y.Z
+let appVersion = "";
 try {
   const cargoToml = fs.readFileSync(path.join(rootDir, "..", "Cargo.toml"), "utf8");
   const m = cargoToml.match(/^version\s*=\s*"([^"]+)"/m);
   if (m && m[1]) appVersion = m[1];
 } catch {}
+if (!appVersion) {
+  try {
+    appVersion = JSON.parse(fs.readFileSync(path.join(rootDir, "..", "package.json"), "utf8")).version || "";
+  } catch {}
+}
+if (!appVersion) appVersion = "0.0.0";
 
 const FILES = [
   "src/core/state.js",
@@ -64,7 +72,7 @@ const body = FILES.map((rel) => fs.readFileSync(path.join(rootDir, rel), "utf8")
 
 // Build id: lets a freshly injected bundle notice that an older overlay is still running in the
 // page (launcher updated without reloading TradingView) and reload the page once to swap it.
-const BUILD = createHash("sha256").update(body).digest("hex").slice(0, 12);
+const BUILD = createHash("sha256").update(appVersion + "\n" + body).digest("hex").slice(0, 12);
 
 const wrapped = `(() => {
   const NLL_BUILD = "${BUILD}";

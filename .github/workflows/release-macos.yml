@@ -1,7 +1,7 @@
 name: Release macOS files
 
 # Builds the macOS binaries and adds them to an EXISTING release. Started automatically by
-# "Release NoLineLimit" after it publishes; can also be run by hand (tag e.g. v1.0.1).
+# "Release NoLineLimit" after it publishes; can also be run by hand (tag e.g. v1.0.2).
 #
 # GitHub's macOS runners are often busy ("The job was not acquired by Runner..."), so:
 #   1. The build runs IN PARALLEL on several macOS runner types (Apple Silicon and Intel).
@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag, e.g. v1.0.1"
+        description: "Existing release tag, e.g. v1.0.2"
         required: true
       attempt:
         description: "Attempt number (set automatically on retries)"

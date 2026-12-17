@@ -24,6 +24,9 @@ jobs:
           cache: npm
           cache-dependency-path: overlay/package-lock.json
 
+      - name: Versions agree (package.json, Cargo.toml, Cargo.lock)
+        run: node scripts/version.mjs
+
       - name: Install
         run: npm --prefix overlay ci
 

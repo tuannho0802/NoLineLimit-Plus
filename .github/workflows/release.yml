@@ -7,7 +7,8 @@ name: Release NoLineLimit
 #   - package-lock.json (if present) must carry the same version.
 #   - The version is written into Cargo.toml on the build machine only, so the binary
 #     reports the same version as the release tag (needed by the in-app updater).
-#   - The tag vX.Y.Z must not exist yet: bump package.json before releasing.
+#   - The tag vX.Y.Z must not exist yet: bump the version before releasing with
+#       node scripts/version.mjs set X.Y.Z    (updates package.json, Cargo.toml, Cargo.lock)
 #
 # Example:  git commit -m "[release] Fib & channel drag improvements" && git push
 

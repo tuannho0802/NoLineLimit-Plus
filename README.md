@@ -1,18 +1,18 @@
 <div align="center">
 
-# NoLineLimit
+# NoLineLimit Plus
 
 **Local client-side canvas drawing overlay for TradingView Desktop & Web via CDP.**
 
-[![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fnolinelimit-downloads.tv-draw-injector.workers.dev%2Fbadge&style=for-the-badge&logo=github&color=089981)](https://github.com/KuroHere/NoLineLimit/releases)
-[![Users](https://img.shields.io/endpoint?url=https%3A%2F%2Fnolinelimit-downloads.tv-draw-injector.workers.dev%2Fbadge%2Fusers&style=for-the-badge&color=2962FF)](https://github.com/KuroHere/NoLineLimit/releases)
-[![Latest Release](https://img.shields.io/github/v/release/KuroHere/NoLineLimit?style=for-the-badge&logo=github&label=Release&color=2962FF)](https://github.com/KuroHere/NoLineLimit/releases/latest)
+Fork of [KuroHere/NoLineLimit](https://github.com/KuroHere/NoLineLimit) (MIT) with TradingView-style drawing, trader tools and optional add-ons.
+
+[![Downloads](https://img.shields.io/github/downloads/tuannho0802/NoLineLimit-Plus/total?style=for-the-badge&logo=github&color=089981)](https://github.com/tuannho0802/NoLineLimit-Plus/releases)
+[![Latest Release](https://img.shields.io/github/v/release/tuannho0802/NoLineLimit-Plus?style=for-the-badge&logo=github&label=Release&color=2962FF)](https://github.com/tuannho0802/NoLineLimit-Plus/releases/latest)
 ![License](https://img.shields.io/badge/License-MIT-2962FF?style=for-the-badge)
 
 ![Rust](https://img.shields.io/badge/Rust-Stable-CE422B?style=flat-square&logo=rust&logoColor=CE422B)
 ![JavaScript](https://img.shields.io/badge/JavaScript-Overlay-F7DF1E?style=flat-square&logo=javascript&logoColor=F7DF1E)
 ![esbuild](https://img.shields.io/badge/esbuild-Bundler-FFCF00?style=flat-square&logo=esbuild&logoColor=FFCF00)
-![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20KV-F38020?style=flat-square&logo=cloudflareworkers&logoColor=F38020)
 ![CDP](https://img.shields.io/badge/CDP-Port%209222-2962FF?style=flat-square&logo=googlechrome&logoColor=60A5FA)
 ![Drawings](https://img.shields.io/badge/Drawings-%E2%88%9E%20Local%20JSON-089981?style=flat-square)
 ![Windows](https://img.shields.io/badge/Windows-0078D6?style=flat-square&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZmZmZiI+PHBhdGggZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg==)
@@ -51,9 +51,9 @@ https://github.com/user-attachments/assets/0ef28c39-309e-409c-8c5a-af0e3975793a
 
 ## Download & Run
 ### Option 1: Prebuilt Binary (Recommended)
-1. Download the binary for your OS from [GitHub Releases](https://github.com/KuroHere/NoLineLimit/releases/latest):
+1. Download the binary for your OS from [GitHub Releases](https://github.com/tuannho0802/NoLineLimit-Plus/releases/latest):
    - **Windows**: `NoLineLimit.exe`
-   - **macOS (Apple Silicon / Intel)**: `NoLineLimit-macos-arm64` / `NoLineLimit-macos-x86_64`
+   - **macOS**: `NoLineLimit-macos-universal` (Apple Silicon + Intel), or `NoLineLimit-macos-arm64` / `NoLineLimit-macos-x86_64`
    - **Linux**: `NoLineLimit-linux-x86_64`
 2. Run `NoLineLimit` (on Windows, if TradingView Desktop was already open without remote debugging, click **Restart App** once inside the launcher).
 
@@ -76,3 +76,9 @@ https://github.com/user-attachments/assets/0ef28c39-309e-409c-8c5a-af0e3975793a
 ---
 
 *Disclaimer: Unofficial local client-side canvas overlay tool, not affiliated with TradingView. Sends a single anonymous random install ID ping on first launch to count unique installs (no personal data collected).*
+
+## Releasing (maintainers)
+1. Set the version everywhere: `node scripts/version.mjs set X.Y.Z` (package.json, Cargo.toml, Cargo.lock).
+2. Rebuild the overlay: `npm --prefix overlay run build`.
+3. Commit with `[release]` in the message and push to `main`. Windows and Linux are published first; macOS files are added a few minutes later by the "Release macOS files" workflow.
+4. Check versions any time with `node scripts/version.mjs`.
