@@ -1,5 +1,5 @@
 (() => {
-  const NLL_BUILD = "430e0452df1f";
+  const NLL_BUILD = "d6bb1fa5c2f7";
   if (window.__TV_DRAW_PRO__) {
     const running = window.__TV_DRAW_PRO__;
     if (running.build !== NLL_BUILD) {
@@ -26,6 +26,7 @@
   }
   function startOverlay() {
     if (window.__TV_DRAW_PRO__) return;
+    const NLL_VERSION = "v1.0.1";
     const STORAGE_KEY = "tv_draw_pro_v1";
     const UI_STORAGE_KEY = "tv_draw_ui_v1";
     const CONFIG_STORAGE_KEY = "tv_draw_cfg_v1";
@@ -184,9 +185,19 @@
     }
     function loadDb() {
       try {
-        const disk = window.__TV_DRAW_DISK_SEED__;
+        const disk = window.__TV_DRAW_DISK_SEED__ && typeof window.__TV_DRAW_DISK_SEED__ === "object" ? window.__TV_DRAW_DISK_SEED__ : null;
         const local = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-        state.db = Object.assign({}, disk || {}, local || {});
+        const diskTs = Number(disk && disk.__updatedAt) || 0;
+        const localTs = Number(local && local.__updatedAt) || 0;
+        const diskHasData = !!(disk && Object.keys(disk).length > 0);
+        const preferDisk = diskHasData && diskTs >= localTs;
+        state.db = preferDisk ? Object.assign({}, local || {}, disk) : Object.assign({}, disk || {}, local || {});
+        if (preferDisk) {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state.db));
+          } catch {
+          }
+        }
       } catch {
         state.db = {};
       }
@@ -308,6 +319,7 @@
         clearTimeout(saveDbTimer);
         saveDbTimer = null;
       }
+      state.db.__updatedAt = Date.now();
       const raw = JSON.stringify(state.db);
       try {
         localStorage.setItem(STORAGE_KEY, raw);
@@ -337,6 +349,23 @@
     }
     window.addEventListener("beforeunload", () => {
       if (saveDbTimer) saveDb();
+    });
+    window.addEventListener("storage", (e) => {
+      if (e.key !== STORAGE_KEY || !e.newValue) return;
+      try {
+        const next = JSON.parse(e.newValue);
+        if (!next || typeof next !== "object") return;
+        const nextTs = Number(next.__updatedAt) || 0;
+        const curTs = Number(state.db && state.db.__updatedAt) || 0;
+        if (nextTs && curTs && nextTs < curTs) return;
+        state.db = next;
+        const validIds = new Set(getShapes().map((s) => s.id));
+        if (state.selectedId && !validIds.has(state.selectedId)) state.selectedId = null;
+        state.selectedIds = new Set(Array.from(state.selectedIds).filter((id) => validIds.has(id)));
+        if (typeof refreshStatus === "function") refreshStatus();
+        if (typeof refreshPropBar === "function") refreshPropBar();
+      } catch {
+      }
     });
     function getShapes() {
       if (!Array.isArray(state.db[state.ticker])) state.db[state.ticker] = [];
@@ -461,9 +490,14 @@
     }
     function getVisualOrderState(shapes, selectedSet) {
       if (!shapes.length || !selectedSet.size) return { canFront: false, canBack: false };
-      const n = selectedSet.size;
-      const atFront = shapes.slice(-n).every((s) => selectedSet.has(s.id));
-      const atBack = shapes.slice(0, n).every((s) => selectedSet.has(s.id));
+      const curRes = getCurrentResolution();
+      const visible = shapes.filter((s) => isShapeVisible(s, curRes));
+      const visSelCount = visible.reduce((acc, s) => acc + (selectedSet.has(s.id) ? 1 : 0), 0);
+      const list = visSelCount > 0 ? visible : shapes;
+      const n = visSelCount > 0 ? visSelCount : selectedSet.size;
+      if (list.length <= n) return { canFront: false, canBack: false };
+      const atFront = list.slice(-n).every((s) => selectedSet.has(s.id));
+      const atBack = list.slice(0, n).every((s) => selectedSet.has(s.id));
       return { canFront: !atFront, canBack: !atBack };
     }
     function reorderSelectedShapes(direction, targetIds) {
@@ -474,6 +508,9 @@
       if ((direction === "front" || direction === "forward") && !ord.canFront) return false;
       if ((direction === "back" || direction === "backward") && !ord.canBack) return false;
       pushHistory();
+      const curRes = getCurrentResolution();
+      const useVisible = shapes.some((s) => selectedSet.has(s.id) && isShapeVisible(s, curRes));
+      const isPeer = (s) => !selectedSet.has(s.id) && (!useVisible || isShapeVisible(s, curRes));
       if (direction === "front") {
         state.db[state.ticker] = [
           ...shapes.filter((s) => !selectedSet.has(s.id)),
@@ -486,23 +523,41 @@
         ];
       } else if (direction === "forward") {
         for (let i = shapes.length - 2; i >= 0; i--) {
-          if (selectedSet.has(shapes[i].id) && !selectedSet.has(shapes[i + 1].id)) {
-            const tmp = shapes[i];
-            shapes[i] = shapes[i + 1];
-            shapes[i + 1] = tmp;
+          if (!selectedSet.has(shapes[i].id)) continue;
+          let target = -1;
+          for (let j = i + 1; j < shapes.length; j++) {
+            if (isPeer(shapes[j])) {
+              target = j;
+              break;
+            }
+            if (selectedSet.has(shapes[j].id)) break;
+          }
+          if (target !== -1) {
+            const [moved] = shapes.splice(i, 1);
+            shapes.splice(target, 0, moved);
           }
         }
       } else if (direction === "backward") {
         for (let i = 1; i < shapes.length; i++) {
-          if (selectedSet.has(shapes[i].id) && !selectedSet.has(shapes[i - 1].id)) {
-            const tmp = shapes[i];
-            shapes[i] = shapes[i - 1];
-            shapes[i - 1] = tmp;
+          if (!selectedSet.has(shapes[i].id)) continue;
+          let target = -1;
+          for (let j = i - 1; j >= 0; j--) {
+            if (isPeer(shapes[j])) {
+              target = j;
+              break;
+            }
+            if (selectedSet.has(shapes[j].id)) break;
+          }
+          if (target !== -1) {
+            const [moved] = shapes.splice(i, 1);
+            shapes.splice(target, 0, moved);
           }
         }
       }
       saveDb();
       refreshPropBar();
+      if (typeof renderObjectTreeModal === "function") renderObjectTreeModal();
+      if (typeof renderOverlayNow === "function") renderOverlayNow();
       return true;
     }
     function mapTvLineStyle(v) {
@@ -3434,16 +3489,130 @@ ${state.ticker} @ ${price}`).then((r) => {
     }
     let frameTv = null;
     let lastScreenCache = /* @__PURE__ */ new WeakMap();
-    function toChartPt(sx, sy) {
+    let childBarCache = /* @__PURE__ */ new WeakMap();
+    function detectBarAnchor(bar, price) {
+      if (!bar || !Number.isFinite(price)) return null;
+      const o = bar[1];
+      const h = bar[2];
+      const l = bar[3];
+      const c = bar[4];
+      if (!Number.isFinite(o) || !Number.isFinite(h) || !Number.isFinite(l) || !Number.isFinite(c)) return null;
+      const range = Math.max(h - l, Math.abs(h) * 1e-6, 1e-9);
+      const eps = range * 0.01;
+      const dh = Math.abs(price - h);
+      const dl = Math.abs(price - l);
+      if (price >= h - eps && dh <= dl) return "h";
+      if (price <= l + eps && dl <= dh) return "l";
+      const dOpen = Math.abs(price - o);
+      const dClose = Math.abs(price - c);
+      if (dOpen <= eps && dOpen <= dClose) return "o";
+      if (dClose <= eps) return "c";
+      return null;
+    }
+    function resolveChildBarIndex(tv, pt, info) {
+      const cacheKey = `${info.sec}|${pt.time}|${pt.price}|${pt.tf}|${pt.anchor || ""}|${info.firstIdx}|${info.lastIdx}`;
+      const cached = childBarCache.get(pt);
+      if (cached && cached.key === cacheKey) return cached.idx;
+      let startIdx = info.idx;
+      const tStart = timeAtIndex(tv, startIdx);
+      if (tStart !== null && tStart < pt.time) startIdx += 1;
+      const endTime = pt.time + pt.tf;
+      let endIdx = startIdx - 1;
+      for (let i = startIdx; i <= info.lastIdx; i++) {
+        const t = timeAtIndex(tv, i);
+        if (t === null || t >= endTime) break;
+        endIdx = i;
+      }
+      let bestIdx = info.idx;
+      if (endIdx >= startIdx) {
+        const bars = tv.series.bars();
+        if (pt.anchor === "o") {
+          bestIdx = startIdx;
+        } else if (pt.anchor === "c") {
+          bestIdx = endIdx;
+        } else if (pt.anchor === "h") {
+          bestIdx = startIdx;
+          let maxH = -Infinity;
+          for (let i = startIdx; i <= endIdx; i++) {
+            const bar = bars.valueAt(i);
+            if (bar && Number.isFinite(bar[2]) && bar[2] > maxH) {
+              maxH = bar[2];
+              bestIdx = i;
+            }
+          }
+        } else if (pt.anchor === "l") {
+          bestIdx = startIdx;
+          let minL = Infinity;
+          for (let i = startIdx; i <= endIdx; i++) {
+            const bar = bars.valueAt(i);
+            if (bar && Number.isFinite(bar[3]) && bar[3] < minL) {
+              minL = bar[3];
+              bestIdx = i;
+            }
+          }
+        } else {
+          bestIdx = startIdx;
+          let bestRangeDist = Infinity;
+          let bestOhlcDist = Infinity;
+          for (let i = startIdx; i <= endIdx; i++) {
+            const bar = bars.valueAt(i);
+            if (!bar) continue;
+            const o = bar[1];
+            const h = bar[2];
+            const l = bar[3];
+            const c = bar[4];
+            if (!Number.isFinite(h) || !Number.isFinite(l)) continue;
+            const rangeDist = pt.price > h ? pt.price - h : pt.price < l ? l - pt.price : 0;
+            const ohlcDist = Math.min(
+              Math.abs(pt.price - o),
+              Math.abs(pt.price - h),
+              Math.abs(pt.price - l),
+              Math.abs(pt.price - c)
+            );
+            if (rangeDist < bestRangeDist || rangeDist === bestRangeDist && ohlcDist < bestOhlcDist) {
+              bestRangeDist = rangeDist;
+              bestOhlcDist = ohlcDist;
+              bestIdx = i;
+            }
+          }
+        }
+      }
+      childBarCache.set(pt, { key: cacheKey, idx: bestIdx });
+      return bestIdx;
+    }
+    function toChartPt(sx, sy, opts) {
       const tv = frameTv || tvChart();
       if (!tv) return { time: null, price: null };
-      return { time: xToTime(tv, sx), price: tv.ps.coordinateToPrice(sy, tv.fv) };
+      const price = tv.ps.coordinateToPrice(sy, tv.fv);
+      if (opts && opts.subBar) {
+        return { time: xToTime(tv, sx), price };
+      }
+      const idx = Math.round(tv.ts.coordinateToFloatIndex(sx));
+      const barTime = barIndexToTime(tv, idx);
+      const sec = resolutionSeconds(tv.c.resolution());
+      const pt = { time: barTime, price, tf: sec };
+      const bar = tv.series.bars().valueAt(idx);
+      if (bar) {
+        const anchor = detectBarAnchor(bar, price);
+        if (anchor) pt.anchor = anchor;
+      }
+      return pt;
     }
     function toScreenPt(pt, opts) {
       const tv = frameTv || tvChart();
       const subBar = Boolean(opts && typeof opts === "object" && opts.subBar);
       if (tv && pt.time != null && pt.price != null) {
-        const x = timeToX(tv, pt.time, subBar);
+        let x;
+        if (!subBar && pt.tf) {
+          const info = clampTimeToBarIndex(tv, pt.time);
+          if (info && !info.clamped && info.sec < pt.tf) {
+            x = tv.ts.indexToCoordinate(resolveChildBarIndex(tv, pt, info));
+          } else {
+            x = timeToX(tv, pt.time, false);
+          }
+        } else {
+          x = timeToX(tv, pt.time, subBar);
+        }
         const y = tv.ps.priceToCoordinate(pt.price, tv.fv);
         if (Number.isFinite(x) && Number.isFinite(y)) {
           const p = { x, y };
@@ -5853,21 +6022,180 @@ ${state.ticker} @ ${price}`).then((r) => {
       else startReplayPick();
     };
     statusPill.appendChild(pillReplayBtn);
+    function drawNllLogoIcon(tctx, x, y, size) {
+      const s = size / 28;
+      tctx.save();
+      tctx.translate(x, y);
+      tctx.scale(s, s);
+      const grad = tctx.createLinearGradient(0, 0, 28, 28);
+      grad.addColorStop(0, "#3b82f6");
+      grad.addColorStop(1, "#1d4ed8");
+      tctx.fillStyle = grad;
+      tctx.beginPath();
+      tctx.roundRect(2, 2, 24, 24, 7);
+      tctx.fill();
+      tctx.strokeStyle = "#ffffff";
+      tctx.lineWidth = 2;
+      tctx.lineCap = "round";
+      tctx.lineJoin = "round";
+      tctx.beginPath();
+      tctx.moveTo(7.5, 19.5);
+      tctx.lineTo(11.5, 11.5);
+      tctx.lineTo(16, 16.5);
+      tctx.lineTo(20.5, 8.5);
+      tctx.stroke();
+      const pts = [
+        [7.5, 19.5, 2.1],
+        [11.5, 11.5, 2],
+        [16, 16.5, 2],
+        [20.5, 8.5, 2.1]
+      ];
+      tctx.fillStyle = "#1d4ed8";
+      tctx.lineWidth = 1.3;
+      for (const [px, py, pr] of pts) {
+        tctx.beginPath();
+        tctx.arc(px, py, pr, 0, Math.PI * 2);
+        tctx.fill();
+        tctx.stroke();
+      }
+      tctx.restore();
+    }
+    function drawNllWatermark(tctx, rightX, centerY, scale, color, compact) {
+      const ver = typeof NLL_VERSION === "string" && NLL_VERSION ? ` ${NLL_VERSION}` : "";
+      const label = compact ? `NoLineLimit${ver}` : `NoLineLimit${ver} · github.com/KuroHere/NoLineLimit`;
+      const fontSize = Math.round(10 * scale);
+      const iconSize = Math.round(14 * scale);
+      const gap = Math.round(5 * scale);
+      tctx.save();
+      tctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif`;
+      tctx.fillStyle = color;
+      tctx.textAlign = "right";
+      tctx.textBaseline = "middle";
+      const textW = tctx.measureText(label).width;
+      tctx.fillText(label, rightX, centerY);
+      drawNllLogoIcon(tctx, rightX - textW - gap - iconSize, centerY - iconSize / 2, iconSize);
+      tctx.restore();
+    }
+    function drawCaptureDomText(octx, rootEl, cRect, dpr, offsetY) {
+      if (!rootEl) return;
+      const skipBtnSel = '[data-name="legend-more-action"], [data-name="legend-settings-action"], [data-name="legend-delete-action"], [data-name="legend-hide-action"], [data-name="legend-source-action"], [class*="buttons-"], [class*="toggler-"], [class*="collapse"], [class*="status-"]';
+      const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      let node;
+      while (node = walker.nextNode()) {
+        const txt = node.nodeValue;
+        if (!txt || !txt.trim()) continue;
+        const el2 = node.parentElement;
+        if (!el2 || el2.closest("#tvd-root") || el2.closest(skipBtnSel)) continue;
+        const st = getComputedStyle(el2);
+        if (st.display === "none" || st.visibility === "hidden" || parseFloat(st.opacity) < 0.05) continue;
+        range.selectNodeContents(node);
+        const r = range.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        if (r.right < cRect.left || r.left > cRect.right || r.bottom < cRect.top || r.top > cRect.bottom) continue;
+        const fontSize = parseFloat(st.fontSize) || 12;
+        octx.save();
+        octx.font = `${st.fontStyle || "normal"} ${st.fontWeight || "400"} ${fontSize * dpr}px ${st.fontFamily || "-apple-system, BlinkMacSystemFont, sans-serif"}`;
+        octx.fillStyle = st.color || "#d1d4dc";
+        octx.textBaseline = "top";
+        octx.fillText(txt.replace(/\s+/g, " "), (r.left - cRect.left) * dpr, (r.top - cRect.top) * dpr + offsetY);
+        octx.restore();
+      }
+    }
+    function drawCaptureDomOverlays(octx, container, cRect, dpr, offsetY) {
+      const legendRoots = container.querySelectorAll('[data-name="legend"], [class*="legend-"]');
+      const drawnRoots = [];
+      for (const el2 of legendRoots) {
+        if (el2.closest("#tvd-root")) continue;
+        if (drawnRoots.some((p) => p.contains(el2))) continue;
+        const r = el2.getBoundingClientRect();
+        if (r.width < 20 || r.height < 10) continue;
+        if (r.left - cRect.left > cRect.width * 0.6) continue;
+        drawnRoots.push(el2);
+        drawCaptureDomText(octx, el2, cRect, dpr, offsetY);
+      }
+      const badgeSelectors = '[class*="currency-"], [class*="unit-"], [data-name="price-axis-currency"], [class*="price-axis-top"] button, [class*="price-axis-top"] div';
+      const badges = container.querySelectorAll(badgeSelectors);
+      const drawnBadges = [];
+      for (const el2 of badges) {
+        if (el2.closest("#tvd-root")) continue;
+        if (drawnBadges.some((p) => p.contains(el2))) continue;
+        const txt = (el2.textContent || "").trim();
+        if (!txt || txt.length > 12) continue;
+        const r = el2.getBoundingClientRect();
+        if (r.width < 14 || r.height < 12 || r.width > 120 || r.height > 40) continue;
+        if (r.left < cRect.right - 140 || r.top > cRect.top + 80) continue;
+        const st = getComputedStyle(el2);
+        if (st.display === "none" || st.visibility === "hidden" || parseFloat(st.opacity) < 0.05) continue;
+        drawnBadges.push(el2);
+        const bx = (r.left - cRect.left) * dpr;
+        const by = (r.top - cRect.top) * dpr + offsetY;
+        const bw = r.width * dpr;
+        const bh = r.height * dpr;
+        if (st.backgroundColor && st.backgroundColor !== "rgba(0, 0, 0, 0)" && st.backgroundColor !== "transparent") {
+          octx.save();
+          octx.fillStyle = st.backgroundColor;
+          const rad = (parseFloat(st.borderRadius) || 3) * dpr;
+          octx.beginPath();
+          octx.roundRect(bx, by, bw, bh, rad);
+          octx.fill();
+          octx.restore();
+        }
+        drawCaptureDomText(octx, el2, cRect, dpr, offsetY);
+      }
+    }
     function captureChartCanvas() {
+      if (typeof renderOverlayNow === "function") {
+        try {
+          renderOverlayNow();
+        } catch {
+        }
+      }
       const container = document.querySelector(".layout__area--center") || document.querySelector(".chart-container") || overlay.parentElement || document.body;
       const cRect = container.getBoundingClientRect();
       if (!cRect.width || !cRect.height) return null;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const headerH = 26;
+      const headerPx = Math.round(headerH * dpr);
       const out = document.createElement("canvas");
+      out.__nllComposited = true;
       out.width = Math.round(cRect.width * dpr);
-      out.height = Math.round(cRect.height * dpr);
+      out.height = Math.round(cRect.height * dpr) + headerPx;
       const octx = out.getContext("2d");
       if (!octx) return null;
       const bg1 = getComputedStyle(container).backgroundColor;
       const bg2 = getComputedStyle(document.body).backgroundColor;
-      octx.fillStyle = bg1 && bg1 !== "rgba(0, 0, 0, 0)" && bg1 !== "transparent" ? bg1 : bg2 && bg2 !== "rgba(0, 0, 0, 0)" ? bg2 : "#131722";
+      const baseBg = bg1 && bg1 !== "rgba(0, 0, 0, 0)" && bg1 !== "transparent" ? bg1 : bg2 && bg2 !== "rgba(0, 0, 0, 0)" ? bg2 : "#131722";
+      octx.fillStyle = baseBg;
       octx.fillRect(0, 0, out.width, out.height);
-      const canvases = Array.from(container.querySelectorAll("canvas")).filter((c) => c !== overlay);
+      octx.save();
+      octx.fillStyle = "#131722";
+      octx.fillRect(0, 0, out.width, headerPx);
+      const now = /* @__PURE__ */ new Date();
+      const tzOffMin = -now.getTimezoneOffset();
+      const tzSign = tzOffMin >= 0 ? "+" : "-";
+      const tzH = Math.floor(Math.abs(tzOffMin) / 60);
+      const tzM = Math.abs(tzOffMin) % 60;
+      const tzStr = `UTC${tzSign}${tzH}${tzM ? ":" + String(tzM).padStart(2, "0") : ""}`;
+      const dateStr = now.toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      });
+      const tv = typeof tvChart === "function" ? tvChart() : null;
+      const resStr = tv && tv.c && tv.c.resolution ? String(tv.c.resolution() || "") : "";
+      const symStr = String(state.ticker || "").trim();
+      const headerText = [symStr, resStr, `${dateStr} ${tzStr}`].filter(Boolean).join(" · ");
+      octx.font = `500 ${11 * dpr}px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif`;
+      octx.fillStyle = "#b2b5be";
+      octx.textBaseline = "middle";
+      octx.fillText(headerText, 10 * dpr, headerPx / 2);
+      drawNllWatermark(octx, out.width - 10 * dpr, headerPx / 2, dpr, "#787b86", false);
+      octx.restore();
+      const canvases = Array.from(container.querySelectorAll("canvas")).filter((c) => c !== overlay && c !== axisOverlay);
       for (const c of canvases) {
         const r = c.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0 || !c.width || !c.height) continue;
@@ -5875,7 +6203,7 @@ ${state.ticker} @ ${price}`).then((r) => {
           octx.drawImage(
             c,
             (r.left - cRect.left) * dpr,
-            (r.top - cRect.top) * dpr,
+            (r.top - cRect.top) * dpr + headerPx,
             r.width * dpr,
             r.height * dpr
           );
@@ -5888,12 +6216,31 @@ ${state.ticker} @ ${price}`).then((r) => {
           octx.drawImage(
             overlay,
             (oRect.left - cRect.left) * dpr,
-            (oRect.top - cRect.top) * dpr,
+            (oRect.top - cRect.top) * dpr + headerPx,
             oRect.width * dpr,
             oRect.height * dpr
           );
         } catch {
         }
+      }
+      if (axisOverlay && axisOverlay.width && axisOverlay.height) {
+        const aRect = axisOverlay.getBoundingClientRect();
+        if (aRect.width > 0 && aRect.height > 0) {
+          try {
+            octx.drawImage(
+              axisOverlay,
+              (aRect.left - cRect.left) * dpr,
+              (aRect.top - cRect.top) * dpr + headerPx,
+              aRect.width * dpr,
+              aRect.height * dpr
+            );
+          } catch {
+          }
+        }
+      }
+      try {
+        drawCaptureDomOverlays(octx, container, cRect, dpr, headerPx);
+      } catch {
       }
       return out;
     }
@@ -14939,7 +15286,7 @@ ${state.ticker} @ ${price}`).then((r) => {
     function mapTvControl(el2, clientX) {
       if (!el2 || typeof el2.closest !== "function") return null;
       if (!el2.closest('[data-name="menu-inner"], [role="menu"]')) {
-        if (el2.closest('[data-name="arrow"], [data-role="arrow"], [class*="arrow" i], [class*="Arrow"]')) return null;
+        if (el2.closest('[data-name="arrow"], [data-role="arrow"], [class*="arrow" i], [class*="Arrow"], [aria-haspopup], [aria-expanded]')) return null;
       }
       if (el2.closest('[data-name="menu-inner"], [role="menu"]') && el2.closest('[class*="favorite" i], [class*="star" i]')) {
         if (typeof syncTvFavorites === "function") {
@@ -14957,7 +15304,7 @@ ${state.ticker} @ ${price}`).then((r) => {
       if (!inLeftToolbar && !inPopupOrFav) return null;
       if (inLeftToolbar && typeof clientX === "number") {
         const r = btn2.getBoundingClientRect();
-        if (r.width <= 18 || r.width > 20 && clientX >= r.right - 14) return null;
+        if (r.width <= 22 || clientX >= r.right - 14) return null;
         const ltRect = leftToolbar.getBoundingClientRect();
         if (clientX >= ltRect.right - 12) return null;
       }
@@ -15231,14 +15578,13 @@ ${state.ticker} @ ${price}`).then((r) => {
       if (ohlc) {
         const d = Math.hypot(ohlc.x - x, ohlc.y - y);
         if (isStrong || d <= 32) {
-          bestX = ohlc.x;
-          bestY = ohlc.y;
-          snapped = true;
+          return { x: ohlc.x, y: ohlc.y, snapped: true };
         }
       }
       let bestPtDist = isStrong ? 28 : 18;
       for (const s of getShapes()) {
         if (state.drag && s === state.drag.shape) continue;
+        if (state.draft && s === state.draft.shape) continue;
         for (const p of s.pts) {
           const sp = toScreenPt(p);
           const d = Math.hypot(sp.x - x, sp.y - y);
@@ -15311,19 +15657,18 @@ ${state.ticker} @ ${price}`).then((r) => {
     function isChartAreaTarget(target) {
       if (!target || isUiTarget(target)) return false;
       if (target.closest(
-        '[data-name="left-toolbar"], .layout__area--left, .layout__area--right, .layout__area--top, .layout__area--bottom, [data-name="menu-inner"], [role="menu"], [role="dialog"], [class*="floating-toolbar"], [class*="menuWrap"], [class*="popup"], [class*="toast"], [data-name="legend"], [class*="toggleButton" i], [data-name*="toggle" i], [aria-label*="drawing toolbar" i], [data-tooltip*="drawing toolbar" i]'
+        'button, [role="button"], [data-name="left-toolbar"], .layout__area--left, .layout__area--right, .layout__area--top, .layout__area--bottom, [data-name="menu-inner"], [role="menu"], [role="dialog"], [class*="floating-toolbar"], [class*="menuWrap"], [class*="popup"], [class*="toast"], [data-name*="legend" i], [class*="legend" i], [class*="sourcesWrapper" i], [class*="toggleButton" i], [data-name*="toggle" i], [aria-label*="drawing toolbar" i], [data-tooltip*="drawing toolbar" i]'
       )) {
         return false;
       }
       return true;
     }
     function isTvSidebarToggleAt(clientX, clientY) {
-      if (clientX > chartRect.left + 28) return false;
       const els = document.elementsFromPoint(clientX, clientY);
       for (const el2 of els) {
         if (!el2 || el2 === overlay || el2 === axisOverlay || !el2.closest || isUiTarget(el2)) continue;
         if (el2.closest(
-          '[class*="toggleButton" i], [data-name*="toggle-left" i], [aria-label*="drawing toolbar" i], [data-tooltip*="drawing toolbar" i], [data-name="left-toolbar"], .layout__area--left, [class*="drawingToolbar" i]'
+          'button, [role="button"], [data-name*="legend" i], [class*="legend" i], [class*="sourcesWrapper" i], [class*="arrow" i], [class*="toggleButton" i], [data-name*="toggle-left" i], [aria-label*="drawing toolbar" i], [data-tooltip*="drawing toolbar" i], [data-name="left-toolbar"], .layout__area--left, [class*="drawingToolbar" i]'
         )) {
           return true;
         }
@@ -15366,10 +15711,10 @@ ${state.ticker} @ ${price}`).then((r) => {
             mode: "boxHandle",
             shape,
             key: bh.key,
-            origMinX: Math.min(a.x, b.x),
-            origMaxX: Math.max(a.x, b.x),
-            origMinY: Math.min(a.y, b.y),
-            origMaxY: Math.max(a.y, b.y),
+            origChartMin: toChartPt(Math.min(a.x, b.x), Math.min(a.y, b.y)),
+            origChartMax: toChartPt(Math.max(a.x, b.x), Math.max(a.y, b.y)),
+            flipX: a.x > b.x,
+            flipY: a.y > b.y,
             preDragSnap: JSON.stringify(shapes)
           };
         }
@@ -15393,13 +15738,11 @@ ${state.ticker} @ ${price}`).then((r) => {
           setSingleSelection(shape.id);
           refreshPropBar();
         }
-        const origPts = shape.pts.map(toScreenPt);
         state.drag = {
           mode: "channelHandle",
           shape,
           key: ptIdx,
-          origPts,
-          origOffset: isParallelChannel ? getChannelOffset(shape, origPts[0], origPts[1], origPts[2]) : 0,
+          origChartPts: shape.pts.map((p) => ({ ...p })),
           preDragSnap: JSON.stringify(shapes)
         };
         setChartCursor(ptIdx === "m1" || ptIdx === "m2" ? "ns-resize" : "grabbing");
@@ -15529,11 +15872,12 @@ ${state.ticker} @ ${price}`).then((r) => {
         return;
       }
       pushHistory();
-      const pt = toChartPt(x, y);
+      const isFreehand = state.tool === "brush" || state.tool === "highlighter";
+      const pt = toChartPt(x, y, { subBar: isFreehand });
       const s = buildShapeFromPreset(state.tool, [pt, { ...pt }]);
       shapes.push(s);
       setSingleSelection(s.id);
-      if (state.tool === "brush" || state.tool === "highlighter") {
+      if (isFreehand) {
         state.drag = { mode: "new", shape: s };
       } else {
         state.draft = { shape: s, step: 1, startX: e.clientX, startY: e.clientY, startTime: Date.now(), moved: false };
@@ -15846,10 +16190,10 @@ ${state.ticker} @ ${price}`).then((r) => {
                 const lp = clampToChart(ce.clientX - chartRect.left, ce.clientY - chartRect.top);
                 const lastPt = s.pts[s.pts.length - 1];
                 if (lastPt) {
-                  const lsp = toScreenPt(lastPt);
+                  const lsp = toScreenPt(lastPt, { subBar: true });
                   if (Math.hypot(lp.x - lsp.x, lp.y - lsp.y) < 2.5) continue;
                 }
-                s.pts.push(toChartPt(lp.x, lp.y));
+                s.pts.push(toChartPt(lp.x, lp.y, { subBar: true }));
               }
             } else {
               const anchor = toScreenPt(s.pts[0]);
@@ -15913,23 +16257,29 @@ ${state.ticker} @ ${price}`).then((r) => {
             s.pts[0] = toChartPt(nx, ny);
           } else if (state.drag.mode === "boxHandle") {
             state.magnetSnap = mag.snapped ? { x, y } : null;
-            let x1 = state.drag.origMinX;
-            let x2 = state.drag.origMaxX;
-            let y1 = state.drag.origMinY;
-            let y2 = state.drag.origMaxY;
+            const cMin = toScreenPt(state.drag.origChartMin);
+            const cMax = toScreenPt(state.drag.origChartMax);
+            let x1 = cMin.x;
+            let x2 = cMax.x;
+            let y1 = cMin.y;
+            let y2 = cMax.y;
             const k = state.drag.key;
             if (k.includes("w")) x1 = e.shiftKey ? snapXToCandle(x) : x;
             if (k.includes("e")) x2 = e.shiftKey ? snapXToCandle(x) : x;
             if (k.includes("n")) y1 = y;
             if (k.includes("s")) y2 = y;
-            s.pts[0] = toChartPt(x1, y1);
-            s.pts[1] = toChartPt(x2, y2);
+            const ax = state.drag.flipX ? x2 : x1;
+            const bx = state.drag.flipX ? x1 : x2;
+            const ay = state.drag.flipY ? y2 : y1;
+            const by = state.drag.flipY ? y1 : y2;
+            s.pts[0] = toChartPt(ax, ay);
+            s.pts[1] = toChartPt(bx, by);
           } else if (state.drag.mode === "channelHandle") {
-            const [oa, ob, oc] = state.drag.origPts;
+            const [oa, ob, oc] = state.drag.origChartPts.map(toScreenPt);
             const key = state.drag.key;
             state.magnetSnap = mag.snapped ? { x, y } : null;
             if (s.tool === "channel" || s.tool === "fibchannel") {
-              const off = state.drag.origOffset;
+              const off = getChannelOffset(s, oa, ob, oc);
               const setChannel = (na, nb, dyOff) => {
                 s.pts[0] = toChartPt(na.x, na.y);
                 s.pts[1] = toChartPt(nb.x, nb.y);
@@ -16032,13 +16382,14 @@ ${state.ticker} @ ${price}`).then((r) => {
               const tv = e.shiftKey ? tvChart() : null;
               const dBars = tv ? Math.round(tv.ts.coordinateToFloatIndex(rawX)) - Math.round(tv.ts.coordinateToFloatIndex(state.drag.startX)) : null;
               for (const item of moveItems) {
+                const isFreehand = item.shape.tool === "brush" || item.shape.tool === "highlighter";
                 item.shape.pts = item.origScreenPts.map((p) => {
                   let nx = p.x + dx;
                   if (tv && dBars !== null) {
                     const bx = tv.ts.indexToCoordinate(Math.round(tv.ts.coordinateToFloatIndex(p.x)) + dBars);
                     if (Number.isFinite(bx)) nx = bx;
                   }
-                  return toChartPt(nx, p.y + dy);
+                  return toChartPt(nx, p.y + dy, { subBar: isFreehand });
                 });
               }
             }
@@ -16362,23 +16713,22 @@ ${state.ticker} @ ${price}`).then((r) => {
         },
         true
       );
-      function refineHorizontalOffset(tctx, targetCanvas, dx, dy, dw, dh) {
-        if (!chartPane) return dx;
+      function refineCanvasOffset(tctx, targetCanvas, dx, dy, dw, dh) {
+        if (!chartPane) return { dx, dy };
         let cctx = null;
         try {
           cctx = chartPane.getContext("2d");
         } catch {
         }
-        if (!cctx || !chartPane.width || !chartPane.height) return dx;
+        if (!cctx || !chartPane.width || !chartPane.height) return { dx, dy };
         const ratioX = dw / chartPane.width;
         const ratioY = dh / chartPane.height;
-        if (Math.abs(ratioX - 1) > 0.08 || Math.abs(ratioY - 1) > 0.08) return dx;
-        const pw = 48;
-        const ph = 48;
-        let bestSrc = null;
-        let bestScore = -1;
-        for (const fx of [0.35, 0.5, 0.65, 0.78]) {
-          for (const fy of [0.35, 0.5, 0.65]) {
+        if (Math.abs(ratioX - 1) > 0.08 || Math.abs(ratioY - 1) > 0.08) return { dx, dy };
+        const pw = 40;
+        const ph = 40;
+        const candidates = [];
+        for (const fx of [0.28, 0.44, 0.6, 0.76]) {
+          for (const fy of [0.3, 0.5, 0.7]) {
             const sx = Math.floor(chartPane.width * fx - pw / 2);
             const sy = Math.floor(chartPane.height * fy - ph / 2);
             if (sx < 0 || sy < 0 || sx + pw > chartPane.width || sy + ph > chartPane.height) continue;
@@ -16389,52 +16739,95 @@ ${state.ticker} @ ${price}`).then((r) => {
               for (let i = 0; i < data.length; i += 16) {
                 score += Math.abs(data[i] - r0) + Math.abs(data[i + 1] - g0) + Math.abs(data[i + 2] - b0);
               }
-              if (score > bestScore) {
-                bestScore = score;
-                bestSrc = { sx, sy, data };
-              }
+              if (score >= 400) candidates.push({ sx, sy, data, score });
             } catch {
-              return dx;
+              return { dx, dy };
             }
           }
         }
-        if (!bestSrc || bestScore < 400) return dx;
-        const estX = Math.round(dx + bestSrc.sx * ratioX);
-        const estY = Math.round(dy + bestSrc.sy * ratioY);
+        if (!candidates.length) return { dx, dy };
+        candidates.sort((a, b) => b.score - a.score);
         const searchX = 16;
-        const x0 = Math.max(0, estX - searchX);
-        const x1 = Math.min(targetCanvas.width - pw, estX + searchX);
-        if (x1 <= x0 || estY < 0 || estY + ph > targetCanvas.height) return dx;
-        let tData = null;
-        const tw = x1 - x0 + pw;
-        try {
-          tData = tctx.getImageData(x0, estY, tw, ph).data;
-        } catch {
-          return dx;
+        const searchY = 24;
+        const patches = [];
+        for (const c of candidates) {
+          if (patches.length >= 3) break;
+          const estX = Math.round(dx + c.sx * ratioX);
+          const estY = Math.round(dy + c.sy * ratioY);
+          const x0 = estX - searchX;
+          const y0 = estY - searchY;
+          const tw = pw + searchX * 2;
+          const th = ph + searchY * 2;
+          if (x0 < 0 || y0 < 0 || x0 + tw > targetCanvas.width || y0 + th > targetCanvas.height) continue;
+          try {
+            const tData = tctx.getImageData(x0, y0, tw, th).data;
+            patches.push({ sData: c.data, tData, tw });
+          } catch {
+            return { dx, dy };
+          }
         }
-        let bestSad = Infinity;
-        let bestOx = 0;
-        const sData = bestSrc.data;
-        for (let cx = x0; cx <= x1; cx++) {
+        if (!patches.length) return { dx, dy };
+        const evalPatches = (ox, oy, step, limit) => {
           let sad = 0;
-          const ox = cx - x0;
-          for (let py = 0; py < ph; py += 2) {
-            const sRow = py * pw;
-            const tRow = py * tw + ox;
-            for (let px = 0; px < pw; px += 2) {
-              const si = (sRow + px) * 4;
-              const ti = (tRow + px) * 4;
-              sad += Math.abs(sData[si] - tData[ti]) + Math.abs(sData[si + 1] - tData[ti + 1]) + Math.abs(sData[si + 2] - tData[ti + 2]);
-              if (sad >= bestSad) break;
+          const txBase = ox + searchX;
+          const tyBase = oy + searchY;
+          for (let k = 0; k < patches.length; k++) {
+            const p = patches[k];
+            const sData = p.sData;
+            const tData = p.tData;
+            const tw = p.tw;
+            for (let py = 0; py < ph; py += step) {
+              const sRow = py * pw;
+              const tRow = (tyBase + py) * tw + txBase;
+              for (let px = 0; px < pw; px += step) {
+                const si = (sRow + px) * 4;
+                const ti = (tRow + px) * 4;
+                sad += Math.abs(sData[si] - tData[ti]) + Math.abs(sData[si + 1] - tData[ti + 1]) + Math.abs(sData[si + 2] - tData[ti + 2]);
+                if (sad >= limit) return sad;
+              }
             }
-            if (sad >= bestSad) break;
           }
-          if (sad < bestSad) {
-            bestSad = sad;
-            bestOx = cx - estX;
+          return sad;
+        };
+        const coarseSamples = patches.length * Math.ceil(pw / 2) * Math.ceil(ph / 2);
+        const baseCoarseSad = evalPatches(0, 0, 2, Infinity);
+        if (baseCoarseSad <= coarseSamples * 3 * 1.5) return { dx, dy };
+        let bestSad = baseCoarseSad;
+        let bestOx = 0;
+        let bestOy = 0;
+        for (let oy = -searchY; oy <= searchY; oy++) {
+          for (let ox = -searchX; ox <= searchX; ox++) {
+            const sad = evalPatches(ox, oy, 2, bestSad);
+            if (sad < bestSad) {
+              bestSad = sad;
+              bestOx = ox;
+              bestOy = oy;
+            }
           }
         }
-        return dx + bestOx;
+        const fx0 = Math.max(-searchX, bestOx - 1);
+        const fx1 = Math.min(searchX, bestOx + 1);
+        const fy0 = Math.max(-searchY, bestOy - 1);
+        const fy1 = Math.min(searchY, bestOy + 1);
+        const baseFineSad = evalPatches(0, 0, 1, Infinity);
+        let bestFineSad = baseFineSad;
+        let fineOx = 0;
+        let fineOy = 0;
+        for (let oy = fy0; oy <= fy1; oy++) {
+          for (let ox = fx0; ox <= fx1; ox++) {
+            const sad = evalPatches(ox, oy, 1, bestFineSad);
+            if (sad < bestFineSad) {
+              bestFineSad = sad;
+              fineOx = ox;
+              fineOy = oy;
+            }
+          }
+        }
+        const fineSamples = patches.length * pw * ph;
+        if (bestFineSad >= fineSamples * 3 * 14 || bestFineSad >= baseFineSad * 0.85) {
+          return { dx, dy };
+        }
+        return { dx: dx + fineOx, dy: dy + fineOy };
       }
       function compositeOverlayOnto(targetCanvas) {
         if (!state.visible || state.drawingsHidden) return;
@@ -16489,16 +16882,32 @@ ${state.ticker} @ ${price}`).then((r) => {
           } catch {
           }
         }
-        const dx = refineHorizontalOffset(tctx, targetCanvas, leftAxisWidth * scale, (oRect.top - topPaneTop) * scale + topOffsetPx, oRect.width * scale, oRect.height * scale);
-        const dy = (oRect.top - topPaneTop) * scale + topOffsetPx;
+        if (typeof renderOverlayNow === "function") {
+          try {
+            renderOverlayNow();
+          } catch {
+          }
+        }
+        const baseDx = leftAxisWidth * scale;
+        const baseDy = (oRect.top - topPaneTop) * scale + topOffsetPx;
         const dw = oRect.width * scale;
         const dh = oRect.height * scale;
+        const refined = refineCanvasOffset(tctx, targetCanvas, baseDx, baseDy, dw, dh);
         try {
           tctx.save();
           tctx.setTransform(1, 0, 0, 1, 0, 0);
-          tctx.drawImage(overlay, dx, dy, dw, dh);
+          tctx.drawImage(overlay, refined.dx, refined.dy, dw, dh);
+          if (typeof drawNllWatermark === "function") {
+            if (topOffsetPx >= 18 * scale) {
+              drawNllWatermark(tctx, targetCanvas.width - 10 * scale, topOffsetPx / 2, scale, "rgba(178, 181, 190, 0.78)", false);
+            } else {
+              drawNllWatermark(tctx, refined.dx + dw - 8 * scale, refined.dy + dh - 12 * scale, scale, "rgba(120, 123, 134, 0.65)", true);
+            }
+          }
           tctx.restore();
           targetCanvas.__nllComposited = true;
+          snapshotPendingUntil = 0;
+          snapshotMenuOpenUntil = 0;
         } catch {
         }
       }
@@ -16550,22 +16959,29 @@ ${state.ticker} @ ${price}`).then((r) => {
     }
     function hideTvAdElement(el2) {
       if (!el2 || el2.closest("#tvd-root, [class*='tvd-'], [id^='tvd-']") || el2.id && el2.id.startsWith("tvd-")) return;
+      if (el2.id === "overlap-manager-root" || el2.getAttribute("data-name") === "overlap-manager-root") return;
       const closeBtn = el2.querySelector('button[data-name="close"], button[aria-label="Close" i], [data-role="close-button"], [class*="close" i]');
       if (closeBtn && typeof closeBtn.click === "function") closeBtn.click();
       let target = el2;
       for (let depth = 0; depth < 6; depth++) {
         const p = target.parentElement;
         if (!p || p === document.body || p === document.documentElement) break;
+        if (p.id === "overlap-manager-root" || p.getAttribute("data-name") === "overlap-manager-root") break;
+        if (p.childElementCount > 1) break;
         if (p.querySelector(".layout__area--center, .chart-container, canvas")) break;
         const r = p.getBoundingClientRect();
-        if (r.width > 720 || r.height > 420) break;
+        if (r.width === 0 || r.height === 0 || r.width > 720 || r.height > 420) break;
         target = p;
       }
       target.style.setProperty("display", "none", "important");
       el2.style.setProperty("display", "none", "important");
     }
-    function dismissTvPopupsAndAds() {
-      if (state.config.blockTvAds === false) return;
+    let lastAdScanAt = 0;
+    function dismissTvPopupsAndAds(force) {
+      if (state.config.blockTvAds === false || document.hidden) return;
+      const now = performance.now();
+      if (!force && now - lastAdScanAt < 1500) return;
+      lastAdScanAt = now;
       syncTvPaywallFlag(true);
       const nodes = document.querySelectorAll('[role="dialog"], [data-dialog-name], [data-name*="dialog" i], [data-role="toast-container"] > *, [class*="toast" i], [class*="promo" i], [class*="banner" i], [class*="adBadge" i], [class*="ad-badge" i]');
       for (const el2 of nodes) {
@@ -16652,7 +17068,7 @@ ${state.ticker} @ ${price}`).then((r) => {
         ].join(",") + "{display:none!important;}";
         (document.head || document.documentElement).appendChild(st);
       }
-      dismissTvPopupsAndAds();
+      dismissTvPopupsAndAds(true);
     }
     loadDb();
     try {
@@ -16673,16 +17089,17 @@ ${state.ticker} @ ${price}`).then((r) => {
     if (typeof MutationObserver !== "undefined" && document.body) {
       let adCheckQueued = false;
       const adObs = new MutationObserver(() => {
-        if (state.config.blockTvAds === false || adCheckQueued) return;
+        if (state.config.blockTvAds === false || document.hidden || adCheckQueued) return;
         adCheckQueued = true;
         setTimeout(() => {
           adCheckQueued = false;
           dismissTvPopupsAndAds();
-        }, 150);
+        }, 500);
       });
       adObs.observe(document.body, { childList: true, subtree: true });
     }
     setInterval(() => {
+      if (document.hidden) return;
       if (!legacyMigrated) legacyMigrated = migrateLegacyShapes();
       dismissTvPopupsAndAds();
       const t = detectTicker();
@@ -16777,14 +17194,13 @@ ${state.ticker} @ ${price}`).then((r) => {
       ctx.restore();
     }
     let wasOverlayCleared = false;
-    function frame() {
+    function renderOverlayNow() {
       if (!state.visible || state.drawingsHidden) {
         if (!wasOverlayCleared) {
           ctx.clearRect(0, 0, chartRect.width, chartRect.height);
           if (axisRect.width > 0) axisCtx.clearRect(0, 0, axisRect.width, axisRect.height);
           wasOverlayCleared = true;
         }
-        requestAnimationFrame(frame);
         return;
       }
       wasOverlayCleared = false;
@@ -16834,6 +17250,9 @@ ${state.ticker} @ ${price}`).then((r) => {
         ctx.restore();
       }
       frameTv = null;
+    }
+    function frame() {
+      if (!document.hidden) renderOverlayNow();
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);

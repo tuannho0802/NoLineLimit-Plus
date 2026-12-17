@@ -145,18 +145,137 @@
 
   let frameTv = null;
   let lastScreenCache = new WeakMap();
+  let childBarCache = new WeakMap();
 
-  function toChartPt(sx, sy) {
+  function detectBarAnchor(bar, price) {
+    if (!bar || !Number.isFinite(price)) return null;
+    const o = bar[1];
+    const h = bar[2];
+    const l = bar[3];
+    const c = bar[4];
+    if (!Number.isFinite(o) || !Number.isFinite(h) || !Number.isFinite(l) || !Number.isFinite(c)) return null;
+    const range = Math.max(h - l, Math.abs(h) * 1e-6, 1e-9);
+    const eps = range * 0.01;
+    const dh = Math.abs(price - h);
+    const dl = Math.abs(price - l);
+    if (price >= h - eps && dh <= dl) return "h";
+    if (price <= l + eps && dl <= dh) return "l";
+    const dOpen = Math.abs(price - o);
+    const dClose = Math.abs(price - c);
+    if (dOpen <= eps && dOpen <= dClose) return "o";
+    if (dClose <= eps) return "c";
+    return null;
+  }
+
+  function resolveChildBarIndex(tv, pt, info) {
+    const cacheKey = `${info.sec}|${pt.time}|${pt.price}|${pt.tf}|${pt.anchor || ""}|${info.firstIdx}|${info.lastIdx}`;
+    const cached = childBarCache.get(pt);
+    if (cached && cached.key === cacheKey) return cached.idx;
+
+    let startIdx = info.idx;
+    const tStart = timeAtIndex(tv, startIdx);
+    if (tStart !== null && tStart < pt.time) startIdx += 1;
+    const endTime = pt.time + pt.tf;
+    let endIdx = startIdx - 1;
+    for (let i = startIdx; i <= info.lastIdx; i++) {
+      const t = timeAtIndex(tv, i);
+      if (t === null || t >= endTime) break;
+      endIdx = i;
+    }
+
+    let bestIdx = info.idx;
+    if (endIdx >= startIdx) {
+      const bars = tv.series.bars();
+      if (pt.anchor === "o") {
+        bestIdx = startIdx;
+      } else if (pt.anchor === "c") {
+        bestIdx = endIdx;
+      } else if (pt.anchor === "h") {
+        bestIdx = startIdx;
+        let maxH = -Infinity;
+        for (let i = startIdx; i <= endIdx; i++) {
+          const bar = bars.valueAt(i);
+          if (bar && Number.isFinite(bar[2]) && bar[2] > maxH) {
+            maxH = bar[2];
+            bestIdx = i;
+          }
+        }
+      } else if (pt.anchor === "l") {
+        bestIdx = startIdx;
+        let minL = Infinity;
+        for (let i = startIdx; i <= endIdx; i++) {
+          const bar = bars.valueAt(i);
+          if (bar && Number.isFinite(bar[3]) && bar[3] < minL) {
+            minL = bar[3];
+            bestIdx = i;
+          }
+        }
+      } else {
+        bestIdx = startIdx;
+        let bestRangeDist = Infinity;
+        let bestOhlcDist = Infinity;
+        for (let i = startIdx; i <= endIdx; i++) {
+          const bar = bars.valueAt(i);
+          if (!bar) continue;
+          const o = bar[1];
+          const h = bar[2];
+          const l = bar[3];
+          const c = bar[4];
+          if (!Number.isFinite(h) || !Number.isFinite(l)) continue;
+          const rangeDist = pt.price > h ? pt.price - h : (pt.price < l ? l - pt.price : 0);
+          const ohlcDist = Math.min(
+            Math.abs(pt.price - o),
+            Math.abs(pt.price - h),
+            Math.abs(pt.price - l),
+            Math.abs(pt.price - c)
+          );
+          if (rangeDist < bestRangeDist || (rangeDist === bestRangeDist && ohlcDist < bestOhlcDist)) {
+            bestRangeDist = rangeDist;
+            bestOhlcDist = ohlcDist;
+            bestIdx = i;
+          }
+        }
+      }
+    }
+
+    childBarCache.set(pt, { key: cacheKey, idx: bestIdx });
+    return bestIdx;
+  }
+
+  function toChartPt(sx, sy, opts) {
     const tv = frameTv || tvChart();
     if (!tv) return { time: null, price: null };
-    return { time: xToTime(tv, sx), price: tv.ps.coordinateToPrice(sy, tv.fv) };
+    const price = tv.ps.coordinateToPrice(sy, tv.fv);
+    if (opts && opts.subBar) {
+      return { time: xToTime(tv, sx), price };
+    }
+    const idx = Math.round(tv.ts.coordinateToFloatIndex(sx));
+    const barTime = barIndexToTime(tv, idx);
+    const sec = resolutionSeconds(tv.c.resolution());
+    const pt = { time: barTime, price, tf: sec };
+    const bar = tv.series.bars().valueAt(idx);
+    if (bar) {
+      const anchor = detectBarAnchor(bar, price);
+      if (anchor) pt.anchor = anchor;
+    }
+    return pt;
   }
 
   function toScreenPt(pt, opts) {
     const tv = frameTv || tvChart();
     const subBar = Boolean(opts && typeof opts === "object" && opts.subBar);
     if (tv && pt.time != null && pt.price != null) {
-      const x = timeToX(tv, pt.time, subBar);
+      let x;
+      if (!subBar && pt.tf) {
+        const info = clampTimeToBarIndex(tv, pt.time);
+        if (info && !info.clamped && info.sec < pt.tf) {
+          x = tv.ts.indexToCoordinate(resolveChildBarIndex(tv, pt, info));
+        } else {
+          x = timeToX(tv, pt.time, false);
+        }
+      } else {
+        x = timeToX(tv, pt.time, subBar);
+      }
       const y = tv.ps.priceToCoordinate(pt.price, tv.fv);
       if (Number.isFinite(x) && Number.isFinite(y)) {
         const p = { x, y };

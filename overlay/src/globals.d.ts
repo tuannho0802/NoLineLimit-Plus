@@ -34,3 +34,6 @@ interface XMLHttpRequest {
 }
 
 declare const NLL_BUILD: string;
+
+declare const NLL_VERSION: string;
+interface HTMLCanvasElement { __nllComposited?: boolean }

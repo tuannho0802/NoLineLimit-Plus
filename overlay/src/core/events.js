@@ -1,7 +1,7 @@
 function mapTvControl(el, clientX) {
   if (!el || typeof el.closest !== "function") return null;
   if (!el.closest('[data-name="menu-inner"], [role="menu"]')) {
-    if (el.closest('[data-name="arrow"], [data-role="arrow"], [class*="arrow" i], [class*="Arrow"]')) return null;
+    if (el.closest('[data-name="arrow"], [data-role="arrow"], [class*="arrow" i], [class*="Arrow"], [aria-haspopup], [aria-expanded]')) return null;
   }
   if (el.closest('[data-name="menu-inner"], [role="menu"]') && el.closest('[class*="favorite" i], [class*="star" i]')) {
     if (typeof syncTvFavorites === "function") {
@@ -22,7 +22,7 @@ function mapTvControl(el, clientX) {
 
   if (inLeftToolbar && typeof clientX === "number") {
     const r = btn.getBoundingClientRect();
-    if (r.width <= 18 || (r.width > 20 && clientX >= r.right - 14)) return null;
+    if (r.width <= 22 || clientX >= r.right - 14) return null;
     const ltRect = leftToolbar.getBoundingClientRect();
     if (clientX >= ltRect.right - 12) return null;
   }
@@ -298,14 +298,13 @@ function applyMagnet(x, y, forceMagnet) {
   if (ohlc) {
     const d = Math.hypot(ohlc.x - x, ohlc.y - y);
     if (isStrong || d <= 32) {
-      bestX = ohlc.x;
-      bestY = ohlc.y;
-      snapped = true;
+      return { x: ohlc.x, y: ohlc.y, snapped: true };
     }
   }
   let bestPtDist = isStrong ? 28 : 18;
   for (const s of getShapes()) {
     if (state.drag && s === state.drag.shape) continue;
+    if (state.draft && s === state.draft.shape) continue;
     for (const p of s.pts) {
       const sp = toScreenPt(p);
       const d = Math.hypot(sp.x - x, sp.y - y);
@@ -385,7 +384,7 @@ function isChartAreaTarget(target) {
   if (!target || isUiTarget(target)) return false;
   if (
     target.closest(
-      '[data-name="left-toolbar"], .layout__area--left, .layout__area--right, .layout__area--top, .layout__area--bottom, [data-name="menu-inner"], [role="menu"], [role="dialog"], [class*="floating-toolbar"], [class*="menuWrap"], [class*="popup"], [class*="toast"], [data-name="legend"], [class*="toggleButton" i], [data-name*="toggle" i], [aria-label*="drawing toolbar" i], [data-tooltip*="drawing toolbar" i]'
+      'button, [role="button"], [data-name="left-toolbar"], .layout__area--left, .layout__area--right, .layout__area--top, .layout__area--bottom, [data-name="menu-inner"], [role="menu"], [role="dialog"], [class*="floating-toolbar"], [class*="menuWrap"], [class*="popup"], [class*="toast"], [data-name*="legend" i], [class*="legend" i], [class*="sourcesWrapper" i], [class*="toggleButton" i], [data-name*="toggle" i], [aria-label*="drawing toolbar" i], [data-tooltip*="drawing toolbar" i]'
     )
   ) {
     return false;
@@ -394,13 +393,12 @@ function isChartAreaTarget(target) {
 }
 
 function isTvSidebarToggleAt(clientX, clientY) {
-  if (clientX > chartRect.left + 28) return false;
   const els = document.elementsFromPoint(clientX, clientY);
   for (const el of els) {
     if (!el || el === overlay || el === axisOverlay || !el.closest || isUiTarget(el)) continue;
     if (
       el.closest(
-        '[class*="toggleButton" i], [data-name*="toggle-left" i], [aria-label*="drawing toolbar" i], [data-tooltip*="drawing toolbar" i], [data-name="left-toolbar"], .layout__area--left, [class*="drawingToolbar" i]'
+        'button, [role="button"], [data-name*="legend" i], [class*="legend" i], [class*="sourcesWrapper" i], [class*="arrow" i], [class*="toggleButton" i], [data-name*="toggle-left" i], [aria-label*="drawing toolbar" i], [data-tooltip*="drawing toolbar" i], [data-name="left-toolbar"], .layout__area--left, [class*="drawingToolbar" i]'
       )
     ) {
       return true;
@@ -454,10 +452,10 @@ function tryStartHandleOrPointDrag(shape, rawX, rawY, shapes, selectOnHit) {
         mode: "boxHandle",
         shape,
         key: bh.key,
-        origMinX: Math.min(a.x, b.x),
-        origMaxX: Math.max(a.x, b.x),
-        origMinY: Math.min(a.y, b.y),
-        origMaxY: Math.max(a.y, b.y),
+        origChartMin: toChartPt(Math.min(a.x, b.x), Math.min(a.y, b.y)),
+        origChartMax: toChartPt(Math.max(a.x, b.x), Math.max(a.y, b.y)),
+        flipX: a.x > b.x,
+        flipY: a.y > b.y,
         preDragSnap: JSON.stringify(shapes),
       };
     }
@@ -481,13 +479,11 @@ function tryStartHandleOrPointDrag(shape, rawX, rawY, shapes, selectOnHit) {
       setSingleSelection(shape.id);
       refreshPropBar();
     }
-    const origPts = shape.pts.map(toScreenPt);
     state.drag = {
       mode: "channelHandle",
       shape,
       key: ptIdx,
-      origPts,
-      origOffset: isParallelChannel ? getChannelOffset(shape, origPts[0], origPts[1], origPts[2]) : 0,
+      origChartPts: shape.pts.map((p) => ({ ...p })),
       preDragSnap: JSON.stringify(shapes),
     };
     setChartCursor(ptIdx === "m1" || ptIdx === "m2" ? "ns-resize" : "grabbing");
@@ -625,11 +621,12 @@ overlay.addEventListener("mousedown", (e) => {
   }
 
   pushHistory();
-  const pt = toChartPt(x, y);
+  const isFreehand = state.tool === "brush" || state.tool === "highlighter";
+  const pt = toChartPt(x, y, { subBar: isFreehand });
   const s = buildShapeFromPreset(state.tool, [pt, { ...pt }]);
   shapes.push(s);
   setSingleSelection(s.id);
-  if (state.tool === "brush" || state.tool === "highlighter") {
+  if (isFreehand) {
     state.drag = { mode: "new", shape: s };
   } else {
     state.draft = { shape: s, step: 1, startX: e.clientX, startY: e.clientY, startTime: Date.now(), moved: false };
@@ -950,10 +947,10 @@ window.addEventListener(
             const lp = clampToChart(ce.clientX - chartRect.left, ce.clientY - chartRect.top);
             const lastPt = s.pts[s.pts.length - 1];
             if (lastPt) {
-              const lsp = toScreenPt(lastPt);
+              const lsp = toScreenPt(lastPt, { subBar: true });
               if (Math.hypot(lp.x - lsp.x, lp.y - lsp.y) < 2.5) continue;
             }
-            s.pts.push(toChartPt(lp.x, lp.y));
+            s.pts.push(toChartPt(lp.x, lp.y, { subBar: true }));
           }
         } else {
           const anchor = toScreenPt(s.pts[0]);
@@ -1017,19 +1014,25 @@ window.addEventListener(
         s.pts[0] = toChartPt(nx, ny);
       } else if (state.drag.mode === "boxHandle") {
         state.magnetSnap = mag.snapped ? { x, y } : null;
-        let x1 = state.drag.origMinX;
-        let x2 = state.drag.origMaxX;
-        let y1 = state.drag.origMinY;
-        let y2 = state.drag.origMaxY;
+        const cMin = toScreenPt(state.drag.origChartMin);
+        const cMax = toScreenPt(state.drag.origChartMax);
+        let x1 = cMin.x;
+        let x2 = cMax.x;
+        let y1 = cMin.y;
+        let y2 = cMax.y;
         const k = state.drag.key;
         if (k.includes("w")) x1 = e.shiftKey ? snapXToCandle(x) : x;
         if (k.includes("e")) x2 = e.shiftKey ? snapXToCandle(x) : x;
         if (k.includes("n")) y1 = y;
         if (k.includes("s")) y2 = y;
-        s.pts[0] = toChartPt(x1, y1);
-        s.pts[1] = toChartPt(x2, y2);
+        const ax = state.drag.flipX ? x2 : x1;
+        const bx = state.drag.flipX ? x1 : x2;
+        const ay = state.drag.flipY ? y2 : y1;
+        const by = state.drag.flipY ? y1 : y2;
+        s.pts[0] = toChartPt(ax, ay);
+        s.pts[1] = toChartPt(bx, by);
       } else if (state.drag.mode === "channelHandle") {
-        const [oa, ob, oc] = state.drag.origPts;
+        const [oa, ob, oc] = state.drag.origChartPts.map(toScreenPt);
         const key = state.drag.key;
         state.magnetSnap = mag.snapped ? { x, y } : null;
         if (s.tool === "channel" || s.tool === "fibchannel") {
@@ -1038,7 +1041,8 @@ window.addEventListener(
           //    the other line follows so the channel width stays the same;
           //  - middle handles move one line only, changing the width.
           // The third point is always re-anchored at A's x so the width never drifts.
-          const off = state.drag.origOffset;
+          // Width from the original points re-projected now, so it stays right while the chart scrolls.
+          const off = getChannelOffset(s, oa, ob, oc);
           const setChannel = (na, nb, dyOff) => {
             s.pts[0] = toChartPt(na.x, na.y);
             s.pts[1] = toChartPt(nb.x, nb.y);
@@ -1145,13 +1149,14 @@ window.addEventListener(
           const tv = e.shiftKey ? tvChart() : null;
           const dBars = tv ? Math.round(tv.ts.coordinateToFloatIndex(rawX)) - Math.round(tv.ts.coordinateToFloatIndex(state.drag.startX)) : null;
           for (const item of moveItems) {
+            const isFreehand = item.shape.tool === "brush" || item.shape.tool === "highlighter";
             item.shape.pts = item.origScreenPts.map((p) => {
               let nx = p.x + dx;
               if (tv && dBars !== null) {
                 const bx = tv.ts.indexToCoordinate(Math.round(tv.ts.coordinateToFloatIndex(p.x)) + dBars);
                 if (Number.isFinite(bx)) nx = bx;
               }
-              return toChartPt(nx, p.y + dy);
+              return toChartPt(nx, p.y + dy, { subBar: isFreehand });
             });
           }
         }
@@ -1480,20 +1485,19 @@ window.addEventListener(
     true
   );
 
-  function refineHorizontalOffset(tctx, targetCanvas, dx, dy, dw, dh) {
-    if (!chartPane) return dx;
+  function refineCanvasOffset(tctx, targetCanvas, dx, dy, dw, dh) {
+    if (!chartPane) return { dx, dy };
     let cctx = null;
     try { cctx = chartPane.getContext("2d"); } catch {}
-    if (!cctx || !chartPane.width || !chartPane.height) return dx;
+    if (!cctx || !chartPane.width || !chartPane.height) return { dx, dy };
     const ratioX = dw / chartPane.width;
     const ratioY = dh / chartPane.height;
-    if (Math.abs(ratioX - 1) > 0.08 || Math.abs(ratioY - 1) > 0.08) return dx;
-    const pw = 48;
-    const ph = 48;
-    let bestSrc = null;
-    let bestScore = -1;
-    for (const fx of [0.35, 0.5, 0.65, 0.78]) {
-      for (const fy of [0.35, 0.5, 0.65]) {
+    if (Math.abs(ratioX - 1) > 0.08 || Math.abs(ratioY - 1) > 0.08) return { dx, dy };
+    const pw = 40;
+    const ph = 40;
+    const candidates = [];
+    for (const fx of [0.28, 0.44, 0.6, 0.76]) {
+      for (const fy of [0.3, 0.5, 0.7]) {
         const sx = Math.floor(chartPane.width * fx - pw / 2);
         const sy = Math.floor(chartPane.height * fy - ph / 2);
         if (sx < 0 || sy < 0 || sx + pw > chartPane.width || sy + ph > chartPane.height) continue;
@@ -1504,55 +1508,98 @@ window.addEventListener(
           for (let i = 0; i < data.length; i += 16) {
             score += Math.abs(data[i] - r0) + Math.abs(data[i + 1] - g0) + Math.abs(data[i + 2] - b0);
           }
-          if (score > bestScore) {
-            bestScore = score;
-            bestSrc = { sx, sy, data };
-          }
+          if (score >= 400) candidates.push({ sx, sy, data, score });
         } catch {
-          return dx;
+          return { dx, dy };
         }
       }
     }
-    if (!bestSrc || bestScore < 400) return dx;
-    const estX = Math.round(dx + bestSrc.sx * ratioX);
-    const estY = Math.round(dy + bestSrc.sy * ratioY);
+    if (!candidates.length) return { dx, dy };
+    candidates.sort((a, b) => b.score - a.score);
     const searchX = 16;
-    const x0 = Math.max(0, estX - searchX);
-    const x1 = Math.min(targetCanvas.width - pw, estX + searchX);
-    if (x1 <= x0 || estY < 0 || estY + ph > targetCanvas.height) return dx;
-    let tData = null;
-    const tw = x1 - x0 + pw;
-    try {
-      tData = tctx.getImageData(x0, estY, tw, ph).data;
-    } catch {
-      return dx;
+    const searchY = 24;
+    const patches = [];
+    for (const c of candidates) {
+      if (patches.length >= 3) break;
+      const estX = Math.round(dx + c.sx * ratioX);
+      const estY = Math.round(dy + c.sy * ratioY);
+      const x0 = estX - searchX;
+      const y0 = estY - searchY;
+      const tw = pw + searchX * 2;
+      const th = ph + searchY * 2;
+      if (x0 < 0 || y0 < 0 || x0 + tw > targetCanvas.width || y0 + th > targetCanvas.height) continue;
+      try {
+        const tData = tctx.getImageData(x0, y0, tw, th).data;
+        patches.push({ sData: c.data, tData, tw });
+      } catch {
+        return { dx, dy };
+      }
     }
-    let bestSad = Infinity;
-    let bestOx = 0;
-    const sData = bestSrc.data;
-    for (let cx = x0; cx <= x1; cx++) {
+    if (!patches.length) return { dx, dy };
+    const evalPatches = (ox, oy, step, limit) => {
       let sad = 0;
-      const ox = cx - x0;
-      for (let py = 0; py < ph; py += 2) {
-        const sRow = py * pw;
-        const tRow = py * tw + ox;
-        for (let px = 0; px < pw; px += 2) {
-          const si = (sRow + px) * 4;
-          const ti = (tRow + px) * 4;
-          sad +=
-            Math.abs(sData[si] - tData[ti]) +
-            Math.abs(sData[si + 1] - tData[ti + 1]) +
-            Math.abs(sData[si + 2] - tData[ti + 2]);
-          if (sad >= bestSad) break;
+      const txBase = ox + searchX;
+      const tyBase = oy + searchY;
+      for (let k = 0; k < patches.length; k++) {
+        const p = patches[k];
+        const sData = p.sData;
+        const tData = p.tData;
+        const tw = p.tw;
+        for (let py = 0; py < ph; py += step) {
+          const sRow = py * pw;
+          const tRow = (tyBase + py) * tw + txBase;
+          for (let px = 0; px < pw; px += step) {
+            const si = (sRow + px) * 4;
+            const ti = (tRow + px) * 4;
+            sad +=
+              Math.abs(sData[si] - tData[ti]) +
+              Math.abs(sData[si + 1] - tData[ti + 1]) +
+              Math.abs(sData[si + 2] - tData[ti + 2]);
+            if (sad >= limit) return sad;
+          }
         }
-        if (sad >= bestSad) break;
       }
-      if (sad < bestSad) {
-        bestSad = sad;
-        bestOx = cx - estX;
+      return sad;
+    };
+    const coarseSamples = patches.length * Math.ceil(pw / 2) * Math.ceil(ph / 2);
+    const baseCoarseSad = evalPatches(0, 0, 2, Infinity);
+    if (baseCoarseSad <= coarseSamples * 3 * 1.5) return { dx, dy };
+    let bestSad = baseCoarseSad;
+    let bestOx = 0;
+    let bestOy = 0;
+    for (let oy = -searchY; oy <= searchY; oy++) {
+      for (let ox = -searchX; ox <= searchX; ox++) {
+        const sad = evalPatches(ox, oy, 2, bestSad);
+        if (sad < bestSad) {
+          bestSad = sad;
+          bestOx = ox;
+          bestOy = oy;
+        }
       }
     }
-    return dx + bestOx;
+    const fx0 = Math.max(-searchX, bestOx - 1);
+    const fx1 = Math.min(searchX, bestOx + 1);
+    const fy0 = Math.max(-searchY, bestOy - 1);
+    const fy1 = Math.min(searchY, bestOy + 1);
+    const baseFineSad = evalPatches(0, 0, 1, Infinity);
+    let bestFineSad = baseFineSad;
+    let fineOx = 0;
+    let fineOy = 0;
+    for (let oy = fy0; oy <= fy1; oy++) {
+      for (let ox = fx0; ox <= fx1; ox++) {
+        const sad = evalPatches(ox, oy, 1, bestFineSad);
+        if (sad < bestFineSad) {
+          bestFineSad = sad;
+          fineOx = ox;
+          fineOy = oy;
+        }
+      }
+    }
+    const fineSamples = patches.length * pw * ph;
+    if (bestFineSad >= fineSamples * 3 * 14 || bestFineSad >= baseFineSad * 0.85) {
+      return { dx, dy };
+    }
+    return { dx: dx + fineOx, dy: dy + fineOy };
   }
 
   function compositeOverlayOnto(targetCanvas) {
@@ -1613,16 +1660,29 @@ window.addEventListener(
         }
       } catch {}
     }
-    const dx = refineHorizontalOffset(tctx, targetCanvas, leftAxisWidth * scale, (oRect.top - topPaneTop) * scale + topOffsetPx, oRect.width * scale, oRect.height * scale);
-    const dy = (oRect.top - topPaneTop) * scale + topOffsetPx;
+    if (typeof renderOverlayNow === "function") {
+      try { renderOverlayNow(); } catch {}
+    }
+    const baseDx = leftAxisWidth * scale;
+    const baseDy = (oRect.top - topPaneTop) * scale + topOffsetPx;
     const dw = oRect.width * scale;
     const dh = oRect.height * scale;
+    const refined = refineCanvasOffset(tctx, targetCanvas, baseDx, baseDy, dw, dh);
     try {
       tctx.save();
       tctx.setTransform(1, 0, 0, 1, 0, 0);
-      tctx.drawImage(overlay, dx, dy, dw, dh);
+      tctx.drawImage(overlay, refined.dx, refined.dy, dw, dh);
+      if (typeof drawNllWatermark === "function") {
+        if (topOffsetPx >= 18 * scale) {
+          drawNllWatermark(tctx, targetCanvas.width - 10 * scale, topOffsetPx / 2, scale, "rgba(178, 181, 190, 0.78)", false);
+        } else {
+          drawNllWatermark(tctx, refined.dx + dw - 8 * scale, refined.dy + dh - 12 * scale, scale, "rgba(120, 123, 134, 0.65)", true);
+        }
+      }
       tctx.restore();
       targetCanvas.__nllComposited = true;
+      snapshotPendingUntil = 0;
+      snapshotMenuOpenUntil = 0;
     } catch {}
   }
 
@@ -1678,23 +1738,31 @@ function syncTvPaywallFlag(enabled) {
 
 function hideTvAdElement(el) {
   if (!el || el.closest("#tvd-root, [class*='tvd-'], [id^='tvd-']") || (el.id && el.id.startsWith("tvd-"))) return;
+  if (el.id === "overlap-manager-root" || el.getAttribute("data-name") === "overlap-manager-root") return;
   const closeBtn = el.querySelector('button[data-name="close"], button[aria-label="Close" i], [data-role="close-button"], [class*="close" i]');
   if (closeBtn && typeof closeBtn.click === "function") closeBtn.click();
   let target = el;
   for (let depth = 0; depth < 6; depth++) {
     const p = target.parentElement;
     if (!p || p === document.body || p === document.documentElement) break;
+    if (p.id === "overlap-manager-root" || p.getAttribute("data-name") === "overlap-manager-root") break;
+    if (p.childElementCount > 1) break;
     if (p.querySelector(".layout__area--center, .chart-container, canvas")) break;
     const r = p.getBoundingClientRect();
-    if (r.width > 720 || r.height > 420) break;
+    if (r.width === 0 || r.height === 0 || r.width > 720 || r.height > 420) break;
     target = p;
   }
   target.style.setProperty("display", "none", "important");
   el.style.setProperty("display", "none", "important");
 }
 
-function dismissTvPopupsAndAds() {
-  if (state.config.blockTvAds === false) return;
+let lastAdScanAt = 0;
+
+function dismissTvPopupsAndAds(force) {
+  if (state.config.blockTvAds === false || document.hidden) return;
+  const now = performance.now();
+  if (!force && now - lastAdScanAt < 1500) return;
+  lastAdScanAt = now;
   syncTvPaywallFlag(true);
   const nodes = document.querySelectorAll('[role="dialog"], [data-dialog-name], [data-name*="dialog" i], [data-role="toast-container"] > *, [class*="toast" i], [class*="promo" i], [class*="banner" i], [class*="adBadge" i], [class*="ad-badge" i]');
   for (const el of nodes) {
@@ -1781,7 +1849,7 @@ function applyTvAdBlocker() {
     ].join(",") + "{display:none!important;}";
     (document.head || document.documentElement).appendChild(st);
   }
-  dismissTvPopupsAndAds();
+  dismissTvPopupsAndAds(true);
 }
 
 loadDb();
@@ -1795,17 +1863,18 @@ refreshStatus();
 if (typeof MutationObserver !== "undefined" && document.body) {
   let adCheckQueued = false;
   const adObs = new MutationObserver(() => {
-    if (state.config.blockTvAds === false || adCheckQueued) return;
+    if (state.config.blockTvAds === false || document.hidden || adCheckQueued) return;
     adCheckQueued = true;
     setTimeout(() => {
       adCheckQueued = false;
       dismissTvPopupsAndAds();
-    }, 150);
+    }, 500);
   });
   adObs.observe(document.body, { childList: true, subtree: true });
 }
 
 setInterval(() => {
+  if (document.hidden) return;
   if (!legacyMigrated) legacyMigrated = migrateLegacyShapes();
   dismissTvPopupsAndAds();
   const t = detectTicker();
@@ -1915,14 +1984,13 @@ function drawReplayMask() {
 
 let wasOverlayCleared = false;
 
-function frame() {
+function renderOverlayNow() {
   if (!state.visible || state.drawingsHidden) {
     if (!wasOverlayCleared) {
       ctx.clearRect(0, 0, chartRect.width, chartRect.height);
       if (axisRect.width > 0) axisCtx.clearRect(0, 0, axisRect.width, axisRect.height);
       wasOverlayCleared = true;
     }
-    requestAnimationFrame(frame);
     return;
   }
   wasOverlayCleared = false;
@@ -1966,6 +2034,10 @@ function frame() {
     ctx.restore();
   }
   frameTv = null;
+}
+
+function frame() {
+  if (!document.hidden) renderOverlayNow();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

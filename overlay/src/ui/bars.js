@@ -160,7 +160,137 @@
   };
   statusPill.appendChild(pillReplayBtn);
 
+  function drawNllLogoIcon(tctx, x, y, size) {
+    const s = size / 28;
+    tctx.save();
+    tctx.translate(x, y);
+    tctx.scale(s, s);
+    const grad = tctx.createLinearGradient(0, 0, 28, 28);
+    grad.addColorStop(0, "#3b82f6");
+    grad.addColorStop(1, "#1d4ed8");
+    tctx.fillStyle = grad;
+    tctx.beginPath();
+    tctx.roundRect(2, 2, 24, 24, 7);
+    tctx.fill();
+    tctx.strokeStyle = "#ffffff";
+    tctx.lineWidth = 2;
+    tctx.lineCap = "round";
+    tctx.lineJoin = "round";
+    tctx.beginPath();
+    tctx.moveTo(7.5, 19.5);
+    tctx.lineTo(11.5, 11.5);
+    tctx.lineTo(16, 16.5);
+    tctx.lineTo(20.5, 8.5);
+    tctx.stroke();
+    const pts = [
+      [7.5, 19.5, 2.1],
+      [11.5, 11.5, 2],
+      [16, 16.5, 2],
+      [20.5, 8.5, 2.1],
+    ];
+    tctx.fillStyle = "#1d4ed8";
+    tctx.lineWidth = 1.3;
+    for (const [px, py, pr] of pts) {
+      tctx.beginPath();
+      tctx.arc(px, py, pr, 0, Math.PI * 2);
+      tctx.fill();
+      tctx.stroke();
+    }
+    tctx.restore();
+  }
+
+  function drawNllWatermark(tctx, rightX, centerY, scale, color, compact) {
+    const ver = typeof NLL_VERSION === "string" && NLL_VERSION ? ` ${NLL_VERSION}` : "";
+    const label = compact ? `NoLineLimit${ver}` : `NoLineLimit${ver} · github.com/KuroHere/NoLineLimit`;
+    const fontSize = Math.round(10 * scale);
+    const iconSize = Math.round(14 * scale);
+    const gap = Math.round(5 * scale);
+    tctx.save();
+    tctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif`;
+    tctx.fillStyle = color;
+    tctx.textAlign = "right";
+    tctx.textBaseline = "middle";
+    const textW = tctx.measureText(label).width;
+    tctx.fillText(label, rightX, centerY);
+    drawNllLogoIcon(tctx, rightX - textW - gap - iconSize, centerY - iconSize / 2, iconSize);
+    tctx.restore();
+  }
+
+  function drawCaptureDomText(octx, rootEl, cRect, dpr, offsetY) {
+    if (!rootEl) return;
+    const skipBtnSel = '[data-name="legend-more-action"], [data-name="legend-settings-action"], [data-name="legend-delete-action"], [data-name="legend-hide-action"], [data-name="legend-source-action"], [class*="buttons-"], [class*="toggler-"], [class*="collapse"], [class*="status-"]';
+    const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let node;
+    while ((node = walker.nextNode())) {
+      const txt = node.nodeValue;
+      if (!txt || !txt.trim()) continue;
+      const el = node.parentElement;
+      if (!el || el.closest("#tvd-root") || el.closest(skipBtnSel)) continue;
+      const st = getComputedStyle(el);
+      if (st.display === "none" || st.visibility === "hidden" || parseFloat(st.opacity) < 0.05) continue;
+      range.selectNodeContents(node);
+      const r = range.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (r.right < cRect.left || r.left > cRect.right || r.bottom < cRect.top || r.top > cRect.bottom) continue;
+      const fontSize = parseFloat(st.fontSize) || 12;
+      octx.save();
+      octx.font = `${st.fontStyle || "normal"} ${st.fontWeight || "400"} ${fontSize * dpr}px ${st.fontFamily || "-apple-system, BlinkMacSystemFont, sans-serif"}`;
+      octx.fillStyle = st.color || "#d1d4dc";
+      octx.textBaseline = "top";
+      octx.fillText(txt.replace(/\s+/g, " "), (r.left - cRect.left) * dpr, (r.top - cRect.top) * dpr + offsetY);
+      octx.restore();
+    }
+  }
+
+  function drawCaptureDomOverlays(octx, container, cRect, dpr, offsetY) {
+    const legendRoots = container.querySelectorAll('[data-name="legend"], [class*="legend-"]');
+    const drawnRoots = [];
+    for (const el of legendRoots) {
+      if (el.closest("#tvd-root")) continue;
+      if (drawnRoots.some((p) => p.contains(el))) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 20 || r.height < 10) continue;
+      if (r.left - cRect.left > cRect.width * 0.6) continue;
+      drawnRoots.push(el);
+      drawCaptureDomText(octx, el, cRect, dpr, offsetY);
+    }
+
+    const badgeSelectors = '[class*="currency-"], [class*="unit-"], [data-name="price-axis-currency"], [class*="price-axis-top"] button, [class*="price-axis-top"] div';
+    const badges = container.querySelectorAll(badgeSelectors);
+    const drawnBadges = [];
+    for (const el of badges) {
+      if (el.closest("#tvd-root")) continue;
+      if (drawnBadges.some((p) => p.contains(el))) continue;
+      const txt = (el.textContent || "").trim();
+      if (!txt || txt.length > 12) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 14 || r.height < 12 || r.width > 120 || r.height > 40) continue;
+      if (r.left < cRect.right - 140 || r.top > cRect.top + 80) continue;
+      const st = getComputedStyle(el);
+      if (st.display === "none" || st.visibility === "hidden" || parseFloat(st.opacity) < 0.05) continue;
+      drawnBadges.push(el);
+      const bx = (r.left - cRect.left) * dpr;
+      const by = (r.top - cRect.top) * dpr + offsetY;
+      const bw = r.width * dpr;
+      const bh = r.height * dpr;
+      if (st.backgroundColor && st.backgroundColor !== "rgba(0, 0, 0, 0)" && st.backgroundColor !== "transparent") {
+        octx.save();
+        octx.fillStyle = st.backgroundColor;
+        const rad = (parseFloat(st.borderRadius) || 3) * dpr;
+        octx.beginPath();
+        octx.roundRect(bx, by, bw, bh, rad);
+        octx.fill();
+        octx.restore();
+      }
+      drawCaptureDomText(octx, el, cRect, dpr, offsetY);
+    }
+  }
+
   function captureChartCanvas() {
+    if (typeof renderOverlayNow === "function") {
+      try { renderOverlayNow(); } catch {}
+    }
     const container =
       document.querySelector(".layout__area--center") ||
       document.querySelector(".chart-container") ||
@@ -169,16 +299,49 @@
     const cRect = container.getBoundingClientRect();
     if (!cRect.width || !cRect.height) return null;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const headerH = 26;
+    const headerPx = Math.round(headerH * dpr);
     const out = document.createElement("canvas");
+    out.__nllComposited = true;
     out.width = Math.round(cRect.width * dpr);
-    out.height = Math.round(cRect.height * dpr);
+    out.height = Math.round(cRect.height * dpr) + headerPx;
     const octx = out.getContext("2d");
     if (!octx) return null;
     const bg1 = getComputedStyle(container).backgroundColor;
     const bg2 = getComputedStyle(document.body).backgroundColor;
-    octx.fillStyle = bg1 && bg1 !== "rgba(0, 0, 0, 0)" && bg1 !== "transparent" ? bg1 : (bg2 && bg2 !== "rgba(0, 0, 0, 0)" ? bg2 : "#131722");
+    const baseBg = bg1 && bg1 !== "rgba(0, 0, 0, 0)" && bg1 !== "transparent" ? bg1 : (bg2 && bg2 !== "rgba(0, 0, 0, 0)" ? bg2 : "#131722");
+    octx.fillStyle = baseBg;
     octx.fillRect(0, 0, out.width, out.height);
-    const canvases = Array.from(container.querySelectorAll("canvas")).filter((c) => c !== overlay);
+
+    octx.save();
+    octx.fillStyle = "#131722";
+    octx.fillRect(0, 0, out.width, headerPx);
+    const now = new Date();
+    const tzOffMin = -now.getTimezoneOffset();
+    const tzSign = tzOffMin >= 0 ? "+" : "-";
+    const tzH = Math.floor(Math.abs(tzOffMin) / 60);
+    const tzM = Math.abs(tzOffMin) % 60;
+    const tzStr = `UTC${tzSign}${tzH}${tzM ? ":" + String(tzM).padStart(2, "0") : ""}`;
+    const dateStr = now.toLocaleString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+    const tv = typeof tvChart === "function" ? tvChart() : null;
+    const resStr = tv && tv.c && tv.c.resolution ? String(tv.c.resolution() || "") : "";
+    const symStr = String(state.ticker || "").trim();
+    const headerText = [symStr, resStr, `${dateStr} ${tzStr}`].filter(Boolean).join(" · ");
+    octx.font = `500 ${11 * dpr}px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif`;
+    octx.fillStyle = "#b2b5be";
+    octx.textBaseline = "middle";
+    octx.fillText(headerText, 10 * dpr, headerPx / 2);
+    drawNllWatermark(octx, out.width - 10 * dpr, headerPx / 2, dpr, "#787b86", false);
+    octx.restore();
+
+    const canvases = Array.from(container.querySelectorAll("canvas")).filter((c) => c !== overlay && c !== axisOverlay);
     for (const c of canvases) {
       const r = c.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0 || !c.width || !c.height) continue;
@@ -186,7 +349,7 @@
         octx.drawImage(
           c,
           (r.left - cRect.left) * dpr,
-          (r.top - cRect.top) * dpr,
+          (r.top - cRect.top) * dpr + headerPx,
           r.width * dpr,
           r.height * dpr
         );
@@ -198,12 +361,29 @@
         octx.drawImage(
           overlay,
           (oRect.left - cRect.left) * dpr,
-          (oRect.top - cRect.top) * dpr,
+          (oRect.top - cRect.top) * dpr + headerPx,
           oRect.width * dpr,
           oRect.height * dpr
         );
       } catch {}
     }
+    if (axisOverlay && axisOverlay.width && axisOverlay.height) {
+      const aRect = axisOverlay.getBoundingClientRect();
+      if (aRect.width > 0 && aRect.height > 0) {
+        try {
+          octx.drawImage(
+            axisOverlay,
+            (aRect.left - cRect.left) * dpr,
+            (aRect.top - cRect.top) * dpr + headerPx,
+            aRect.width * dpr,
+            aRect.height * dpr
+          );
+        } catch {}
+      }
+    }
+    try {
+      drawCaptureDomOverlays(octx, container, cRect, dpr, headerPx);
+    } catch {}
     return out;
   }
 
