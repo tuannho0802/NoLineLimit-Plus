@@ -130,6 +130,7 @@
     dotted: "Dotted",
     stayBadge: "Stay",
     fontAndStyle: "Font & Style",
+  fontSizeLabel: "Font size",
     addTextPlaceholder: "Add text",
     textAlignment: "Text alignment",
     alignTop: "Top",

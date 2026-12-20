@@ -241,11 +241,8 @@
         return b;
       };
       menuStrip.append(
-        mkMenu("File", () => { showExplorer = !showExplorer; explorerEl.style.display = showExplorer ? "flex" : "none"; }),
-        mkMenu("Edit", () => editor.openFind()),
-        mkMenu("Run", () => runSave(true, true)),
-        mkMenu("Tools", () => { showOutput = !showOutput; outputPanel.style.display = showOutput ? "flex" : "none"; }),
-        mkMenu("Export", () => {
+        mkMenu("Tìm", () => editor.openFind()),
+        mkMenu("Xuất", () => {
           const blob = new Blob([editor.value], { type: "text/plain;charset=utf-8" });
           const a = document.createElement("a");
           a.href = URL.createObjectURL(blob);
@@ -331,15 +328,15 @@
     const findBtn = document.createElement("button");
     findBtn.type = "button";
     findBtn.className = "tvd-pine-btn icon-lbl";
-    findBtn.title = "Find & Replace (Ctrl+F)";
-    findBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.5" y2="16.5"/></svg><span>Find</span>`;
+    findBtn.title = "Tìm & Thay thế (Ctrl+F)";
+    findBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.5" y2="16.5"/></svg><span>Tìm</span>`;
     bar.appendChild(findBtn);
 
     const wrapBtn = document.createElement("button");
     wrapBtn.type = "button";
     wrapBtn.className = "tvd-pine-btn icon-lbl";
-    wrapBtn.title = "Toggle Word Wrap";
-    wrapBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><path d="M3 12h15a3 3 0 1 1 0 6h-4"/><polyline points="16 16 14 18 16 20"/></svg><span>Wrap</span>`;
+    wrapBtn.title = "Bật/tắt xuống dòng";
+    wrapBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><path d="M3 12h15a3 3 0 1 1 0 6h-4"/><polyline points="16 16 14 18 16 20"/></svg><span>Xuống dòng</span>`;
     bar.appendChild(wrapBtn);
 
     const status = document.createElement("div");

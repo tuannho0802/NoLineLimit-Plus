@@ -739,6 +739,18 @@ window.addEventListener(
         openInlineShapeTextEditor(hit, e.clientX, e.clientY);
         return;
       }
+      const fibTextHit =
+        !hit.locked &&
+        !state.config.lockAll &&
+        hit.tool === "fibo" &&
+        state.selectedIds.has(hit.id) &&
+        hitTestFibLevelText(hit, rawX, rawY);
+      if (fibTextHit) {
+        e.stopPropagation();
+        e.preventDefault();
+        openInlineShapeTextEditor(hit, e.clientX, e.clientY, { fibLevel: fibTextHit.lvl });
+        return;
+      }
       if (hitTest(hit, rawX, rawY)) {
         e.stopPropagation();
         e.preventDefault();
@@ -796,7 +808,8 @@ window.addEventListener(
     for (let i = shapes.length - 1; i >= 0; i--) {
       const sh = shapes[i];
       const textHit = ["trend", "infoline", "box", "circle", "ellipse", "triangle", "channel", "flatchannel", "disjointchannel", "hline", "hray", "vline", "text", "textnote", "pricenote", "note", "callout", "comment", "signpost"].includes(sh.tool) && hitTestShapeText(sh, rawX, rawY);
-      if (hitTest(sh, x, y) || textHit) {
+      const fibTextHit = sh.tool === "fibo" ? hitTestFibLevelText(sh, rawX, rawY) : null;
+      if (hitTest(sh, x, y) || textHit || fibTextHit) {
         e.stopPropagation();
         e.preventDefault();
         const hit = sh;
@@ -806,6 +819,8 @@ window.addEventListener(
           const cell = hitTestTableCell(hit, rawX, rawY) || { r: 0, c: 0 };
           hit._activeCell = cell;
           openInlineShapeTextEditor(hit, e.clientX, e.clientY, { row: cell.r, col: cell.c });
+        } else if (fibTextHit) {
+          openInlineShapeTextEditor(hit, e.clientX, e.clientY, { fibLevel: fibTextHit.lvl });
         } else if (textHit) {
           openInlineShapeTextEditor(hit, e.clientX, e.clientY);
         } else {
@@ -865,14 +880,25 @@ function resolveHoverState(shapes, sx, sy) {
       if (ptIdx !== -1) return { hoverId: sh.id, cursor: getPointCursor(sh, ptIdx) };
     }
     const isShapeTextVisible = sh.text || (state.selectedIds.has(sh.id) && state.hoverId === sh.id);
+    if (sh.tool === "fibo") {
+      const ft = hitTestFibLevelText(sh, sx, sy);
+      if (ft && (state.selectedIds.has(sh.id) || (sh.fibLevelTexts && sh.fibLevelTexts[ft.lvl]))) {
+        return { hoverId: sh.id, hoverFibLevel: ft.lvl, cursor: sh.locked || state.config.lockAll ? "default" : "text" };
+      }
+      if (hitTest(sh, sx, sy)) {
+        const fl = state.selectedIds.has(sh.id) ? hitTestFibLevelLine(sh, sx, sy) : null;
+        return { hoverId: sh.id, hoverFibLevel: fl, cursor: sh.locked || state.config.lockAll ? "pointer" : "grab" };
+      }
+      continue;
+    }
     if (isShapeTextVisible && typeof hitTestShapeText === "function" && hitTestShapeText(sh, sx, sy) && !["text", "textnote", "pricenote", "note", "callout", "comment", "signpost"].includes(sh.tool)) {
-      return { hoverId: sh.id, cursor: sh.locked || state.config.lockAll ? "default" : "text" };
+      return { hoverId: sh.id, hoverFibLevel: null, cursor: sh.locked || state.config.lockAll ? "default" : "text" };
     }
     if (hitTest(sh, sx, sy)) {
-      return { hoverId: sh.id, cursor: sh.locked || state.config.lockAll ? "pointer" : "grab" };
+      return { hoverId: sh.id, hoverFibLevel: null, cursor: sh.locked || state.config.lockAll ? "pointer" : "grab" };
     }
   }
-  return { hoverId: null, cursor: "" };
+  return { hoverId: null, hoverFibLevel: null, cursor: "" };
 }
 
 window.addEventListener(
@@ -880,6 +906,7 @@ window.addEventListener(
   (e) => {
     if (state.draggingUiBar) {
       state.hoverId = null;
+      state.hoverFibLevel = null;
       state.magnetSnap = null;
       setChartCursor("");
       return;
@@ -1172,9 +1199,11 @@ window.addEventListener(
     if (!state.nativeTvMode && state.tool === "cursor" && state.visible && !state.drawingsHidden && isInsideChart(e.clientX, e.clientY) && !isUiTarget(e.target)) {
       const hover = resolveHoverState(getShapes(), rawX, rawY);
       state.hoverId = hover.hoverId;
+      state.hoverFibLevel = hover.hoverFibLevel ?? null;
       setChartCursor(hover.cursor);
     } else {
       state.hoverId = null;
+      state.hoverFibLevel = null;
       setChartCursor("");
     }
   },
@@ -1965,7 +1994,7 @@ function computeViewportSig(tv, shapes, frameRes) {
       priceStr = `${tv.fv}|${Number.isFinite(pTop) ? pTop.toFixed(6) : ""},${Number.isFinite(pBot) ? pBot.toFixed(6) : ""}`;
     } catch {}
   }
-  return `${chartRect.left}|${chartRect.top}|${chartRect.width}|${chartRect.height}|${timeStr}|${priceStr}|${frameRes}|${state.ticker}|${shapes.length}|${state.selectedId || ""}|${state.selectedIds.size}|${state.hoverId || ""}|${state.replay.active ? 1 : 0}|${state.replay.cutTime || 0}|${indVersion}|${state.drawingsHidden ? 1 : 0}`;
+  return `${chartRect.left}|${chartRect.top}|${chartRect.width}|${chartRect.height}|${timeStr}|${priceStr}|${frameRes}|${state.ticker}|${shapes.length}|${state.db.__updatedAt || 0}|${state.selectedId || ""}|${state.selectedIds.size}|${state.hoverId || ""}|${state.hoverFibLevel || ""}|${state.replay.active ? 1 : 0}|${state.replay.cutTime || 0}|${indVersion}|${state.drawingsHidden ? 1 : 0}`;
 }
 
 function renderOverlayNow(force) {
@@ -1974,6 +2003,7 @@ function renderOverlayNow(force) {
       ctx.clearRect(0, 0, chartRect.width, chartRect.height);
       indCtx.clearRect(0, 0, chartRect.width, chartRect.height);
       if (axisRect.width > 0) axisCtx.clearRect(0, 0, axisRect.width, axisRect.height);
+      if (timeAxisRect.height > 0) timeAxisCtx.clearRect(0, 0, timeAxisRect.width, timeAxisRect.height);
       if (typeof syncIndicatorLegendPosition === "function") syncIndicatorLegendPosition();
       wasOverlayCleared = true;
       lastRenderSig = "";
@@ -1989,7 +2019,7 @@ function renderOverlayNow(force) {
   syncOverlayBounds(force);
   const shapes = getShapes();
   const frameRes = frameTv && frameTv.c && frameTv.c.resolution ? String(frameTv.c.resolution() || "").toUpperCase() : "";
-  const interactive = !!(state.drag || state.draft || state.pathDraft || state.selectBox || state.magnetSnap || state.replay.picking);
+  const interactive = !!(state.drag || state.draft || state.pathDraft || state.selectBox || state.magnetSnap || state.replay.picking || modalCtx);
   const now = performance.now();
   if (frameRes && frameRes !== lastFrameRes) {
     lastFrameRes = frameRes;
@@ -2005,6 +2035,7 @@ function renderOverlayNow(force) {
   lastRenderAt = now;
   ctx.clearRect(0, 0, chartRect.width, chartRect.height);
   if (axisRect.width > 0) axisCtx.clearRect(0, 0, axisRect.width, axisRect.height);
+  if (timeAxisRect.height > 0) timeAxisCtx.clearRect(0, 0, timeAxisRect.width, timeAxisRect.height);
   if (typeof renderIndicators === "function") {
     try { renderIndicators(frameTv); } catch {}
   }
@@ -2069,6 +2100,7 @@ window.__TV_DRAW_PRO__ = {
     overlay.style.display = state.visible ? "block" : "none";
     indOverlay.style.display = state.visible ? "block" : "none";
     axisOverlay.style.display = state.visible && axisRect.width > 0 ? "block" : "none";
+    timeAxisOverlay.style.display = state.visible && timeAxisRect.height > 0 ? "block" : "none";
     if (typeof syncIndicatorLegendPosition === "function") syncIndicatorLegendPosition();
     if (!state.visible) {
       propBar.style.display = "none";

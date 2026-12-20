@@ -457,8 +457,8 @@
       });
       this.textarea.addEventListener("mousemove", (e) => {
         const r = this.textarea.getBoundingClientRect();
-        const lh = 19.375;
-        const lnIdx = Math.floor((e.clientY - r.top + this.textarea.scrollTop - 10) / lh);
+        const lh = 19;
+        const lnIdx = Math.floor((e.clientY - r.top + this.textarea.scrollTop - 8) / lh);
         const d = this.diagByLine.get(lnIdx);
         if (d) {
           this.hoverTip.textContent = "";
@@ -471,9 +471,42 @@
           lnEl.className = "tvd-ide-hover-ln";
           lnEl.textContent = `(Ln ${d.line + 1})`;
           this.hoverTip.append(sevEl, " ", msgEl, " ", lnEl);
-          this.hoverTip.style.left = `${Math.min(Math.max(44, e.clientX - r.left + 40), Math.max(60, r.width - 260))}px`;
+          this.hoverTip.style.left = `${Math.min(Math.max(44, e.clientX - r.left + 40), Math.max(60, r.width - 280))}px`;
           this.hoverTip.style.top = `${Math.max(6, e.clientY - r.top - 34)}px`;
-          this.hoverTip.style.display = "flex";
+          this.hoverTip.style.display = "block";
+          return;
+        }
+        const doc = this._lookupHoverDoc(lnIdx, e.clientX - r.left + this.textarea.scrollLeft - 12);
+        if (doc) {
+          this.hoverTip.textContent = "";
+          const hdr = document.createElement("div");
+          hdr.className = "tvd-ide-hover-hdr";
+          const nm = document.createElement("span");
+          nm.className = "tvd-ide-hover-name";
+          nm.textContent = doc.name;
+          const kd = document.createElement("span");
+          kd.className = "tvd-ide-hover-kind";
+          kd.textContent = `(${doc.kind})`;
+          hdr.append(nm, kd);
+          const desc = document.createElement("div");
+          desc.className = "tvd-ide-hover-desc";
+          desc.textContent = doc.desc;
+          this.hoverTip.append(hdr, desc);
+          if (doc.syn) {
+            const syn = document.createElement("div");
+            syn.className = "tvd-ide-hover-syn";
+            syn.textContent = doc.syn;
+            if (doc.ret) {
+              const ret = document.createElement("span");
+              ret.className = "tvd-ide-hover-ret";
+              ret.textContent = ` -> ${doc.ret}`;
+              syn.appendChild(ret);
+            }
+            this.hoverTip.appendChild(syn);
+          }
+          this.hoverTip.style.left = `${Math.min(Math.max(44, e.clientX - r.left + 40), Math.max(60, r.width - 360))}px`;
+          this.hoverTip.style.top = `${Math.max(6, e.clientY - r.top + 22)}px`;
+          this.hoverTip.style.display = "block";
         } else {
           this.hoverTip.style.display = "none";
         }
@@ -636,20 +669,147 @@
       this._drawMinimap();
     }
 
+    _lookupHoverDoc(lnIdx, xPx) {
+      const lines = this.textarea.value.split("\n");
+      const line = lines[lnIdx];
+      if (!line || xPx < 0) return null;
+      const col = Math.floor(xPx / 7.5);
+      if (col < 0 || col >= line.length) return null;
+      const isId = (c) => /[a-zA-Z0-9_.]/.test(c);
+      if (!isId(line[col])) return null;
+      let s = col, e = col;
+      while (s > 0 && isId(line[s - 1])) s--;
+      while (e < line.length && isId(line[e])) e++;
+      const tok = line.slice(s, e).replace(/^\.+|\.+$/g, "");
+      if (!tok) return null;
+      const DOCS = {
+        indicator: { kind: "built-in function", desc: "Declares the script as an indicator and configures chart overlay, drawing limits, and display properties.", syn: "indicator(title, shorttitle, overlay, max_boxes_count, max_labels_count, max_lines_count, max_bars_back)", ret: "void" },
+        strategy: { kind: "built-in function", desc: "Declares the script as a trading strategy with backtesting execution.", syn: "strategy(title, shorttitle, overlay, initial_capital)", ret: "void" },
+        na: { kind: "built-in function", desc: "Tests if x is na (not available / missing value).", syn: "na(x)", ret: "series bool" },
+        nz: { kind: "built-in function", desc: "Replaces na values with zeros (or a given replacement value).", syn: "nz(source, replacement)", ret: "series float" },
+        time: { kind: "built-in variable", desc: "Current bar open time in UNIX milliseconds (UTC). Also callable as time(timeframe, session, timezone).", syn: "time / time(timeframe, session, timezone)", ret: "series int" },
+        time_close: { kind: "built-in variable", desc: "Current bar close time in UNIX milliseconds (UTC).", syn: "time_close", ret: "series int" },
+        last_bar_time: { kind: "built-in variable", desc: "Time in UNIX format (ms) of the last chart bar.", syn: "last_bar_time", ret: "series int" },
+        bar_index: { kind: "built-in variable", desc: "Current bar index, starting at 0 for the first historical bar.", syn: "bar_index", ret: "series int" },
+        open: { kind: "built-in variable", desc: "Current bar open price.", syn: "open", ret: "series float" },
+        high: { kind: "built-in variable", desc: "Current bar high price.", syn: "high", ret: "series float" },
+        low: { kind: "built-in variable", desc: "Current bar low price.", syn: "low", ret: "series float" },
+        close: { kind: "built-in variable", desc: "Current bar close price.", syn: "close", ret: "series float" },
+        volume: { kind: "built-in variable", desc: "Current bar traded volume.", syn: "volume", ret: "series float" },
+        "input.int": { kind: "built-in function", desc: "Adds an integer input field to the indicator Settings dialog.", syn: "input.int(defval, title, minval, maxval, step, tooltip, inline, group)", ret: "input int" },
+        "input.float": { kind: "built-in function", desc: "Adds a floating-point number input field to Settings.", syn: "input.float(defval, title, minval, maxval, step, tooltip, inline, group)", ret: "input float" },
+        "input.bool": { kind: "built-in function", desc: "Adds a boolean checkbox input to Settings.", syn: "input.bool(defval, title, tooltip, inline, group)", ret: "input bool" },
+        "input.string": { kind: "built-in function", desc: "Adds a text or dropdown (options) input to Settings.", syn: "input.string(defval, title, options, tooltip, inline, group)", ret: "input string" },
+        "input.color": { kind: "built-in function", desc: "Adds a color picker input to Settings.", syn: "input.color(defval, title, tooltip, inline, group)", ret: "input color" },
+        "input.session": { kind: "built-in function", desc: "Adds a session time-range input (e.g. '0930-1600') to Settings.", syn: "input.session(defval, title, tooltip, inline, group)", ret: "input string" },
+        "input.timeframe": { kind: "built-in function", desc: "Adds a timeframe selector input to Settings.", syn: "input.timeframe(defval, title, options, tooltip, inline, group)", ret: "input string" },
+        "line.new": { kind: "built-in function", desc: "Creates a new line drawing object between (x1, y1) and (x2, y2).", syn: "line.new(x1, y1, x2, y2, xloc, extend, color, style, width)", ret: "series line" },
+        "box.new": { kind: "built-in function", desc: "Creates a new rectangular box drawing object on the chart.", syn: "box.new(left, top, right, bottom, border_color, border_width, bgcolor, text, text_color)", ret: "series box" },
+        "label.new": { kind: "built-in function", desc: "Creates a new text label drawing object at (x, y).", syn: "label.new(x, y, text, xloc, yloc, color, style, textcolor, size)", ret: "series label" },
+        "linefill.new": { kind: "built-in function", desc: "Fills the area between two line objects with a color.", syn: "linefill.new(line1, line2, color)", ret: "series linefill" },
+        "table.new": { kind: "built-in function", desc: "Creates an overlay table anchored to a chart corner (e.g. position.top_center).", syn: "table.new(position, columns, rows, bgcolor, frame_color, border_width)", ret: "series table" },
+        "table.cell": { kind: "built-in function", desc: "Sets text, color, alignment, and size for a cell in a table.", syn: "table.cell(table_id, column, row, text, width, height, text_color, text_halign, text_valign, text_size, bgcolor)", ret: "void" },
+        plot: { kind: "built-in function", desc: "Plots a series of data on the chart.", syn: "plot(series, title, color, linewidth, style, offset)", ret: "plot" },
+        plotchar: { kind: "built-in function", desc: "Plots a Unicode character above or below bars where series is true.", syn: "plotchar(series, title, char, location, color, offset, text, size)", ret: "void" },
+        plotshape: { kind: "built-in function", desc: "Plots visual shapes on bars where series is true.", syn: "plotshape(series, title, style, location, color, offset, text, size)", ret: "void" },
+        "ta.sma": { kind: "built-in function", desc: "Simple Moving Average: unweighted mean of the last length values.", syn: "ta.sma(source, length)", ret: "series float" },
+        "ta.ema": { kind: "built-in function", desc: "Exponential Moving Average with smoothing factor 2 / (length + 1).", syn: "ta.ema(source, length)", ret: "series float" },
+        "ta.rsi": { kind: "built-in function", desc: "Relative Strength Index oscillator (0–100).", syn: "ta.rsi(source, length)", ret: "series float" },
+        "ta.atr": { kind: "built-in function", desc: "Average True Range volatility measure.", syn: "ta.atr(length)", ret: "series float" },
+        "ta.stdev": { kind: "built-in function", desc: "Standard deviation of source over length bars.", syn: "ta.stdev(source, length)", ret: "series float" },
+        "ta.crossover": { kind: "built-in function", desc: "Returns true when source1 crosses above source2 on the current bar.", syn: "ta.crossover(source1, source2)", ret: "series bool" },
+        "ta.crossunder": { kind: "built-in function", desc: "Returns true when source1 crosses below source2 on the current bar.", syn: "ta.crossunder(source1, source2)", ret: "series bool" },
+        "request.security": { kind: "built-in function", desc: "Requests expression data from another symbol or timeframe.", syn: "request.security(symbol, timeframe, expression, gaps, lookahead)", ret: "series" },
+        "timeframe.in_seconds": { kind: "built-in function", desc: "Converts a timeframe string (e.g. '5', '1H', '1D') into seconds.", syn: "timeframe.in_seconds(timeframe)", ret: "simple int" },
+        "timeframe.period": { kind: "built-in variable", desc: "Current chart timeframe string (e.g. '1', '5', '60', 'D').", syn: "timeframe.period", ret: "simple string" },
+        "color.new": { kind: "built-in function", desc: "Applies transparency (0 = opaque, 100 = invisible) to a color.", syn: "color.new(color, transp)", ret: "series color" },
+        "str.format": { kind: "built-in function", desc: "Formats a string with positional placeholders {0}, {1}, etc.", syn: "str.format(formatString, arg0, arg1, ...)", ret: "series string" },
+        "barstate.islast": { kind: "built-in variable", desc: "True if the current bar is the last (most recent) bar on the chart.", syn: "barstate.islast", ret: "series bool" },
+        "barstate.isconfirmed": { kind: "built-in variable", desc: "True if the current bar has closed/confirmed.", syn: "barstate.isconfirmed", ret: "series bool" },
+        "syminfo.ticker": { kind: "built-in variable", desc: "Symbol name without exchange prefix (e.g. 'MNQ1!').", syn: "syminfo.ticker", ret: "simple string" },
+        "syminfo.tickerid": { kind: "built-in variable", desc: "Full symbol identifier with exchange prefix (e.g. 'CME_MINI:MNQ1!').", syn: "syminfo.tickerid", ret: "simple string" },
+        type: { kind: "keyword", desc: "Declares a user-defined type (UDT / struct) with typed fields.", syn: "type TypeName\n    float field1", ret: "UDT" },
+        method: { kind: "keyword", desc: "Declares a method attached to a user-defined or built-in type.", syn: "method fn(TypeName this, ...) => ...", ret: "method" },
+        var: { kind: "keyword", desc: "Declares a variable initialized once on bar 0 and persisted across bars.", syn: "var float x = 0.0", ret: "declaration" },
+        varip: { kind: "keyword", desc: "Declares a variable persisted across intrabar realtime ticks without rollback.", syn: "varip int ticks = 0", ret: "declaration" },
+        int: { kind: "type", desc: "Integer numeric type (64-bit signed).", syn: "int x = 10", ret: "type" },
+        float: { kind: "type", desc: "Floating-point numeric type (64-bit IEEE 754).", syn: "float x = 1.5", ret: "type" },
+        bool: { kind: "type", desc: "Boolean type (true, false, or na).", syn: "bool cond = true", ret: "type" },
+        string: { kind: "type", desc: "UTF-8 text string type.", syn: "string s = 'text'", ret: "type" },
+        color: { kind: "type", desc: "RGBA color type (e.g. color.blue, #2962ff).", syn: "color c = color.blue", ret: "type" },
+        if: { kind: "keyword", desc: "Conditional branch expression/statement.", syn: "if condition\n    ...", ret: "control flow" },
+        else: { kind: "keyword", desc: "Alternative branch for an if statement.", syn: "else if ... / else", ret: "control flow" },
+        for: { kind: "keyword", desc: "Counter or iterator loop.", syn: "for i = 0 to n - 1 by 1", ret: "control flow" },
+        while: { kind: "keyword", desc: "Repeats body while condition remains true.", syn: "while condition", ret: "control flow" },
+        switch: { kind: "keyword", desc: "Multi-branch pattern matching expression.", syn: "switch expr\n    val => result", ret: "control flow" },
+        true: { kind: "literal", desc: "Boolean true constant.", syn: "true", ret: "const bool" },
+        false: { kind: "literal", desc: "Boolean false constant.", syn: "false", ret: "const bool" },
+        and: { kind: "operator", desc: "Logical AND operator.", syn: "a and b", ret: "bool" },
+        or: { kind: "operator", desc: "Logical OR operator.", syn: "a or b", ret: "bool" },
+        not: { kind: "operator", desc: "Logical NOT negation operator.", syn: "not cond", ret: "bool" },
+        dayofweek: { kind: "built-in variable", desc: "Day of week for current bar time (1 = Sunday ... 7 = Saturday).", syn: "dayofweek / dayofweek(time, timezone)", ret: "series int" },
+        hour: { kind: "built-in function", desc: "Returns hour (0–23) of a UNIX timestamp in the given timezone.", syn: "hour(time, timezone)", ret: "series int" },
+        minute: { kind: "built-in function", desc: "Returns minute (0–59) of a UNIX timestamp in the given timezone.", syn: "minute(time, timezone)", ret: "series int" },
+        second: { kind: "built-in function", desc: "Returns second (0–59) of a UNIX timestamp in the given timezone.", syn: "second(time, timezone)", ret: "series int" },
+        year: { kind: "built-in function", desc: "Returns 4-digit year of a UNIX timestamp.", syn: "year(time, timezone)", ret: "series int" },
+        month: { kind: "built-in function", desc: "Returns month (1–12) of a UNIX timestamp.", syn: "month(time, timezone)", ret: "series int" },
+        dayofmonth: { kind: "built-in function", desc: "Returns day of month (1–31) of a UNIX timestamp.", syn: "dayofmonth(time, timezone)", ret: "series int" },
+        "math.max": { kind: "built-in function", desc: "Returns the greatest of multiple numeric values.", syn: "math.max(a, b, ...)", ret: "series float" },
+        "math.min": { kind: "built-in function", desc: "Returns the smallest of multiple numeric values.", syn: "math.min(a, b, ...)", ret: "series float" },
+        "math.abs": { kind: "built-in function", desc: "Returns the absolute (non-negative) value of number.", syn: "math.abs(number)", ret: "series float" },
+        "math.ceil": { kind: "built-in function", desc: "Rounds number up to the nearest integer.", syn: "math.ceil(number)", ret: "series int" },
+        "math.floor": { kind: "built-in function", desc: "Rounds number down to the nearest integer.", syn: "math.floor(number)", ret: "series int" },
+        "math.round": { kind: "built-in function", desc: "Rounds number to nearest integer or precision decimals.", syn: "math.round(number, precision)", ret: "series float" },
+        "str.tostring": { kind: "built-in function", desc: "Converts a value to string with optional number format.", syn: "str.tostring(value, format)", ret: "series string" },
+        "str.split": { kind: "built-in function", desc: "Splits a string by separator into a string array.", syn: "str.split(string, separator)", ret: "array<string>" },
+        "str.substring": { kind: "built-in function", desc: "Extracts a substring between begin_pos and end_pos.", syn: "str.substring(source, begin_pos, end_pos)", ret: "series string" },
+        "str.contains": { kind: "built-in function", desc: "Returns true if source contains substring str.", syn: "str.contains(source, str)", ret: "series bool" },
+        "str.trim": { kind: "built-in function", desc: "Removes leading and trailing whitespace from a string.", syn: "str.trim(source)", ret: "series string" },
+        "str.tonumber": { kind: "built-in function", desc: "Parses a numeric string into a float value.", syn: "str.tonumber(string)", ret: "series float" },
+        "array.new": { kind: "built-in function", desc: "Creates a new typed array object.", syn: "array.new<type>(size, initial_value)", ret: "array<type>" },
+        "array.push": { kind: "built-in function", desc: "Appends value to the end of an array.", syn: "array.push(id, value)", ret: "void" },
+        "array.pop": { kind: "built-in function", desc: "Removes and returns the last element of an array.", syn: "array.pop(id)", ret: "element" },
+        "array.unshift": { kind: "built-in function", desc: "Inserts value at the beginning (index 0) of an array.", syn: "array.unshift(id, value)", ret: "void" },
+        "array.shift": { kind: "built-in function", desc: "Removes and returns the first element of an array.", syn: "array.shift(id)", ret: "element" },
+        "array.get": { kind: "built-in function", desc: "Returns the element at the specified 0-based index.", syn: "array.get(id, index)", ret: "element" },
+        "array.size": { kind: "built-in function", desc: "Returns the number of elements in the array.", syn: "array.size(id)", ret: "series int" },
+        "xloc.bar_time": { kind: "constant", desc: "Uses UNIX timestamps (ms) for drawing x-coordinates.", syn: "xloc.bar_time", ret: "const string" },
+        "xloc.bar_index": { kind: "constant", desc: "Uses bar indices for drawing x-coordinates.", syn: "xloc.bar_index", ret: "const string" },
+        "location.abovebar": { kind: "constant", desc: "Places plotchar/plotshape above the bar high.", syn: "location.abovebar", ret: "const string" },
+        "location.belowbar": { kind: "constant", desc: "Places plotchar/plotshape below the bar low.", syn: "location.belowbar", ret: "const string" },
+        "chart.fg_color": { kind: "built-in variable", desc: "Contrasting foreground color for the current chart theme.", syn: "chart.fg_color", ret: "input color" },
+        "barmerge.lookahead_on": { kind: "constant", desc: "Merges higher-TF data with lookahead (can repaint historical bars).", syn: "barmerge.lookahead_on", ret: "const barmerge_lookahead" }
+      };
+      const entry = DOCS[tok] || DOCS[tok.split(".").pop()];
+      return entry ? { name: tok, ...entry } : null;
+    }
+
     _lint(text) {
       const lines = text.split("\n");
       const diags = [];
       const inlineTitles = new Map();
       const declaredVars = [];
+      const seenVars = new Set();
       const wordCounts = new Map();
       const idRe = /\b[a-zA-Z_]\w*\b/g;
+      let hasVersion = false;
+      let hasDecl = false;
       for (let i = 0; i < lines.length; i++) {
+        if (/^\s*\/\/@version=\d+/.test(lines[i])) hasVersion = true;
         const code = lines[i].replace(/\/\/.*$/, "");
+        if (/\b(?:indicator|strategy|library)\s*\(/.test(code)) hasDecl = true;
         let m;
         while ((m = idRe.exec(code))) {
           wordCounts.set(m[0], (wordCounts.get(m[0]) || 0) + 1);
         }
       }
+      if (!hasVersion && text.trim().length > 0) {
+        diags.push({ line: 0, sev: "warn", msg: "Missing //@version=6 directive at top of script" });
+      }
+      if (!hasDecl && text.trim().length > 0) {
+        diags.push({ line: 0, sev: "warn", msg: "Missing indicator() or strategy() declaration" });
+      }
+      const v4Fns = /\b(sma|ema|wma|rma|rsi|atr|stdev|crossover|crossunder|highest|lowest|change|barssince|valuewhen)\s*\(/;
       for (let i = 0; i < lines.length; i++) {
         const raw = lines[i];
         const code = raw.replace(/\/\/.*$/, "");
@@ -666,9 +826,31 @@
         if (inS || par !== 0 || brk !== 0) {
           diags.push({ line: i, sev: "err", msg: inS ? "Unclosed string literal" : "Unbalanced parentheses or brackets" });
         }
+        if (/\bstudy\s*\(/.test(code)) {
+          diags.push({ line: i, sev: "warn", msg: "Deprecated v4 'study()': use 'indicator()' in Pine v5/v6" });
+        }
+        if (/(?<!\.)\bsecurity\s*\(/.test(code)) {
+          diags.push({ line: i, sev: "warn", msg: "Deprecated v4 'security()': use 'request.security()'" });
+        }
+        if (/\biff\s*\(/.test(code)) {
+          diags.push({ line: i, sev: "warn", msg: "Deprecated v4 'iff()': use ternary '? :' operator" });
+        }
+        const v4m = code.match(v4Fns);
+        if (v4m && !new RegExp(`ta\\.${v4m[1]}\\s*\\(`).test(code) && !new RegExp(`\\.${v4m[1]}\\s*\\(`).test(code)) {
+          diags.push({ line: i, sev: "warn", msg: `Missing 'ta.' namespace: use 'ta.${v4m[1]}()'` });
+        }
+        if (/request\.security\s*\(/.test(code) && /barmerge\.lookahead_on/.test(code)) {
+          diags.push({ line: i, sev: "warn", msg: "Potential repainting: 'barmerge.lookahead_on' in request.security()" });
+        }
         const decl = code.match(/^\s*(?:var\s+|varip\s+|int\s+|float\s+|bool\s+|string\s+|color\s+)*([a-zA-Z_]\w*)\s*=\s*(?!=)/);
         if (decl && !decl[1].startsWith("_")) {
-          declaredVars.push({ name: decl[1], line: i });
+          const name = decl[1];
+          if (seenVars.has(name) && !/^\s*(?:var|varip|int|float|bool|string|color)\b/.test(code)) {
+            diags.push({ line: i, sev: "warn", msg: `Variable '${name}' already declared; use ':=' to reassign` });
+          } else {
+            seenVars.add(name);
+            declaredVars.push({ name, line: i });
+          }
         }
         const inl = code.match(/inline\s*=\s*["']([^"']+)["']/);
         if (inl && /input\.\w+\([^,]+,\s*["'][^"']+["']/.test(code)) {
@@ -1031,6 +1213,43 @@
         }
         return holder;
       }
+      if (f.type === "session" || /^\d{4}-\d{4}/.test(String(curVal ?? ""))) {
+        const wrap = document.createElement("div");
+        wrap.style.cssText = "display:inline-flex;align-items:center;gap:4px;";
+        const raw = String(curVal ?? "0000-0000").split(":")[0];
+        const parts = raw.split("-");
+        const fmt = (s) => {
+          const d = String(s || "0000").replace(/\D/g, "").padStart(4, "0").slice(0, 4);
+          return `${d.slice(0, 2)}:${d.slice(2, 4)}`;
+        };
+        const toRaw = (s) => String(s || "00:00").replace(/\D/g, "").padStart(4, "0").slice(0, 4);
+        const inpA = document.createElement("input");
+        inpA.type = "text";
+        inpA.className = "tvd-ui-num compact";
+        inpA.style.width = "56px";
+        inpA.style.textAlign = "center";
+        inpA.value = fmt(parts[0]);
+        const dash = document.createElement("span");
+        dash.textContent = "–";
+        dash.style.color = "var(--tvd-text-muted)";
+        const inpB = document.createElement("input");
+        inpB.type = "text";
+        inpB.className = "tvd-ui-num compact";
+        inpB.style.width = "56px";
+        inpB.style.textAlign = "center";
+        inpB.value = fmt(parts[1] || parts[0]);
+        const commit = () => {
+          const a = toRaw(inpA.value);
+          const b = toRaw(inpB.value);
+          inpA.value = fmt(a);
+          inpB.value = fmt(b);
+          setVal(f.key, `${a}-${b}`);
+        };
+        inpA.onchange = commit;
+        inpB.onchange = commit;
+        wrap.append(inpA, dash, inpB);
+        return wrap;
+      }
       const inp = document.createElement("input");
       inp.type = f.type === "number" ? "number" : "text";
       inp.className = "tvd-ui-num compact";
@@ -1146,6 +1365,14 @@
           new UISelectField({ label: f.label, value: curVal, options: f.options, onChange: (v) => setVal(f.key, v) }).mount(this.bodyEl);
         } else if (f.type === "source") {
           new UISelectField({ label: f.label, value: curVal || "close", options: ["close", "open", "high", "low", "hl2", "hlc3", "ohlc4"], onChange: (v) => setVal(f.key, v) }).mount(this.bodyEl);
+        } else if (f.type === "session") {
+          const row = document.createElement("div");
+          row.className = "tvd-ind-field";
+          const lbl = document.createElement("span");
+          lbl.className = "tvd-ind-field-lbl";
+          lbl.textContent = f.label || f.key;
+          row.append(lbl, this._makeCompactControl(f, curVal, setVal));
+          this.bodyEl.appendChild(row);
         } else if (f.type === "text") {
           new UITextField({ label: f.label, value: curVal, onChange: (v) => setVal(f.key, v) }).mount(this.bodyEl);
         }

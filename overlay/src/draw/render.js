@@ -108,6 +108,9 @@
 
       case "vline":
         strokeLineWithTextGap(shape, a.x, 0, a.x, chartRect.height, a.x, chartRect.height * 0.3, -Math.PI / 2, null, null, showTextHint);
+        if (shape.showTime !== false && shape.pts[0]?.time != null) {
+          drawAxisTimeTag(a.x, shape.pts[0].time, col);
+        }
         break;
 
       case "cross":
@@ -861,15 +864,20 @@
 
       case "fibtime": {
         const dx = b.x - a.x;
-        const fibs = [0, 1, 2, 3, 5, 8, 13, 21];
+        const fibs = Array.isArray(shape.fibTimeLevels) ? shape.fibTimeLevels : [0, 1, 2, 3, 5, 8, 13, 21];
         ctx.font = "11px sans-serif";
         for (const f of fibs) {
           const fx = a.x + dx * f;
+          const lc = shape.fibTimeOneColor ? col : ((shape.fibTimeColors && shape.fibTimeColors[String(f)]) || col);
+          ctx.strokeStyle = lc;
+          ctx.fillStyle = lc;
           ctx.beginPath();
           ctx.moveTo(fx, 0);
           ctx.lineTo(fx, chartRect.height);
           ctx.stroke();
-          ctx.fillText(String(f), fx + 3, 16);
+          if (shape.showFibLevels !== false) {
+            ctx.fillText(String(f), fx + 3, 16);
+          }
         }
         break;
       }

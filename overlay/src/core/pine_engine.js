@@ -1036,7 +1036,8 @@
       absIdx: !(s.xloc === "bt" || s.xloc === "bar_time"),
       idx: toAbs(s.idx, s.xloc),
     }));
-    const normalized = { kind: "pine", plots, fills: [], hlines: [], signals, boxes, lines };
+    const tables = Array.isArray(res.tables) ? res.tables : [];
+    const normalized = { kind: "pine", plots, fills: [], hlines: [], signals, boxes, lines, tables };
     pineHostCache.set(reqId, normalized);
     if (pineHostCache.size > 16) {
       const oldest = pineHostCache.keys().next().value;

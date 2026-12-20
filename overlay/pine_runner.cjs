@@ -122,7 +122,39 @@ function extractDrawings(r, bars) {
     });
   }
 
-  return { ok: true, plots, boxes, lines, signals };
+  const tables = [];
+  for (const tb of unwrapDrawingList(rawPlots.__tables__)) {
+    if (!tb || tb._deleted || tb.deleted || !Array.isArray(tb.cells)) continue;
+    const rows = [];
+    for (let rIdx = 0; rIdx < tb.cells.length; rIdx++) {
+      const row = tb.cells[rIdx];
+      if (!Array.isArray(row)) continue;
+      const cells = [];
+      for (let cIdx = 0; cIdx < row.length; cIdx++) {
+        const cell = row[cIdx];
+        if (!cell || !cell.text) continue;
+        cells.push({
+          col: cIdx,
+          row: rIdx,
+          text: String(cell.text),
+          textColor: cell.text_color || "#d1d4dc",
+          bgColor: cell.bgcolor || "",
+          halign: cell.text_halign || "center",
+          size: cell.text_size || "normal",
+        });
+      }
+      if (cells.length) rows.push(cells);
+    }
+    if (rows.length) {
+      tables.push({
+        position: String(tb.position || "top_right"),
+        bgcolor: tb.bgcolor || "",
+        rows,
+      });
+    }
+  }
+
+  return { ok: true, plots, boxes, lines, signals, tables };
 }
 
 function formatPineLiteral(val) {

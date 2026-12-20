@@ -548,13 +548,28 @@
   document.body.appendChild(axisOverlay);
   const axisCtx = axisOverlay.getContext("2d");
 
+  const timeAxisOverlay = document.createElement("canvas");
+  timeAxisOverlay.id = "tv-draw-time-axis-overlay";
+  Object.assign(timeAxisOverlay.style, {
+    position: "fixed",
+    zIndex: "5",
+    pointerEvents: "none",
+    left: "0px",
+    top: "0px",
+  });
+  document.body.appendChild(timeAxisOverlay);
+  const timeAxisCtx = timeAxisOverlay.getContext("2d");
+
   let chartPane = null;
   let axisPane = null;
+  let timeAxisPane = null;
   let chartRect = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
   let axisRect = { left: 0, top: 0, width: 0, height: 0 };
+  let timeAxisRect = { left: 0, top: 0, width: 0, height: 0 };
   let lastOverlayBox = "";
   let lastIndBox = "";
   let lastAxisBox = "";
+  let lastTimeAxisBox = "";
   let lastPaneScanAt = 0;
 
   function isMatchingAxisRect(r, paneRect) {
@@ -564,6 +579,16 @@
       Math.abs(r.top - paneRect.top) <= 3 &&
       Math.abs(r.height - paneRect.height) <= 3 &&
       Math.abs(r.left - paneRect.right) <= 4
+    );
+  }
+
+  function isMatchingTimeAxisRect(r, paneRect) {
+    return (
+      r.height >= 18 &&
+      r.height <= 60 &&
+      Math.abs(r.left - paneRect.left) <= 3 &&
+      Math.abs(r.width - paneRect.width) <= 3 &&
+      r.top >= paneRect.bottom - 2
     );
   }
 
@@ -581,9 +606,10 @@
     let best = null;
     let bestArea = 0;
     let bestRect = null;
+    /** @type {[HTMLCanvasElement, DOMRect][]} */
     const rects = [];
     for (const c of canvases) {
-      if (c === overlay || c === axisOverlay || c === indOverlay) continue;
+      if (c === overlay || c === axisOverlay || c === timeAxisOverlay || c === indOverlay) continue;
       const r = c.getBoundingClientRect();
       rects.push([c, r]);
       if (!bestRect && w && h && Math.abs(r.width - w) < 2 && Math.abs(r.height - h) < 2) {
@@ -595,19 +621,25 @@
       }
     }
     chartPane = best;
-    if (!best) return { paneRect: null, axRect: null };
+    if (!best) return { paneRect: null, axRect: null, taxRect: null };
     const paneRect = bestRect || best.getBoundingClientRect();
     let axCanvas = null;
     let axRect = null;
+    let taxCanvas = null;
+    let taxRect = null;
     for (const [c, r] of rects) {
-      if (isMatchingAxisRect(r, paneRect)) {
+      if (!axRect && isMatchingAxisRect(r, paneRect)) {
         axCanvas = c;
         axRect = r;
-        break;
+      }
+      if (isMatchingTimeAxisRect(r, paneRect) && (!taxRect || r.top > taxRect.top)) {
+        taxCanvas = c;
+        taxRect = r;
       }
     }
     axisPane = axCanvas;
-    return { paneRect, axRect };
+    timeAxisPane = taxCanvas;
+    return { paneRect, axRect, taxRect };
   }
 
   function applyCanvasBox(el, c, r, prevKey, dpr) {
@@ -631,6 +663,7 @@
   let boundsDirty = true;
   let observedChartPane = null;
   let observedAxisPane = null;
+  let observedTimeAxisPane = null;
   const boundsObserver = typeof ResizeObserver !== "undefined"
     ? new ResizeObserver(() => { boundsDirty = true; })
     : null;
@@ -648,15 +681,21 @@
       observedAxisPane = axisPane;
       if (observedAxisPane) try { boundsObserver.observe(observedAxisPane); } catch {}
     }
+    if (timeAxisPane !== observedTimeAxisPane) {
+      if (observedTimeAxisPane) try { boundsObserver.unobserve(observedTimeAxisPane); } catch {}
+      observedTimeAxisPane = timeAxisPane;
+      if (observedTimeAxisPane) try { boundsObserver.observe(observedTimeAxisPane); } catch {}
+    }
   }
 
   function syncOverlayBounds(force) {
-    if (!force && !boundsDirty && chartPane && chartPane.isConnected && (axisPane || performance.now() - lastPaneScanAt <= 1000)) {
+    if (!force && !boundsDirty && chartPane && chartPane.isConnected && ((axisPane && timeAxisPane) || performance.now() - lastPaneScanAt <= 1000)) {
       return;
     }
     boundsDirty = false;
     let r = null;
     let ax = null;
+    let tax = null;
     if (chartPane && chartPane.isConnected) {
       const cr = chartPane.getBoundingClientRect();
       if (cr.width > 100 && cr.height > 100) {
@@ -666,15 +705,21 @@
           if (isMatchingAxisRect(ar, r)) ax = ar;
           else axisPane = null;
         }
+        if (timeAxisPane && timeAxisPane.isConnected) {
+          const trRect = timeAxisPane.getBoundingClientRect();
+          if (isMatchingTimeAxisRect(trRect, r)) tax = trRect;
+          else timeAxisPane = null;
+        }
       } else {
         chartPane = null;
       }
     }
-    if (!r || (!axisPane && performance.now() - lastPaneScanAt > 500)) {
+    if (!r || ((!axisPane || !timeAxisPane) && performance.now() - lastPaneScanAt > 500)) {
       lastPaneScanAt = performance.now();
       const scanned = scanCanvases();
       r = scanned.paneRect;
       ax = scanned.axRect;
+      tax = scanned.taxRect;
     }
     observePaneBounds();
     if (!r) return;
@@ -690,6 +735,15 @@
       axisRect = { left: r.right, top: r.top, width: 0, height: r.height };
       if (axisOverlay.style.display !== "none") axisOverlay.style.display = "none";
       lastAxisBox = "";
+    }
+    if (tax) {
+      timeAxisRect = tax;
+      if (timeAxisOverlay.style.display !== "block") timeAxisOverlay.style.display = "block";
+      lastTimeAxisBox = applyCanvasBox(timeAxisOverlay, timeAxisCtx, tax, lastTimeAxisBox, dpr);
+    } else {
+      timeAxisRect = { left: r.left, top: r.bottom, width: r.width, height: 0 };
+      if (timeAxisOverlay.style.display !== "none") timeAxisOverlay.style.display = "none";
+      lastTimeAxisBox = "";
     }
   }
 

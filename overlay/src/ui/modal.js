@@ -75,6 +75,7 @@
     modalBackdrop.style.display = "none";
     refreshStatus();
     refreshPropBar();
+    if (typeof renderOverlayNow === "function") renderOverlayNow(true);
   }
 
   function lineStyleIconSvg(styleId) {

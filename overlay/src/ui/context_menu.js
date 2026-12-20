@@ -432,6 +432,7 @@
     if (activeInlineEditorCleanup) activeInlineEditorCleanup(true);
     const options = opts || {};
     const isTable = shape.tool === "table";
+    const fibLevel = shape.tool === "fibo" && options.fibLevel != null ? String(options.fibLevel) : null;
     const cellRow = isTable ? (options.row ?? shape._activeCell?.r ?? 0) : 0;
     const cellCol = isTable ? (options.col ?? shape._activeCell?.c ?? 0) : 0;
     if (isTable) shape._activeCell = { r: cellRow, c: cellCol };
@@ -439,14 +440,19 @@
     const preSnap = JSON.stringify(getShapes());
     const origText = isTable
       ? String((shape.cells && shape.cells[cellRow] && shape.cells[cellRow][cellCol]) || "")
-      : String(shape.text || "");
+      : fibLevel != null
+        ? String((shape.fibLevelTexts && shape.fibLevelTexts[fibLevel]) || "")
+        : String(shape.text || "");
     shape._editingText = true;
+    if (fibLevel != null) shape._editingFibLevel = fibLevel;
 
     const fontFamily = UI_FONT_STACK;
-    const fSize = shape.fontSize || (shape.tool === "text" ? 16 : shape.tool === "comment" ? 15 : shape.tool === "signpost" ? 13 : 14);
+    const fSize = fibLevel != null
+      ? (shape.fontSize || 11)
+      : (shape.fontSize || (shape.tool === "text" ? 16 : shape.tool === "comment" ? 15 : shape.tool === "signpost" ? 13 : 14));
     const fWeight = shape.boldText ? "700" : "400";
     const fStyle = shape.italicText ? "italic" : "normal";
-    const lhPx = Math.ceil(fSize * 1.3);
+    const lhPx = Math.ceil(fSize * 1.25);
 
     const ta = document.createElement("textarea");
     ta.className = "tvd-inline-ta";
@@ -471,6 +477,22 @@
             h: Math.max(lhPx + 4, cr.h - 8),
             align: shape.horzAlign || shape.textAlign || "left",
             color: shape.textColor || "#131722",
+          };
+        }
+      }
+      if (fibLevel != null && shape._fibLevelTextRects) {
+        const fr = shape._fibLevelTextRects.find((r) => String(r.lvl) === fibLevel);
+        if (fr) {
+          return {
+            left: baseRect.left + fr.tx,
+            top: baseRect.top + fr.ty,
+            w: Math.max(52, fr.w),
+            h: Math.max(lhPx + 2, fr.h),
+            align: fr.align || "center",
+            vAlign: fr.vAlign || "top",
+            rot: 0,
+            anchored: true,
+            color: fr.color || shape.color || "#d1d4dc",
           };
         }
       }
@@ -583,8 +605,8 @@
         for (const l of lines) maxW = Math.max(maxW, Math.ceil(measureCtx.measureText(l).width));
       }
       const box = getEditBox();
-      const w = isTable ? box.w : Math.max(box.w, maxW + 10);
-      const h = Math.max(box.h, lines.length * lhPx + 2);
+      const w = isTable ? box.w : (box.anchored ? maxW + 4 : Math.max(box.w, maxW + 10));
+      const h = box.anchored ? lines.length * lhPx : Math.max(box.h, lines.length * lhPx + 2);
       ta.style.left = `${box.left}px`;
       ta.style.top = `${box.top}px`;
       ta.style.width = `${w}px`;
@@ -622,10 +644,15 @@
         if (!Array.isArray(shape.cells)) shape.cells = [];
         if (!Array.isArray(shape.cells[cellRow])) shape.cells[cellRow] = [];
         shape.cells[cellRow][cellCol] = ta.value;
+      } else if (fibLevel != null) {
+        if (!shape.fibLevelTexts) shape.fibLevelTexts = {};
+        if (ta.value) shape.fibLevelTexts[fibLevel] = ta.value;
+        else delete shape.fibLevelTexts[fibLevel];
       } else {
         shape.text = ta.value;
       }
       syncGhostVisibility();
+      if (typeof renderOverlayNow === "function") renderOverlayNow(true);
       syncLayout();
     });
     for (const evName of ["mousedown", "pointerdown", "dblclick"]) {
@@ -635,6 +662,7 @@
     if (ghost) document.body.appendChild(ghost);
     document.body.appendChild(ta);
     let done = false;
+    if (typeof renderOverlayNow === "function") renderOverlayNow(true);
     syncLayout();
     requestAnimationFrame(syncLoop);
     setTimeout(() => {
@@ -649,13 +677,18 @@
       done = true;
       activeInlineEditorCleanup = null;
       delete shape._editingText;
+      delete shape._editingFibLevel;
       const rawVal = ta.value;
       const val = !isTable && !rawVal.trim() ? "" : rawVal;
       if (ghost) ghost.remove();
       ta.remove();
       if (!save) {
         if (isTable && shape.cells?.[cellRow]) shape.cells[cellRow][cellCol] = origText;
-        else {
+        else if (fibLevel != null) {
+          if (!shape.fibLevelTexts) shape.fibLevelTexts = {};
+          if (origText) shape.fibLevelTexts[fibLevel] = origText;
+          else delete shape.fibLevelTexts[fibLevel];
+        } else {
           shape.text = origText;
           if (shouldRemoveIfEmpty && !origText.trim()) {
             state.db[state.ticker] = getShapes().filter((x) => x.id !== shape.id);
@@ -665,6 +698,7 @@
           }
         }
         refreshPropBar();
+        if (typeof renderOverlayNow === "function") renderOverlayNow(true);
         return;
       }
       if (!isTable && shouldRemoveIfEmpty && !val.trim()) {
@@ -673,6 +707,7 @@
         saveDb();
         refreshStatus();
         refreshPropBar();
+        if (typeof renderOverlayNow === "function") renderOverlayNow(true);
         return;
       }
       if (val !== origText) {
@@ -680,6 +715,10 @@
           if (!Array.isArray(shape.cells)) shape.cells = [];
           if (!Array.isArray(shape.cells[cellRow])) shape.cells[cellRow] = [];
           shape.cells[cellRow][cellCol] = val;
+        } else if (fibLevel != null) {
+          if (!shape.fibLevelTexts) shape.fibLevelTexts = {};
+          if (val) shape.fibLevelTexts[fibLevel] = val;
+          else delete shape.fibLevelTexts[fibLevel];
         } else {
           shape.text = val;
         }
@@ -690,6 +729,7 @@
       if (nextCell && isTable) {
         setTimeout(() => openInlineShapeTextEditor(shape, clientX, clientY, nextCell), 0);
       }
+      if (typeof renderOverlayNow === "function") renderOverlayNow(true);
     };
 
     activeInlineEditorCleanup = commit;

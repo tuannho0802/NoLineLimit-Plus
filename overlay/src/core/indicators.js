@@ -899,6 +899,50 @@
         if (res.signals && res.signals.length) {
           drawIndicatorSignals(indCtx, tv, data, res.signals, visStart, visEnd);
         }
+        if (res.tables && res.tables.length) {
+          const cw = indCanvas.width / (window.devicePixelRatio || 1);
+          const ch = indCanvas.height / (window.devicePixelRatio || 1);
+          const szMap = { tiny: 10, small: 12, normal: 14, large: 22, huge: 30, auto: 14 };
+          indCtx.save();
+          for (const tb of res.tables) {
+            const pos = String(tb.position || "top_right").toLowerCase();
+            const isTop = pos.startsWith("top");
+            const isBot = pos.startsWith("bottom");
+            const isLeft = pos.endsWith("left");
+            const isRight = pos.endsWith("right");
+            const rowH = [];
+            let totalH = 0;
+            for (const row of tb.rows) {
+              let maxFs = 14;
+              for (const cell of row) maxFs = Math.max(maxFs, szMap[cell.size] || 14);
+              const h = maxFs + 10;
+              rowH.push(h);
+              totalH += h;
+            }
+            let curY = isTop ? 24 : isBot ? Math.max(24, ch - totalH - 28) : (ch - totalH) / 2;
+            for (let ri = 0; ri < tb.rows.length; ri++) {
+              const row = tb.rows[ri];
+              const h = rowH[ri];
+              for (const cell of row) {
+                const fs = szMap[cell.size] || 14;
+                indCtx.font = `600 ${fs}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+                const tw = indCtx.measureText(cell.text).width;
+                const x = isLeft ? 20 : isRight ? cw - 20 : cw / 2;
+                indCtx.textAlign = isLeft ? "left" : isRight ? "right" : "center";
+                indCtx.textBaseline = "middle";
+                if (cell.bgColor && !cell.bgColor.endsWith("00") && cell.bgColor !== "transparent") {
+                  indCtx.fillStyle = cell.bgColor;
+                  const bx = isLeft ? x - 6 : isRight ? x - tw - 6 : x - tw / 2 - 6;
+                  indCtx.fillRect(bx, curY, tw + 12, h);
+                }
+                indCtx.fillStyle = cell.textColor || "#d1d4dc";
+                indCtx.fillText(cell.text, x, curY + h / 2);
+              }
+              curY += h;
+            }
+          }
+          indCtx.restore();
+        }
         indLiveValues.set(inst.id, []);
       } else if (res.kind === "utbot") {
         const iMin = Math.max(0, visStart - data.firstIdx - 1);

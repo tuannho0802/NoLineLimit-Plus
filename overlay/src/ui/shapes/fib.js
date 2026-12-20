@@ -86,8 +86,8 @@
       ctx.addExtendRow();
     } else {
       ctx.addBorderOrLineRow(false);
+      ctx.addBackgroundRow();
     }
-    ctx.addBackgroundRow();
 
     if (s.tool === "fibo" || s.tool === "fibext") {
       const basePool = s.tool === "fibext"
@@ -104,8 +104,50 @@
         margin: "6px 0",
       });
 
-      ctx.addCheckRow(tr("useOneColor"), !!s.fibOneColor, (v) => { s.fibOneColor = v; });
+      ctx.addRow(tr("useOneColor"), (ctrl) => {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "tvd-checkbox";
+        cb.checked = !!s.fibOneColor;
+        cb.onchange = () => { s.fibOneColor = cb.checked; };
+        ctrl.appendChild(cb);
+        ctx.addColorInput(ctrl, s.fibOneColorVal || s.color || state.config.color, undefined, (c) => {
+          s.fibOneColorVal = c;
+          s.fibOneColor = true;
+          cb.checked = true;
+        });
+      });
+
+      ctx.addRow(tr("backgroundLabel"), (ctrl) => {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "tvd-checkbox";
+        cb.checked = s.showFill !== false && (s.fillOpacity ?? state.config.fillOpacity) > 0;
+        cb.onchange = () => {
+          s.showFill = cb.checked;
+          if (cb.checked && (s.fillOpacity ?? 0) === 0) {
+            s.fillOpacity = 0.12;
+            rng.value = "0.12";
+          }
+        };
+        const rng = document.createElement("input");
+        rng.type = "range";
+        rng.className = "tvd-alpha-slider";
+        rng.min = "0";
+        rng.max = "1";
+        rng.step = "0.02";
+        rng.value = String(s.showFill === false ? 0 : (s.fillOpacity ?? state.config.fillOpacity ?? 0.12));
+        rng.oninput = () => {
+          s.fillOpacity = Number(rng.value);
+          s.showFill = Number(rng.value) > 0;
+          cb.checked = s.showFill;
+        };
+        ctrl.appendChild(cb);
+        ctrl.appendChild(rng);
+      });
+
       ctx.addCheckRow(tr("reverseLabel"), !!s.fibReverse, (v) => { s.fibReverse = v; });
+      ctx.addCheckRow(tr("pricesLabel"), s.showFibPrices !== false, (v) => { s.showFibPrices = v; });
 
       ctx.addRow(tr("levelsLabel"), (ctrl) => {
         const cb = document.createElement("input");
@@ -135,10 +177,62 @@
           (v) => { s.fibLabelAlign = v; },
           "flex:1;"
         );
+        ctx.addCustomSelect(
+          ctrl,
+          [
+            { value: "top", label: tr("alignTop") },
+            { value: "middle", label: tr("alignMiddle") },
+            { value: "bottom", label: tr("alignBottom") },
+          ],
+          s.fibLabelVAlign || "top",
+          (v) => { s.fibLabelVAlign = v; },
+          "flex:1;"
+        );
       });
-    }
 
-    ctx.addCheckRow(tr("pricesLabel"), s.showFibPrices !== false, (v) => { s.showFibPrices = v; });
+      ctx.addRow(tr("tabText"), (ctrl) => {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "tvd-checkbox";
+        cb.checked = s.showFibText !== false;
+        cb.onchange = () => { s.showFibText = cb.checked; };
+        ctrl.appendChild(cb);
+        ctx.addCustomSelect(
+          ctrl,
+          [
+            { value: "left", label: tr("alignLeft") },
+            { value: "center", label: tr("alignCenter") },
+            { value: "right", label: tr("alignRight") },
+          ],
+          s.fibTextAlign || "center",
+          (v) => { s.fibTextAlign = v; },
+          "flex:1;"
+        );
+        ctx.addCustomSelect(
+          ctrl,
+          [
+            { value: "top", label: tr("alignTop") },
+            { value: "middle", label: tr("alignMiddle") },
+            { value: "bottom", label: tr("alignBottom") },
+          ],
+          s.fibTextVAlign || "top",
+          (v) => { s.fibTextVAlign = v; },
+          "flex:1;"
+        );
+      });
+
+      ctx.addRow(tr("fontSizeLabel"), (ctrl) => {
+        ctx.addCustomSelect(
+          ctrl,
+          [10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 40].map((sz) => ({ value: String(sz), label: String(sz) })),
+          String(s.fontSize || 11),
+          (v) => { s.fontSize = Number(v); },
+          "width:88px;"
+        );
+      });
+    } else {
+      ctx.addCheckRow(tr("pricesLabel"), s.showFibPrices !== false, (v) => { s.showFibPrices = v; });
+    }
   }
 
   function renderGannBoxPanel(ctx, s) {
@@ -237,6 +331,22 @@
   for (const t of ["fibo", "fibext", "fibchannel", "fibfan", "fibarcs", "fibcircles", "fibwedge", "fibtimeext", "pitchfan"]) {
     SHAPE_STYLE_PANELS[t] = renderFibPanel;
   }
+  SHAPE_STYLE_PANELS.fibtime = (ctx, s) => {
+    ctx.addBorderOrLineRow(false);
+    const defaultPool = [0, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144];
+    const defaultActive = [0, 1, 2, 3, 5, 8, 13, 21];
+    renderLevelGrid(ctx, s, {
+      levelsKey: "fibTimeLevels",
+      colorsKey: "fibTimeColors",
+      poolKey: "fibTimePool",
+      defaultPool,
+      defaultActive,
+      oneColorFlag: "fibTimeOneColor",
+      margin: "6px 0",
+    });
+    ctx.addCheckRow(tr("useOneColor"), !!s.fibTimeOneColor, (v) => { s.fibTimeOneColor = v; });
+    ctx.addCheckRow(tr("levelsLabel"), s.showFibLevels !== false, (v) => { s.showFibLevels = v; });
+  };
   SHAPE_STYLE_PANELS.fibspiral = (ctx, s) => {
     ctx.addBorderOrLineRow(false);
     ctx.addCheckRow(tr("counterclockwiseLabel"), !!s.counterclockwise, (v) => { s.counterclockwise = v; });

@@ -130,6 +130,7 @@
     dotted: "Nét chấm",
     stayBadge: "Giữ",
     fontAndStyle: "Phông & Kiểu chữ",
+  fontSizeLabel: "Cỡ chữ",
     addTextPlaceholder: "Nhập văn bản...",
     textAlignment: "Căn lề chữ",
     alignTop: "Trên",
