@@ -2489,6 +2489,9 @@
       ctx.stroke();
       ctx.restore();
     }
+    if (isSelected || isDrafting) {
+      drawSelectionTimeAxisRef(shape, pts);
+    }
     if (isSelected || isHovered) {
       drawSelectionHandles(shape, pts, a, b, isSelected);
     }

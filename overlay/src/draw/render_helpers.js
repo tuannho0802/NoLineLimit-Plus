@@ -46,18 +46,53 @@
     ctx.restore();
   }
 
+  function resolveChartTimeZone() {
+    try {
+      const tv = frameTv || tvChart();
+      const tz = tv?.c?.getTimezoneApi?.()?.timezone?.()?.id || tv?.model?.properties?.()?.timezone?.value?.();
+      if (typeof tz === "string" && tz && tz !== "exchange") return tz;
+    } catch {}
+    return "UTC";
+  }
+
   function formatAxisTime(timeSec) {
     if (timeSec == null || !Number.isFinite(timeSec)) return "";
     const d = new Date(timeSec * 1000);
+    const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const pad = (n) => String(n).padStart(2, "0");
+    const tz = resolveChartTimeZone();
+    if (tz !== "UTC") {
+      try {
+        const parts = new Intl.DateTimeFormat("en-US", {
+          timeZone: tz,
+          weekday: "short",
+          day: "2-digit",
+          month: "short",
+          year: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }).formatToParts(d);
+        const get = (type) => parts.find((p) => p.type === type)?.value || "";
+        const dow = get("weekday");
+        const day = get("day");
+        const mon = get("month");
+        const yr = get("year");
+        const hh = get("hour") === "24" ? "00" : get("hour");
+        const mm = get("minute");
+        if (hh === "00" && mm === "00") return `${dow} ${day} ${mon} '${yr}`;
+        return `${dow} ${day} ${mon} '${yr}  ${hh}:${mm}`;
+      } catch {}
+    }
+    const dow = days[d.getUTCDay()];
     const day = pad(d.getUTCDate());
     const mon = months[d.getUTCMonth()];
     const yr = String(d.getUTCFullYear()).slice(-2);
     const hh = d.getUTCHours();
     const mm = d.getUTCMinutes();
-    if (hh === 0 && mm === 0) return `${day} ${mon} '${yr}`;
-    return `${day} ${mon} '${yr} ${pad(hh)}:${pad(mm)}`;
+    if (hh === 0 && mm === 0) return `${dow} ${day} ${mon} '${yr}`;
+    return `${dow} ${day} ${mon} '${yr}  ${pad(hh)}:${pad(mm)}`;
   }
 
   function drawAxisTimeTag(px, timeSec, bg) {
@@ -72,7 +107,7 @@
     targetCtx.setLineDash([]);
     targetCtx.font = `600 11px ${ANNOTATION_TEXT_FONT}`;
     const w = Math.ceil(targetCtx.measureText(txt).width) + 12;
-    const h = 18;
+    const h = useTimeAxis ? Math.max(18, Math.min(22, timeAxisRect.height - 2)) : 18;
     const x = Math.max(2, Math.min(maxW - w - 2, Math.round(px - w / 2)));
     const y = useTimeAxis ? Math.max(1, Math.round((timeAxisRect.height - h) / 2)) : chartRect.height - h;
     targetCtx.fillStyle = bg;
@@ -84,6 +119,50 @@
     targetCtx.textAlign = "center";
     targetCtx.fillText(txt, x + w / 2, y + h / 2 + 0.5);
     targetCtx.restore();
+  }
+
+  function drawSelectionTimeAxisRef(shape, pts) {
+    if (!shape || shape.tool === "hline" || !pts || !pts.length || !Array.isArray(shape.pts)) return;
+    const indices = (shape.tool === "brush" || shape.tool === "highlighter")
+      ? (pts.length > 1 ? [0, pts.length - 1] : [0])
+      : pts.map((_, i) => i);
+    const anchors = [];
+    for (const i of indices) {
+      const sp = pts[i];
+      const cp = shape.pts[i];
+      if (!sp || !cp || !Number.isFinite(sp.x) || !Number.isFinite(cp.time)) continue;
+      anchors.push({ x: sp.x, time: cp.time });
+    }
+    if (!anchors.length) return;
+    const useTimeAxis = timeAxisRect.width > 0 && timeAxisRect.height > 0;
+    const targetCtx = useTimeAxis ? timeAxisCtx : ctx;
+    const maxW = useTimeAxis ? timeAxisRect.width : chartRect.width;
+    const bandY = useTimeAxis ? 0 : chartRect.height - 18;
+    const bandH = useTimeAxis ? timeAxisRect.height : 18;
+    if (anchors.length >= 2) {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      for (const a of anchors) {
+        if (a.x < minX) minX = a.x;
+        if (a.x > maxX) maxX = a.x;
+      }
+      const x1 = Math.max(0, Math.min(maxW, Math.round(minX)));
+      const x2 = Math.max(0, Math.min(maxW, Math.round(maxX)));
+      if (x2 > x1) {
+        targetCtx.save();
+        targetCtx.globalAlpha = 1;
+        targetCtx.fillStyle = "rgba(41, 98, 255, 0.25)";
+        targetCtx.fillRect(x1, bandY, x2 - x1, bandH);
+        targetCtx.restore();
+      }
+    }
+    const seen = new Set();
+    for (const a of anchors) {
+      const key = `${Math.round(a.x)}:${Math.round(a.time)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      drawAxisTimeTag(a.x, a.time, "#2962ff");
+    }
   }
 
   function measureAnnotationText(shape, defaultSize, defaultColor, placeholder = "Add text") {
