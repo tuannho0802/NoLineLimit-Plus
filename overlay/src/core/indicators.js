@@ -900,8 +900,8 @@
           drawIndicatorSignals(indCtx, tv, data, res.signals, visStart, visEnd);
         }
         if (res.tables && res.tables.length) {
-          const cw = indCanvas.width / (window.devicePixelRatio || 1);
-          const ch = indCanvas.height / (window.devicePixelRatio || 1);
+          const cw = indCtx.canvas.width / (window.devicePixelRatio || 1);
+          const ch = indCtx.canvas.height / (window.devicePixelRatio || 1);
           const szMap = { tiny: 10, small: 12, normal: 14, large: 22, huge: 30, auto: 14 };
           indCtx.save();
           for (const tb of res.tables) {
