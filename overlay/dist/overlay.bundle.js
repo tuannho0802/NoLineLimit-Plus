@@ -1,5 +1,5 @@
 (() => {
-  const NLL_BUILD = "28aa7936ad5f";
+  const NLL_BUILD = "c77ac5559866";
   if (window.__TV_DRAW_PRO__) {
     const running = window.__TV_DRAW_PRO__;
     if (running.build !== NLL_BUILD) {
@@ -2134,6 +2134,9 @@ ${state.ticker} @ ${price}`).then((r) => {
       elliottLabelBold: "Bold",
       elliottStartLabel: "Label the starting point",
       elliottStartLabelHelp: "TradingView leaves the starting point (0) unlabelled.",
+      labelsAvoidCandles: "Keep labels off the candles",
+      labelsAvoidCandlesHelp: "Lifts a label above the highs (or below the lows) of the candles under it.",
+      fillsCoverCandles: "Let filled zones cover candles",
       elliottDeg_supermillennium: "Supermillennium",
       elliottDeg_millennium: "Millennium",
       elliottDeg_submillennium: "Submillennium",
@@ -2631,6 +2634,9 @@ ${state.ticker} @ ${price}`).then((r) => {
       elliottLabelBold: "Chữ đậm",
       elliottStartLabel: "Ghi nhãn điểm bắt đầu",
       elliottStartLabelHelp: "TradingView không ghi nhãn điểm bắt đầu (0).",
+      labelsAvoidCandles: "Nhãn không che nến",
+      labelsAvoidCandlesHelp: "Đẩy nhãn lên trên đỉnh (hoặc xuống dưới đáy) của các nến nằm dưới nhãn.",
+      fillsCoverCandles: "Cho phép vùng tô che nến",
       elliottDeg_supermillennium: "Siêu thiên niên kỷ (Supermillennium)",
       elliottDeg_millennium: "Thiên niên kỷ (Millennium)",
       elliottDeg_submillennium: "Tiểu thiên niên kỷ (Submillennium)",
@@ -8541,6 +8547,9 @@ ${state.ticker} @ ${price}`).then((r) => {
         };
         ctrl.appendChild(b);
       });
+      ctx2.addCheckRow(tr("labelsAvoidCandles"), target.avoidCandles !== false, (v) => {
+        target.avoidCandles = v;
+      }, tr("labelsAvoidCandlesHelp"));
       ctx2.addCheckRow(tr("elliottStartLabel"), !!target.showStartLabel, (v) => {
         target.showStartLabel = v;
       }, tr("elliottStartLabelHelp"));
@@ -9727,6 +9736,10 @@ ${state.ticker} @ ${price}`).then((r) => {
       });
       addCheck(tr("middleLineLabel"), state.config.showMidline !== false, (v) => {
         state.config.showMidline = v;
+        saveConfig();
+      });
+      addCheck(tr("fillsCoverCandles"), state.config.fillsCoverCandles === true, (v) => {
+        state.config.fillsCoverCandles = v;
         saveConfig();
       });
     }
@@ -12800,6 +12813,176 @@ ${state.ticker} @ ${price}`).then((r) => {
       else above = true;
       return { x: p.x, y: above ? p.y - gap : p.y + gap, above };
     }
+    function clearLabelOfCandles(shape, i, pos, halfW, gap) {
+      if (shape.avoidCandles === false) return pos;
+      try {
+        const tv = frameTv || tvChart();
+        if (!tv || !tv.series || !tv.ts || !tv.ps) return pos;
+        const idx = Math.round(tv.ts.coordinateToFloatIndex(pos.x));
+        if (!Number.isFinite(idx)) return pos;
+        const bars = tv.series.bars();
+        const first = bars.firstIndex();
+        const last = bars.lastIndex();
+        const bw = Math.abs(tv.ts.indexToCoordinate(idx + 1) - tv.ts.indexToCoordinate(idx)) || 6;
+        const k = Math.min(60, Math.ceil((halfW + bw / 2) / bw));
+        const cut = state.replay && state.replay.active ? state.replay.cutTime : null;
+        let y = pos.y;
+        for (let j = idx - k; j <= idx + k; j++) {
+          if (j < first || j > last) continue;
+          const v = bars.valueAt(j);
+          if (!v) continue;
+          if (cut != null && v[0] > cut) continue;
+          const bx = tv.ts.indexToCoordinate(j);
+          if (!Number.isFinite(bx) || Math.abs(bx - pos.x) > halfW + bw / 2) continue;
+          if (pos.above) {
+            const yy = tv.ps.priceToCoordinate(v[2], tv.fv) - gap;
+            if (Number.isFinite(yy) && yy < y) y = yy;
+          } else {
+            const yy = tv.ps.priceToCoordinate(v[3], tv.fv) + gap;
+            if (Number.isFinite(yy) && yy > y) y = yy;
+          }
+        }
+        return { x: pos.x, y, above: pos.above };
+      } catch {
+        return pos;
+      }
+    }
+    const ZONE_TOOLS = /* @__PURE__ */ new Set([
+      "box",
+      "rotatedrect",
+      "circle",
+      "ellipse",
+      "triangle",
+      "arc",
+      "sector",
+      "curve",
+      "doublecurve",
+      "channel",
+      "flatchannel",
+      "disjointchannel",
+      "regression",
+      "pitchfork",
+      "schiff",
+      "modschiff",
+      "inside",
+      "fibo",
+      "fibext",
+      "fibchannel",
+      "fibfan",
+      "fibarcs",
+      "fibcircles",
+      "fibspiral",
+      "fibwedge",
+      "fibtimeext",
+      "pitchfan",
+      "fibtime",
+      "gannbox",
+      "gannfixed",
+      "gannsquare",
+      "gannfan",
+      "timecycles",
+      "xabcd",
+      "cypher",
+      "abcd",
+      "headshoulders",
+      "threedrives",
+      "long",
+      "short",
+      "forecast",
+      "measure",
+      "daterange",
+      "datepricerange",
+      "sessions",
+      "autofvg",
+      "highlighter"
+    ]);
+    const CANDLE_CHART_TYPES = /* @__PURE__ */ new Set([0, 1, 8, 9, 12, 19]);
+    let candleRectCache = { key: "", rects: [] };
+    function visibleCandleRects(tv) {
+      try {
+        const chart = window.TradingViewApi && window.TradingViewApi.activeChart && window.TradingViewApi.activeChart();
+        const type = chart && typeof chart.chartType === "function" ? chart.chartType() : null;
+        if (type != null && !CANDLE_CHART_TYPES.has(Number(type))) return [];
+      } catch {
+      }
+      const bars = tv.series.bars();
+      const first = bars.firstIndex();
+      const last = bars.lastIndex();
+      const i0 = Math.max(first, Math.floor(tv.ts.coordinateToFloatIndex(0)) - 1);
+      const i1 = Math.min(last, Math.ceil(tv.ts.coordinateToFloatIndex(chartRect.width)) + 1);
+      if (!(i1 >= i0)) return [];
+      const lv = bars.valueAt(last) || [];
+      const cut = state.replay && state.replay.active ? state.replay.cutTime : null;
+      const x0 = tv.ts.indexToCoordinate(i0);
+      const key = [i0, i1, x0, tv.ts.indexToCoordinate(i0 + 1), tv.ps.priceToCoordinate(lv[4] || 1, tv.fv), tv.ps.priceToCoordinate((lv[4] || 1) * 1.01, tv.fv), lv[2], lv[3], cut, chartRect.width, chartRect.height].join("|");
+      if (candleRectCache.key === key) return candleRectCache.rects;
+      const bw = Math.abs(tv.ts.indexToCoordinate(i0 + 1) - x0) || 6;
+      const half = Math.max(1, bw * 0.4);
+      const rects = [];
+      for (let j = i0; j <= i1 && rects.length < 5e3; j++) {
+        const v = bars.valueAt(j);
+        if (!v || !Number.isFinite(v[2]) || !Number.isFinite(v[3])) continue;
+        if (cut != null && v[0] > cut) continue;
+        const cx = tv.ts.indexToCoordinate(j);
+        const yH = tv.ps.priceToCoordinate(v[2], tv.fv);
+        const yL = tv.ps.priceToCoordinate(v[3], tv.fv);
+        if (!Number.isFinite(cx) || !Number.isFinite(yH) || !Number.isFinite(yL)) continue;
+        const top = Math.min(yH, yL) - 1;
+        rects.push({ x: cx - half, y: top, w: half * 2, h: Math.abs(yL - yH) + 2 });
+      }
+      candleRectCache = { key, rects };
+      return rects;
+    }
+    const ZONE_FILL_KEYS = ["fillOpacity", "targetOpacity", "stopOpacity", "sessOpacity", "zoneOpacity"];
+    const ZONE_UNSET = {};
+    let zoneSnapshot = null;
+    function drawShapeClearOfCandles(shape, isSelected, isHovered) {
+      const plain = () => drawShape(shape, isSelected, isHovered);
+      if (!ZONE_TOOLS.has(shape.tool) || state.config.fillsCoverCandles === true) return plain();
+      const canvas = ctx.canvas;
+      if (!canvas || !canvas.width || typeof document === "undefined" || typeof ctx.getTransform !== "function") return plain();
+      let rects;
+      try {
+        const tv = frameTv || tvChart();
+        rects = tv && tv.series && tv.ts && tv.ps ? visibleCandleRects(tv) : [];
+      } catch {
+        rects = [];
+      }
+      if (!rects.length) return plain();
+      if (!zoneSnapshot) zoneSnapshot = document.createElement("canvas");
+      if (zoneSnapshot.width !== canvas.width || zoneSnapshot.height !== canvas.height) {
+        zoneSnapshot.width = canvas.width;
+        zoneSnapshot.height = canvas.height;
+      }
+      const sctx = zoneSnapshot.getContext("2d");
+      if (!sctx) return plain();
+      sctx.setTransform(1, 0, 0, 1, 0, 0);
+      sctx.clearRect(0, 0, canvas.width, canvas.height);
+      sctx.drawImage(canvas, 0, 0);
+      plain();
+      const m = ctx.getTransform();
+      ctx.save();
+      ctx.beginPath();
+      for (const r of rects) ctx.rect(r.x, r.y, r.w, r.h);
+      ctx.clip();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "copy";
+      ctx.drawImage(zoneSnapshot, 0, 0);
+      ctx.restore();
+      ctx.setTransform(m);
+      const saved = {};
+      for (const k of ZONE_FILL_KEYS) saved[k] = Object.prototype.hasOwnProperty.call(shape, k) ? shape[k] : ZONE_UNSET;
+      try {
+        for (const k of ZONE_FILL_KEYS) shape[k] = 0;
+        drawShape(shape, isSelected, isHovered);
+      } finally {
+        for (const k of ZONE_FILL_KEYS) {
+          if (saved[k] === ZONE_UNSET) delete shape[k];
+          else shape[k] = saved[k];
+        }
+      }
+    }
     function drawOpenArrowHead(x1, y1, x2, y2, lineWidth) {
       const ang = Math.atan2(y2 - y1, x2 - x1);
       const len = 8 + (lineWidth || 2) * 2.5;
@@ -15179,7 +15362,8 @@ ${state.ticker} @ ${price}`).then((r) => {
             if (i === 0 && !shape.showStartLabel) continue;
             const lbl = labels[i];
             if (!lbl) continue;
-            const pos = elliottLabelPos(pts, i, gap);
+            const halfW = ctx.measureText(lbl).width / 2 + 2;
+            const pos = clearLabelOfCandles(shape, i, elliottLabelPos(pts, i, gap), halfW, gap * 0.5);
             ctx.textBaseline = pos.above ? "bottom" : "top";
             ctx.fillText(lbl, pos.x, pos.y);
           }
@@ -15297,11 +15481,20 @@ ${state.ticker} @ ${price}`).then((r) => {
           for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
           ctx.stroke();
           if (meta) {
-            ctx.font = "bold 11px sans-serif";
+            ctx.save();
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 1;
+            ctx.font = `bold 12px ${typeof UI_FONT_STACK !== "undefined" ? UI_FONT_STACK : "sans-serif"}`;
+            ctx.textAlign = "center";
             for (let i = 0; i < pts.length; i++) {
               const lbl = meta.labels[i];
-              if (lbl) ctx.fillText(lbl, pts[i].x + 5, pts[i].y - 5);
+              if (!lbl) continue;
+              const halfW = ctx.measureText(lbl).width / 2 + 2;
+              const pos = clearLabelOfCandles(shape, i, elliottLabelPos(pts, i, 7), halfW, 4);
+              ctx.textBaseline = pos.above ? "bottom" : "top";
+              ctx.fillText(lbl, pos.x, pos.y);
             }
+            ctx.restore();
           }
           break;
         }
@@ -17318,7 +17511,7 @@ ${state.ticker} @ ${price}`).then((r) => {
       const frameRes = frameTv && frameTv.c && frameTv.c.resolution ? String(frameTv.c.resolution() || "").toUpperCase() : "";
       for (const s of getShapes()) {
         if (!isShapeVisible(s, frameRes)) continue;
-        drawShape(s, s.id === state.selectedId || state.selectedIds.has(s.id), s.id === state.hoverId);
+        drawShapeClearOfCandles(s, s.id === state.selectedId || state.selectedIds.has(s.id), s.id === state.hoverId);
       }
       runFeatureFrame(frameTv);
       if (state.magnetSnap) {

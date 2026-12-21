@@ -61,6 +61,156 @@
     return { x: p.x, y: above ? p.y - gap : p.y + gap, above };
   }
 
+  /**
+   * Moves a point label (wave / pattern letters) off the candles under it: a label above the
+   * point is lifted above the highs of the bars it spans, a label below is pushed under their
+   * lows. Bars hidden by Replay are ignored. Without chart data the position is unchanged.
+   */
+  function clearLabelOfCandles(shape, i, pos, halfW, gap) {
+    if (shape.avoidCandles === false) return pos;
+    try {
+      const tv = frameTv || tvChart();
+      if (!tv || !tv.series || !tv.ts || !tv.ps) return pos;
+      const idx = Math.round(tv.ts.coordinateToFloatIndex(pos.x));
+      if (!Number.isFinite(idx)) return pos;
+      const bars = tv.series.bars();
+      const first = bars.firstIndex();
+      const last = bars.lastIndex();
+      const bw = Math.abs(tv.ts.indexToCoordinate(idx + 1) - tv.ts.indexToCoordinate(idx)) || 6;
+      const k = Math.min(60, Math.ceil((halfW + bw / 2) / bw));
+      const cut = state.replay && state.replay.active ? state.replay.cutTime : null;
+      let y = pos.y;
+      for (let j = idx - k; j <= idx + k; j++) {
+        if (j < first || j > last) continue;
+        const v = bars.valueAt(j);
+        if (!v) continue;
+        if (cut != null && v[0] > cut) continue;
+        const bx = tv.ts.indexToCoordinate(j);
+        if (!Number.isFinite(bx) || Math.abs(bx - pos.x) > halfW + bw / 2) continue;
+        if (pos.above) {
+          const yy = tv.ps.priceToCoordinate(v[2], tv.fv) - gap;
+          if (Number.isFinite(yy) && yy < y) y = yy;
+        } else {
+          const yy = tv.ps.priceToCoordinate(v[3], tv.fv) + gap;
+          if (Number.isFinite(yy) && yy > y) y = yy;
+        }
+      }
+      return { x: pos.x, y, above: pos.above };
+    } catch {
+      return pos;
+    }
+  }
+
+  // ---- Filled zones never hide candles -------------------------------------------------------
+  // The overlay canvas sits above TradingView's chart, so a box / channel / fib fill would paint
+  // over the candles (fully when its opacity is high). For these tools the fill is removed again
+  // over every visible candle, then the outline and text are drawn on top. Candles therefore stay
+  // visible through any fill, on Desktop and Web. Turn off in Settings ("Fills may cover candles").
+  const ZONE_TOOLS = new Set([
+    "box", "rotatedrect", "circle", "ellipse", "triangle", "arc", "sector", "curve", "doublecurve",
+    "channel", "flatchannel", "disjointchannel", "regression", "pitchfork", "schiff", "modschiff", "inside",
+    "fibo", "fibext", "fibchannel", "fibfan", "fibarcs", "fibcircles", "fibspiral", "fibwedge", "fibtimeext",
+    "pitchfan", "fibtime", "gannbox", "gannfixed", "gannsquare", "gannfan", "timecycles",
+    "xabcd", "cypher", "abcd", "headshoulders", "threedrives",
+    "long", "short", "forecast", "measure", "daterange", "datepricerange", "sessions", "autofvg", "highlighter",
+  ]);
+  // TradingView chart types that draw candles/bars (bars, candles, heikin ashi, hollow, hi-lo, volume candles).
+  const CANDLE_CHART_TYPES = new Set([0, 1, 8, 9, 12, 19]);
+
+  let candleRectCache = { key: "", rects: [] };
+  function visibleCandleRects(tv) {
+    try {
+      const chart = window.TradingViewApi && window.TradingViewApi.activeChart && window.TradingViewApi.activeChart();
+      const type = chart && typeof chart.chartType === "function" ? chart.chartType() : null;
+      if (type != null && !CANDLE_CHART_TYPES.has(Number(type))) return [];
+    } catch {}
+    const bars = tv.series.bars();
+    const first = bars.firstIndex();
+    const last = bars.lastIndex();
+    const i0 = Math.max(first, Math.floor(tv.ts.coordinateToFloatIndex(0)) - 1);
+    const i1 = Math.min(last, Math.ceil(tv.ts.coordinateToFloatIndex(chartRect.width)) + 1);
+    if (!(i1 >= i0)) return [];
+    const lv = bars.valueAt(last) || [];
+    const cut = state.replay && state.replay.active ? state.replay.cutTime : null;
+    const x0 = tv.ts.indexToCoordinate(i0);
+    const key = [i0, i1, x0, tv.ts.indexToCoordinate(i0 + 1), tv.ps.priceToCoordinate(lv[4] || 1, tv.fv), tv.ps.priceToCoordinate((lv[4] || 1) * 1.01, tv.fv), lv[2], lv[3], cut, chartRect.width, chartRect.height].join("|");
+    if (candleRectCache.key === key) return candleRectCache.rects;
+    const bw = Math.abs(tv.ts.indexToCoordinate(i0 + 1) - x0) || 6;
+    const half = Math.max(1, bw * 0.4);
+    const rects = [];
+    for (let j = i0; j <= i1 && rects.length < 5000; j++) {
+      const v = bars.valueAt(j);
+      if (!v || !Number.isFinite(v[2]) || !Number.isFinite(v[3])) continue;
+      if (cut != null && v[0] > cut) continue;
+      const cx = tv.ts.indexToCoordinate(j);
+      const yH = tv.ps.priceToCoordinate(v[2], tv.fv);
+      const yL = tv.ps.priceToCoordinate(v[3], tv.fv);
+      if (!Number.isFinite(cx) || !Number.isFinite(yH) || !Number.isFinite(yL)) continue;
+      const top = Math.min(yH, yL) - 1;
+      rects.push({ x: cx - half, y: top, w: half * 2, h: Math.abs(yL - yH) + 2 });
+    }
+    candleRectCache = { key, rects };
+    return rects;
+  }
+
+  // Opacity fields that paint zone fills (general fill, Long/Short, sessions, FVG zones).
+  const ZONE_FILL_KEYS = ["fillOpacity", "targetOpacity", "stopOpacity", "sessOpacity", "zoneOpacity"];
+  const ZONE_UNSET = {};
+  let zoneSnapshot = null;
+  /**
+   * Draws a shape so that its fill does not cover candles: snapshot the canvas, draw the shape,
+   * put the snapshot back over the candle rectangles, then redraw the shape without fill.
+   */
+  function drawShapeClearOfCandles(shape, isSelected, isHovered) {
+    const plain = () => drawShape(shape, isSelected, isHovered);
+    if (!ZONE_TOOLS.has(shape.tool) || state.config.fillsCoverCandles === true) return plain();
+    const canvas = ctx.canvas;
+    if (!canvas || !canvas.width || typeof document === "undefined" || typeof ctx.getTransform !== "function") return plain();
+    let rects;
+    try {
+      const tv = frameTv || tvChart();
+      rects = tv && tv.series && tv.ts && tv.ps ? visibleCandleRects(tv) : [];
+    } catch {
+      rects = [];
+    }
+    if (!rects.length) return plain();
+    if (!zoneSnapshot) zoneSnapshot = document.createElement("canvas");
+    if (zoneSnapshot.width !== canvas.width || zoneSnapshot.height !== canvas.height) {
+      zoneSnapshot.width = canvas.width;
+      zoneSnapshot.height = canvas.height;
+    }
+    const sctx = zoneSnapshot.getContext("2d");
+    if (!sctx) return plain();
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.clearRect(0, 0, canvas.width, canvas.height);
+    sctx.drawImage(canvas, 0, 0);
+    plain();
+    const m = ctx.getTransform();
+    ctx.save();
+    ctx.beginPath();
+    for (const r of rects) ctx.rect(r.x, r.y, r.w, r.h);
+    ctx.clip();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "copy";
+    ctx.drawImage(zoneSnapshot, 0, 0);
+    ctx.restore();
+    ctx.setTransform(m);
+    // Outline, levels, labels and text back on top, with every fill switched off. The shape itself
+    // is used (not a copy) so per-shape caches stay warm; the values are put back afterwards.
+    const saved = {};
+    for (const k of ZONE_FILL_KEYS) saved[k] = Object.prototype.hasOwnProperty.call(shape, k) ? shape[k] : ZONE_UNSET;
+    try {
+      for (const k of ZONE_FILL_KEYS) shape[k] = 0;
+      drawShape(shape, isSelected, isHovered);
+    } finally {
+      for (const k of ZONE_FILL_KEYS) {
+        if (saved[k] === ZONE_UNSET) delete shape[k];
+        else shape[k] = saved[k];
+      }
+    }
+  }
+
   /** Open "V" arrow head (TradingView Path / arrow line ends), scaled with the line width. */
   function drawOpenArrowHead(x1, y1, x2, y2, lineWidth) {
     const ang = Math.atan2(y2 - y1, x2 - x1);
@@ -2503,7 +2653,8 @@
           if (i === 0 && !shape.showStartLabel) continue;
           const lbl = labels[i];
           if (!lbl) continue;
-          const pos = elliottLabelPos(pts, i, gap);
+          const halfW = ctx.measureText(lbl).width / 2 + 2;
+          const pos = clearLabelOfCandles(shape, i, elliottLabelPos(pts, i, gap), halfW, gap * 0.5);
           ctx.textBaseline = pos.above ? "bottom" : "top";
           ctx.fillText(lbl, pos.x, pos.y);
         }
@@ -2625,11 +2776,21 @@
         for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
         ctx.stroke();
         if (meta) {
-          ctx.font = "bold 11px sans-serif";
+          // Letters above peaks / below troughs, kept off the candles (was: up-right of every point).
+          ctx.save();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1;
+          ctx.font = `bold 12px ${typeof UI_FONT_STACK !== "undefined" ? UI_FONT_STACK : "sans-serif"}`;
+          ctx.textAlign = "center";
           for (let i = 0; i < pts.length; i++) {
             const lbl = meta.labels[i];
-            if (lbl) ctx.fillText(lbl, pts[i].x + 5, pts[i].y - 5);
+            if (!lbl) continue;
+            const halfW = ctx.measureText(lbl).width / 2 + 2;
+            const pos = clearLabelOfCandles(shape, i, elliottLabelPos(pts, i, 7), halfW, 4);
+            ctx.textBaseline = pos.above ? "bottom" : "top";
+            ctx.fillText(lbl, pos.x, pos.y);
           }
+          ctx.restore();
         }
         break;
       }

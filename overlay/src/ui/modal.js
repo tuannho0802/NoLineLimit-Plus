@@ -373,6 +373,11 @@
       state.config.showMidline = v;
       saveConfig();
     });
+
+    addCheck(tr("fillsCoverCandles"), state.config.fillsCoverCandles === true, (v) => {
+      state.config.fillsCoverCandles = v;
+      saveConfig();
+    });
   }
 
   function renderGlobalShortcutsTab(helpers) {

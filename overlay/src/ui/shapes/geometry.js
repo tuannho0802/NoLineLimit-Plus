@@ -55,6 +55,7 @@
       b.onclick = () => { target.labelBold = !target.labelBold; b.classList.toggle("active", !!target.labelBold); };
       ctrl.appendChild(b);
     });
+    ctx.addCheckRow(tr("labelsAvoidCandles"), target.avoidCandles !== false, (v) => { target.avoidCandles = v; }, tr("labelsAvoidCandlesHelp"));
     ctx.addCheckRow(tr("elliottStartLabel"), !!target.showStartLabel, (v) => { target.showStartLabel = v; }, tr("elliottStartLabelHelp"));
     ctx.addCheckRow(tr("elliottLabelsFade"), !!target.labelsFollowOpacity, (v) => { target.labelsFollowOpacity = v; }, tr("elliottLabelsFadeHelp"));
   }

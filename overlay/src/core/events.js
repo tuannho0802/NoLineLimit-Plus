@@ -2006,7 +2006,7 @@ function renderOverlayNow() {
   const frameRes = frameTv && frameTv.c && frameTv.c.resolution ? String(frameTv.c.resolution() || "").toUpperCase() : "";
   for (const s of getShapes()) {
     if (!isShapeVisible(s, frameRes)) continue;
-    drawShape(s, s.id === state.selectedId || state.selectedIds.has(s.id), s.id === state.hoverId);
+    drawShapeClearOfCandles(s, s.id === state.selectedId || state.selectedIds.has(s.id), s.id === state.hoverId);
   }
   runFeatureFrame(frameTv);
   if (state.magnetSnap) {

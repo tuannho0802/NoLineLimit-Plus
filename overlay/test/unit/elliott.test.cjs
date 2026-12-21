@@ -70,4 +70,39 @@ t.test("Parallel channel middle line: toggle and own style", () => {
   const mid = H.get().strokes[H.get().strokes.length - 1];
   t.eq(mid.stroke, "#00ff00"); t.eq(mid.w, 3);
 });
+t.test("Wave and pattern labels never sit on candles", () => {
+  // tvStub: bar i at x = i*10, high/low = c±3 with c = 100+10·sin(i/6); y = 600-(p-60)*6.
+  const bar = (i) => { const c = 100 + 10 * Math.sin(i / 6); return { t: 1.7e9 + i * 3600, h: c + 3, l: c - 3 }; };
+  const y = (p) => 600 - (p - 60) * 6;
+  const P = (i, price) => ({ x: i * 10, y: y(price), time: bar(i).t, price });
+  // Points placed at the candle CLOSE (inside the candles), so a naive label would overlap them.
+  const close = (i) => 100 + 10 * Math.sin(i / 6);
+  const wave = { tool: "elliott12345", color: "#2962ff", elliottDegree: "minor",
+    pts: [P(2, close(2)), P(9, close(9)), P(18, close(18)), P(28, close(28)), P(37, close(37)), P(47, close(47))] };
+  H.reset(); o.drawShape(wave, false, false);
+  for (const tx of H.get().texts) {
+    const i = Math.round(tx.p[0] / 10);
+    let hi = Infinity, lo = -Infinity;
+    for (let j = i - 1; j <= i + 1; j++) { hi = Math.min(hi, y(bar(j).h)); lo = Math.max(lo, y(bar(j).l)); }
+    t.ok(tx.p[1] <= hi - 1 || tx.p[1] >= lo + 1, `label ${tx.txt} clear of candles (y=${tx.p[1].toFixed(1)}, candles ${hi.toFixed(1)}..${lo.toFixed(1)})`);
+  }
+  H.reset(); o.drawShape({ ...wave, avoidCandles: false }, false, false);
+  t.ok(H.get().texts.some((tx) => { const i = Math.round(tx.p[0] / 10); return tx.p[1] > y(bar(i).h) && tx.p[1] < y(bar(i).l); }), "option off: old placement");
+  const abcd = { tool: "abcd", color: "#2962ff", pts: [P(5, close(5)), P(14, close(14)), P(24, close(24)), P(33, close(33))] };
+  H.reset(); o.drawShape(abcd, false, false);
+  const tx = H.get().texts;
+  t.eq(tx.map((x) => x.txt).join(""), "ABCD");
+  for (const l of tx) {
+    const i = Math.round(l.p[0] / 10);
+    t.ok(l.p[1] <= y(bar(i).h) - 1 || l.p[1] >= y(bar(i).l) + 1, `pattern ${l.txt} clear of its candle`);
+  }
+});
+
+t.test("Filled zones: drawn in two passes only when candles are under them", () => {
+  t.ok(typeof o.drawShapeClearOfCandles === "function");
+  const box = { tool: "box", pts: [{ x: 100, y: 100 }, { x: 300, y: 300 }], fillOpacity: 1 };
+  H.reset(); o.drawShapeClearOfCandles(box, false, false);
+  t.ok(H.get().fills.length > 0, "falls back to a normal draw without a real canvas");
+  t.eq(box.fillOpacity, 1, "shape left untouched");
+});
 t.done();
