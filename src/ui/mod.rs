@@ -1,5 +1,6 @@
 mod changelog_modal;
 mod backup_panel;
+mod web_panel;
 mod features_panel;
 mod main_panel;
 mod theme;
@@ -49,6 +50,9 @@ pub struct NoLineLimitApp {
     backup_confirm: Option<(std::path::PathBuf, backup_panel::PendingAction, std::time::Instant)>,
     /// 0 = all, 1 = pinned, 2 = after edit.
     backup_filter: usize,
+    /// Browsers whose remote-debugging switch is on, and when that was last checked.
+    own_scan: Vec<String>,
+    own_scan_at: Option<std::time::Instant>,
 }
 
 impl NoLineLimitApp {
@@ -87,6 +91,8 @@ impl NoLineLimitApp {
             backup_seen_seq: 0,
             backup_confirm: None,
             backup_filter: 0,
+            own_scan: Vec::new(),
+            own_scan_at: None,
         }
     }
 }
@@ -177,6 +183,8 @@ impl eframe::App for NoLineLimitApp {
                                 self.render_status_tiles(ui, vi, &snap, &cfg);
                                 ui.add_space(12.0);
                                 self.render_launch_button(ui, vi, snap.cdp_ok, snap.is_launching, cfg.cdp_port);
+                                ui.add_space(12.0);
+                                self.render_web_card(ui, vi, &mut cfg, &mut cfg_changed);
                                 ui.add_space(12.0);
                                 Self::render_notice_card(ui, vi);
                                 ui.add_space(12.0);

@@ -1,5 +1,5 @@
 (() => {
-  const NLL_BUILD = "00c01ad6e986";
+  const NLL_BUILD = "d03a52732225";
   if (window.__TV_DRAW_PRO__) {
     const running = window.__TV_DRAW_PRO__;
     if (running.build !== NLL_BUILD) {
@@ -26,7 +26,7 @@
   }
   function startOverlay() {
     if (window.__TV_DRAW_PRO__) return;
-    const NLL_VERSION = "v1.0.3";
+    const NLL_VERSION = "v1.0.4";
     const STORAGE_KEY = "tv_draw_pro_v1";
     const UI_STORAGE_KEY = "tv_draw_ui_v1";
     const CONFIG_STORAGE_KEY = "tv_draw_cfg_v1";

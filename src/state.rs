@@ -160,6 +160,10 @@ pub struct SharedState {
     pub drawings_write_seq: u64,
     /// Bumped when a background backup is written, so the Backup tab refreshes its list.
     pub backup_list_seq: u64,
+    /// "own browser" connection state for the UI: "", "off", "asking:<name>", "connected:<name>".
+    pub own_browser_status: String,
+    /// Bumped by the "Connect" button to ask own_browser.rs to connect now.
+    pub own_connect_request: u64,
     pub restore_payload: Option<std::sync::Arc<String>>,
 }
 

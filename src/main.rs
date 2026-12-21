@@ -2,6 +2,7 @@
 
 mod actions;
 mod backup;
+mod own_browser;
 mod cdp;
 mod config;
 mod i18n;
@@ -44,6 +45,8 @@ fn main() -> eframe::Result<()> {
         restore_seq: 0,
         drawings_write_seq: 0,
         backup_list_seq: 0,
+        own_browser_status: String::new(),
+        own_connect_request: 0,
         restore_payload: None,
     };
     initial_state.log(

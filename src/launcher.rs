@@ -1,4 +1,4 @@
-use crate::platform::{launch_tradingview_debug, open_tradingview_web};
+use crate::platform::{launch_tradingview_debug, open_tradingview_web, open_url_in_default_browser};
 use crate::state::{LogLevel, SharedState};
 use std::sync::{Arc, Mutex as StdMutex};
 
@@ -49,12 +49,19 @@ pub fn spawn_launch_tradingview(shared: Arc<StdMutex<SharedState>>, port: u16, r
 
 pub fn spawn_open_tradingview_web(shared: Arc<StdMutex<SharedState>>, port: u16, _cdp_ok: bool) {
     let web_port = web_cdp_port(port);
+    let own = shared.lock().map(|st| st.config.web_mode == "own").unwrap_or(false);
     if let Ok(mut st) = shared.lock() {
-        st.log(LogLevel::Info, "TV", format!("Opening TradingView Web (CDP port {web_port})..."));
+        if own {
+            st.log(LogLevel::Info, "TV", "Opening TradingView Web in your own browser...");
+            // Connect (or reconnect) to the user's browser right away.
+            st.own_connect_request += 1;
+        } else {
+            st.log(LogLevel::Info, "TV", format!("Opening TradingView Web (NoLineLimit profile, CDP port {web_port})..."));
+        }
     }
     std::thread::spawn(move || {
         const TV_WEB_URL: &str = "https://www.tradingview.com/chart/";
-        let res = open_tradingview_web(TV_WEB_URL, web_port);
+        let res = if own { open_url_in_default_browser(TV_WEB_URL) } else { open_tradingview_web(TV_WEB_URL, web_port) };
         if let Ok(mut st) = shared.lock() {
             match res {
                 Ok(msg) => st.log(LogLevel::Success, "TV", msg),

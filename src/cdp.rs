@@ -40,6 +40,88 @@ pub fn is_tradingview_target(t: &CdpTarget) -> bool {
     u.contains("tradingview.com") || t.title.to_lowercase().contains("tradingview")
 }
 
+/// One page connection: either the page's own DevTools WebSocket (TradingView Desktop, or a
+/// browser started with --remote-debugging-port), or a flattened session on a browser-level
+/// WebSocket (the user's own Chrome, see own_browser.rs).
+pub enum Conn {
+    Ws {
+        write: futures_util::stream::SplitSink<
+            tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+            Message,
+        >,
+        read: futures_util::stream::SplitStream<
+            tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+        >,
+    },
+    Session {
+        session_id: String,
+        /// Command ids are unique per browser connection (and must fit in an i32), so each
+        /// command gets a fresh connection-wide id; responses are mapped back to the page's id.
+        ids: HashMap<u64, u64>,
+        tx: tokio::sync::mpsc::UnboundedSender<Value>,
+        rx: tokio::sync::mpsc::UnboundedReceiver<Value>,
+    },
+}
+
+static SESSION_CMD_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1000);
+
+fn next_session_cmd_id() -> u64 {
+    let id = SESSION_CMD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if id > 2_000_000_000 {
+        SESSION_CMD_ID.store(1000, std::sync::atomic::Ordering::Relaxed);
+    }
+    id
+}
+
+impl Conn {
+    pub async fn send(&mut self, mut cmd: Value) -> Result<(), String> {
+        match self {
+            Conn::Ws { write, .. } => write.send(Message::Text(cmd.to_string())).await.map_err(|e| e.to_string()),
+            Conn::Session { session_id, ids, tx, .. } => {
+                if let Some(id) = cmd.get("id").and_then(|i| i.as_u64()) {
+                    let gid = next_session_cmd_id();
+                    ids.insert(gid, id);
+                    cmd["id"] = json!(gid);
+                }
+                cmd["sessionId"] = json!(session_id.as_str());
+                tx.send(cmd).map_err(|_| "browser connection closed".to_string())
+            }
+        }
+    }
+
+    /// Next message for this page; None when the connection is gone.
+    pub async fn recv(&mut self) -> Option<Result<Value, String>> {
+        match self {
+            Conn::Ws { read, .. } => loop {
+                match read.next().await? {
+                    Ok(Message::Text(t)) => {
+                        if let Ok(v) = serde_json::from_str::<Value>(&t) {
+                            return Some(Ok(v));
+                        }
+                    }
+                    Ok(Message::Close(_)) => return None,
+                    Ok(_) => continue,
+                    Err(e) => return Some(Err(e.to_string())),
+                }
+            },
+            Conn::Session { rx, ids, .. } => {
+                let mut v = rx.recv().await?;
+                if let Some(gid) = v.get("id").and_then(|i| i.as_u64()) {
+                    match ids.remove(&gid) {
+                        Some(local) => v["id"] = json!(local),
+                        None => {
+                            if let Some(o) = v.as_object_mut() {
+                                o.remove("id");
+                            }
+                        }
+                    }
+                }
+                Some(Ok(v))
+            }
+        }
+    }
+}
+
 static DISK_WRITE_LOCK: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
 
 async fn write_drawings_atomic(payload: &str) -> Result<usize, String> {
@@ -63,7 +145,7 @@ async fn attach_and_inject(
     shared: Arc<StdMutex<SharedState>>,
     active_ids: Arc<Mutex<HashSet<String>>>,
 ) {
-    let Some(ws_url) = target.ws_url else {
+    let Some(ws_url) = target.ws_url.clone() else {
         if let Ok(mut st) = shared.lock() {
             st.log(LogLevel::Warn, "CDP", format!("Skipped target without WS URL: {}", target.title));
         }
@@ -82,7 +164,19 @@ async fn attach_and_inject(
         }
     };
 
-    let (mut write, mut read) = ws_stream.split();
+    let (write, read) = ws_stream.split();
+    inject_and_serve(Conn::Ws { write, read }, &target.title, &target.url, &target.id, shared, active_ids).await;
+}
+
+/// Installs the overlay in one page and serves its bridge calls until the page goes away.
+pub async fn inject_and_serve(
+    mut conn: Conn,
+    title: &str,
+    url: &str,
+    target_id: &str,
+    shared: Arc<StdMutex<SharedState>>,
+    active_ids: Arc<Mutex<HashSet<String>>>,
+) {
     let mut next_id: u64 = 1;
 
     let saved_json = tokio::fs::read_to_string(storage_path())
@@ -105,7 +199,7 @@ async fn attach_and_inject(
         st.log(
             LogLevel::Debug,
             "DISK",
-            format!("Loaded drawings seed ({} bytes) for {}", seed_json.len(), target.title),
+            format!("Loaded drawings seed ({} bytes) for {}", seed_json.len(), title),
         );
     }
     let css_json = serde_json::to_string(OVERLAY_CSS).unwrap_or_else(|_| "\"\"".to_string());
@@ -136,11 +230,11 @@ async fn attach_and_inject(
     next_id += 6;
 
     for cmd in init_cmds {
-        if let Err(e) = write.send(Message::Text(cmd.to_string())).await {
+        if let Err(e) = conn.send(cmd).await {
             if let Ok(mut st) = shared.lock() {
-                st.log(LogLevel::Error, "CDP", format!("Init command failed ({}): {e}", target.title));
+                st.log(LogLevel::Error, "CDP", format!("Init command failed ({}): {e}", title));
             }
-            active_ids.lock().await.remove(&target.id);
+            active_ids.lock().await.remove(target_id);
             return;
         }
     }
@@ -153,17 +247,17 @@ async fn attach_and_inject(
             "includeCommandLineAPI": false
         }
     });
-    if let Err(e) = write.send(Message::Text(eval_cmd.to_string())).await {
+    if let Err(e) = conn.send(eval_cmd).await {
         if let Ok(mut st) = shared.lock() {
-            st.log(LogLevel::Error, "CDP", format!("Runtime.evaluate failed ({}): {e}", target.title));
+            st.log(LogLevel::Error, "CDP", format!("Runtime.evaluate failed ({}): {e}", title));
         }
-        active_ids.lock().await.remove(&target.id);
+        active_ids.lock().await.remove(target_id);
         return;
     }
 
     if let Ok(mut st) = shared.lock() {
         st.connected_count += 1;
-        st.log(LogLevel::Success, "CDP", format!("Injected: {} ({})", target.title, target.url));
+        st.log(LogLevel::Success, "CDP", format!("Injected: {} ({})", title, url));
     }
 
     // Journal screenshots waiting for their Page.captureScreenshot response, by command id.
@@ -177,7 +271,7 @@ async fn attach_and_inject(
     let mut tick = tokio::time::interval(Duration::from_millis(500));
     loop {
         let msg = tokio::select! {
-            m = read.next() => match m { Some(m) => m, None => break },
+            m = conn.recv() => match m { Some(m) => m, None => break },
             _ = tick.tick() => {
                 let (now_features, restore) = match shared.lock() {
                     Ok(st) => (
@@ -191,7 +285,7 @@ async fn attach_and_inject(
                     let expr = format!("window.__NLL_FEATURES__ = {now_features}; window.__nllSetFeatures && window.__nllSetFeatures({now_features})");
                     let cmd = json!({ "id": next_id, "method": "Runtime.evaluate", "params": { "expression": expr } });
                     next_id += 1;
-                    if write.send(Message::Text(cmd.to_string())).await.is_err() { break; }
+                    if conn.send(cmd).await.is_err() { break; }
                     sent_features = now_features;
                 }
                 if let Some((seq, payload)) = restore {
@@ -200,24 +294,20 @@ async fn attach_and_inject(
                         let expr = format!("window.__nllRestoreDb && window.__nllRestoreDb({})", p.as_str());
                         let cmd = json!({ "id": next_id, "method": "Runtime.evaluate", "params": { "expression": expr } });
                         next_id += 1;
-                        if write.send(Message::Text(cmd.to_string())).await.is_err() { break; }
+                        if conn.send(cmd).await.is_err() { break; }
                     }
                 }
                 continue;
             }
         };
-        let txt = match msg {
-            Ok(Message::Text(t)) => t,
-            Ok(_) => continue,
+        let val = match msg {
+            Ok(v) => v,
             Err(e) => {
                 if let Ok(mut st) = shared.lock() {
-                    st.log(LogLevel::Debug, "CDP", format!("WS closed ({}): {e}", target.title));
+                    st.log(LogLevel::Debug, "CDP", format!("WS closed ({}): {e}", title));
                 }
                 break;
             }
-        };
-        let Ok(val) = serde_json::from_str::<Value>(&txt) else {
-            continue;
         };
         // Response to a screenshot we requested for a journal entry.
         if let Some(id) = val.get("id").and_then(|i| i.as_u64()) {
@@ -227,7 +317,7 @@ async fn attach_and_inject(
                     ActionRequest::Journal { req_id, .. } | ActionRequest::Telegram { req_id, .. } | ActionRequest::Prices { req_id, .. } => req_id.clone(),
                 };
                 log_action(&shared, "JOURNAL", &outcome);
-                let _ = write.send(Message::Text(action_result_cmd(next_id, &req_id, &outcome).to_string())).await;
+                let _ = conn.send(action_result_cmd(next_id, &req_id, &outcome)).await;
                 next_id += 1;
                 continue;
             }
@@ -266,7 +356,7 @@ async fn attach_and_inject(
                             .await
                             .map(|_| "Telegram message sent".to_string());
                         log_action(&shared, "TELEGRAM", &outcome);
-                        let _ = write.send(Message::Text(action_result_cmd(next_id, &req_id, &outcome).to_string())).await;
+                        let _ = conn.send(action_result_cmd(next_id, &req_id, &outcome)).await;
                         next_id += 1;
                     }
                     Ok(req @ ActionRequest::Journal { .. }) => {
@@ -283,14 +373,14 @@ async fn attach_and_inject(
                         let cmd = json!({ "id": next_id, "method": "Page.captureScreenshot", "params": params });
                         pending_captures.insert(next_id, req);
                         next_id += 1;
-                        let _ = write.send(Message::Text(cmd.to_string())).await;
+                        let _ = conn.send(cmd).await;
                     }
                     Ok(ActionRequest::Prices { req_id, spot, futures }) => {
                         let outcome = actions::binance_prices(&http, &spot, &futures).await;
                         if let Err(e) = &outcome {
                             log_action(&shared, "PRICES", &Err(e.clone()));
                         }
-                        let _ = write.send(Message::Text(action_result_cmd(next_id, &req_id, &outcome).to_string())).await;
+                        let _ = conn.send(action_result_cmd(next_id, &req_id, &outcome)).await;
                         next_id += 1;
                     }
                     Err(e) => log_action(&shared, "ACTION", &Err(format!("bad request: {e}"))),
@@ -305,10 +395,10 @@ async fn attach_and_inject(
         }
     }
 
-    active_ids.lock().await.remove(&target.id);
+    active_ids.lock().await.remove(target_id);
     if let Ok(mut st) = shared.lock() {
         st.connected_count = st.connected_count.saturating_sub(1);
-        st.log(LogLevel::Warn, "CDP", format!("Detached: {}", target.title));
+        st.log(LogLevel::Warn, "CDP", format!("Detached: {}", title));
     }
 }
 
@@ -370,6 +460,8 @@ pub fn start_cdp_watcher(shared: Arc<StdMutex<SharedState>>, start_hidden: bool)
                 .build()
                 .unwrap_or_else(|_| reqwest::Client::new());
             let active_ids: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
+            // The user's own Chrome (chrome://inspect remote-debugging switch), when chosen.
+            tokio::spawn(crate::own_browser::run(Arc::clone(&shared), Arc::clone(&active_ids)));
             let boot_tv_allowed = shared
                 .lock()
                 .map(|st| st.config.auto_launch_tv_on_os_boot)

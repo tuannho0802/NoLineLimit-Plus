@@ -31,6 +31,11 @@ pub struct LauncherConfig {
     pub backup_change_delay_secs: u32,
     /// Delete unpinned backups older than this many days (0 = keep regardless of age).
     pub backup_keep_days: u32,
+    /// "Open Web" uses: "profile" = NoLineLimit's own browser profile (log in once, remembered),
+    /// "own" = the browser the user already uses (Chrome 144+ remote-debugging switch).
+    pub web_mode: String,
+    /// Optional user-data directory to look for DevToolsActivePort in ("own" mode).
+    pub own_browser_dir: String,
 }
 
 /// Add-on features pushed to the overlay as `window.__NLL_FEATURES__` (camelCase keys).
@@ -81,6 +86,8 @@ impl Default for LauncherConfig {
             backup_on_change: false,
             backup_change_delay_secs: 3,
             backup_keep_days: 0,
+            web_mode: "profile".to_string(),
+            own_browser_dir: String::new(),
         }
     }
 }

@@ -77,6 +77,13 @@ https://github.com/user-attachments/assets/0ef28c39-309e-409c-8c5a-af0e3975793a
 
 *Disclaimer: Unofficial local client-side canvas overlay tool, not affiliated with TradingView. Sends a single anonymous random install ID ping on first launch to count unique installs (no personal data collected).*
 
+## TradingView Web in your own browser
+"Open Web" can use either a separate NoLineLimit browser window (log in once, remembered) or
+**your own Chrome / Edge profile** (Chrome 144+): choose it on the Home tab, open
+`chrome://inspect/#remote-debugging` once to turn on remote debugging, then click Connect and
+choose **Allow** in the browser. Since Chrome 136 the old `--remote-debugging-port` flag is ignored
+on the default profile, so this switch is the only way to reach your real profile.
+
 ## Releasing (maintainers)
 1. Set the version everywhere: `node scripts/version.mjs set X.Y.Z` (package.json, Cargo.toml, Cargo.lock).
 2. Rebuild the overlay: `npm --prefix overlay run build`.
