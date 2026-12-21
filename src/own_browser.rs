@@ -60,6 +60,23 @@ pub fn known_browser_dirs() -> Vec<(&'static str, PathBuf)> {
     v
 }
 
+/// The profile the browser used last ("Default", "Profile 1", …) from its "Local State" file.
+/// Opening a page with `--profile-directory=<it>` skips Chrome's profile picker, which would
+/// otherwise swallow the page we asked for.
+pub fn last_used_profile(user_data_dir: &std::path::Path) -> Option<String> {
+    let p = std::fs::read_to_string(user_data_dir.join("Local State"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v["profile"]["last_used"].as_str().map(str::to_string))
+        .filter(|s| !s.is_empty());
+    p.or_else(|| user_data_dir.join("Default").is_dir().then(|| "Default".to_string()))
+}
+
+/// User-data directory of a named browser ("Chrome", "Edge", "Brave", …).
+pub fn browser_dir(name: &str) -> Option<PathBuf> {
+    known_browser_dirs().into_iter().find(|(n, _)| *n == name).map(|(_, d)| d)
+}
+
 /// Reads `DevToolsActivePort`: (port, browser WebSocket path).
 pub fn parse_active_port(text: &str) -> Option<(u16, String)> {
     let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
@@ -288,6 +305,16 @@ mod tests {
         assert_eq!(parse_active_port("0\n/devtools/browser/x"), None);
         assert_eq!(parse_active_port("9222\n"), None);
         assert_eq!(parse_active_port("abc\n/devtools/browser/x"), None);
+    }
+
+    #[test]
+    fn reads_last_used_profile() {
+        let d = std::env::temp_dir().join(format!("nll-prof-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("Default")).unwrap();
+        assert_eq!(last_used_profile(&d), Some("Default".to_string()), "falls back to Default");
+        std::fs::write(d.join("Local State"), r#"{"profile":{"last_used":"Profile 3","info_cache":{}}}"#).unwrap();
+        assert_eq!(last_used_profile(&d), Some("Profile 3".to_string()));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

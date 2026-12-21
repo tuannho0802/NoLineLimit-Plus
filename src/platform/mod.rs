@@ -45,10 +45,17 @@ pub fn open_url_in_default_browser(url: &str) -> Result<String, String> {
         .map_err(|e| format!("Failed to open browser: {e}"))
 }
 
-/// Opens the browser page where the user turns on "remote debugging" for their own browser.
-/// chrome:// pages cannot be opened through the shell, so the browser program is started with it.
-pub fn open_remote_debugging_setting(browser: &str) -> Result<(), String> {
-    let page = if browser == "Edge" { "edge://inspect/#remote-debugging" } else { "chrome://inspect/#remote-debugging" };
+/// The page where the user turns on "remote debugging" for their own browser.
+pub fn remote_debugging_page(browser: &str) -> &'static str {
+    if browser == "Edge" { "edge://inspect/#remote-debugging" } else { "chrome://inspect/#remote-debugging" }
+}
+
+/// Brings up the user's browser (in the profile used last, so no profile picker) for setting up
+/// remote debugging. Chrome refuses chrome:// and about: pages passed on the command line (it
+/// opens a New Tab instead; checked on Chrome 158), so the page address is put on the clipboard
+/// by the caller and the user pastes it.
+pub fn open_remote_debugging_setting(browser: &str, profile: Option<&str>) -> Result<(), String> {
+    let profile_arg = profile.map(|p| format!("--profile-directory={p}"));
     #[cfg(target_os = "windows")]
     {
         let exe = match browser {
@@ -56,7 +63,12 @@ pub fn open_remote_debugging_setting(browser: &str) -> Result<(), String> {
             "Brave" => "brave",
             _ => "chrome",
         };
-        return hidden_cmd("cmd").args(["/C", "start", "", exe, page]).spawn().map(|_| ()).map_err(|e| e.to_string());
+        let mut cmd = hidden_cmd("cmd");
+        cmd.args(["/C", "start", "", exe]);
+        if let Some(a) = &profile_arg {
+            cmd.arg(a);
+        }
+        return cmd.spawn().map(|_| ()).map_err(|e| e.to_string());
     }
     #[cfg(target_os = "macos")]
     {
@@ -65,7 +77,12 @@ pub fn open_remote_debugging_setting(browser: &str) -> Result<(), String> {
             "Brave" => "Brave Browser",
             _ => "Google Chrome",
         };
-        return Command::new("open").args(["-a", app, page]).spawn().map(|_| ()).map_err(|e| e.to_string());
+        let mut cmd = Command::new("open");
+        cmd.args(["-a", app, "--args"]);
+        if let Some(a) = &profile_arg {
+            cmd.arg(a);
+        }
+        return cmd.spawn().map(|_| ()).map_err(|e| e.to_string());
     }
     #[cfg(target_os = "linux")]
     {
@@ -74,7 +91,11 @@ pub fn open_remote_debugging_setting(browser: &str) -> Result<(), String> {
             "Brave" => "brave-browser",
             _ => "google-chrome",
         };
-        return Command::new(exe).arg(page).spawn().map(|_| ()).map_err(|e| e.to_string());
+        let mut cmd = Command::new(exe);
+        if let Some(a) = &profile_arg {
+            cmd.arg(a);
+        }
+        return cmd.spawn().map(|_| ()).map_err(|e| e.to_string());
     }
     #[allow(unreachable_code)]
     Err("unsupported platform".into())

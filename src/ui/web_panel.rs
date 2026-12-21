@@ -93,22 +93,58 @@ impl NoLineLimitApp {
             switch_on,
             tr(
                 vi,
-                "Open the browser page below and turn on remote debugging (once; it stays on).",
-                "Mở trang cài đặt bên dưới và bật Remote debugging (chỉ một lần, trình duyệt sẽ nhớ).",
+                "Turn on remote debugging in your browser (once; it stays on). Click a button below: the browser opens and the settings address is copied. Paste it into the address bar (Ctrl+V, Enter) — browsers do not let programs open that page directly.",
+                "Bật Remote debugging trong trình duyệt (chỉ một lần, trình duyệt sẽ nhớ). Bấm một nút bên dưới: trình duyệt mở ra và địa chỉ trang cài đặt được sao chép sẵn. Dán vào thanh địa chỉ (Ctrl+V, Enter) — trình duyệt không cho chương trình mở thẳng trang này.",
             ),
         );
         ui.horizontal(|ui| {
             ui.add_space(30.0);
             for b in ["Chrome", "Edge", "Brave"] {
-                if chip_button(ui, &format!("{} {b}", tr(vi, "Open in", "Mở trong")), 0).clicked() {
-                    if let Err(e) = crate::platform::open_remote_debugging_setting(b) {
-                        if let Ok(mut st) = self.shared.lock() {
-                            st.log(crate::state::LogLevel::Error, "BROWSER", format!("Could not open {b}: {e}"));
+                if chip_button(ui, &format!("{} {b}", tr(vi, "Open", "Mở")), 0).clicked() {
+                    let page = crate::platform::remote_debugging_page(b);
+                    // Also on the clipboard, in case the browser only opens a new tab.
+                    ui.ctx().copy_text(page.to_string());
+                    let profile = crate::own_browser::browser_dir(b).and_then(|d| crate::own_browser::last_used_profile(&d));
+                    let res = crate::platform::open_remote_debugging_setting(b, profile.as_deref());
+                    if let Ok(mut st) = self.shared.lock() {
+                        match res {
+                            Ok(()) => st.log(
+                                crate::state::LogLevel::Info,
+                                "BROWSER",
+                                format!("Opened {b}{}; {page} copied — paste it into the address bar", profile.as_deref().map(|p| format!(" (profile \"{p}\")")).unwrap_or_default()),
+                            ),
+                            Err(e) => st.log(crate::state::LogLevel::Error, "BROWSER", format!("Could not open {b}: {e}")),
                         }
                     }
+                    self.own_opened_page = Some(page.to_string());
                 }
             }
         });
+        if !switch_on {
+            ui.horizontal(|ui| {
+                ui.add_space(30.0);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(tr(
+                            vi,
+                            "In the page that opens, turn on the remote debugging switch. This line turns green once it is on.",
+                            "Trong trang vừa mở, bật công tắc Remote debugging. Dòng trạng thái sẽ chuyển xanh khi đã bật.",
+                        ))
+                        .size(10.5)
+                        .color(theme::WARN),
+                    )
+                    .wrap(),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(30.0);
+                let page = self.own_opened_page.clone().unwrap_or_else(|| "chrome://inspect/#remote-debugging".to_string());
+                ui.label(egui::RichText::new(&page).size(11.0).monospace().color(theme::TEXT_PRIMARY));
+                if chip_button(ui, tr(vi, "Copy", "Sao chép"), 0).clicked() {
+                    ui.ctx().copy_text(page);
+                }
+            });
+        }
         if switch_on {
             ui.horizontal(|ui| {
                 ui.add_space(30.0);

@@ -53,6 +53,8 @@ pub struct NoLineLimitApp {
     /// Browsers whose remote-debugging switch is on, and when that was last checked.
     own_scan: Vec<String>,
     own_scan_at: Option<std::time::Instant>,
+    /// Settings page last opened from the Home tab (shown with a Copy button).
+    own_opened_page: Option<String>,
 }
 
 impl NoLineLimitApp {
@@ -93,6 +95,7 @@ impl NoLineLimitApp {
             backup_filter: 0,
             own_scan: Vec::new(),
             own_scan_at: None,
+            own_opened_page: None,
         }
     }
 }
