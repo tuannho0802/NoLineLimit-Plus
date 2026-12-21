@@ -1,5 +1,5 @@
 (() => {
-  const NLL_BUILD = "c77ac5559866";
+  const NLL_BUILD = "00c01ad6e986";
   if (window.__TV_DRAW_PRO__) {
     const running = window.__TV_DRAW_PRO__;
     if (running.build !== NLL_BUILD) {
@@ -12813,7 +12813,7 @@ ${state.ticker} @ ${price}`).then((r) => {
       else above = true;
       return { x: p.x, y: above ? p.y - gap : p.y + gap, above };
     }
-    function clearLabelOfCandles(shape, i, pos, halfW, gap) {
+    function clearLabelOfCandles(shape, i, pos, halfW, gap, fontH) {
       if (shape.avoidCandles === false) return pos;
       try {
         const tv = frameTv || tvChart();
@@ -12826,22 +12826,37 @@ ${state.ticker} @ ${price}`).then((r) => {
         const bw = Math.abs(tv.ts.indexToCoordinate(idx + 1) - tv.ts.indexToCoordinate(idx)) || 6;
         const k = Math.min(60, Math.ceil((halfW + bw / 2) / bw));
         const cut = state.replay && state.replay.active ? state.replay.cutTime : null;
-        let y = pos.y;
+        const spans = [];
         for (let j = idx - k; j <= idx + k; j++) {
           if (j < first || j > last) continue;
           const v = bars.valueAt(j);
           if (!v) continue;
           if (cut != null && v[0] > cut) continue;
           const bx = tv.ts.indexToCoordinate(j);
-          if (!Number.isFinite(bx) || Math.abs(bx - pos.x) > halfW + bw / 2) continue;
-          if (pos.above) {
-            const yy = tv.ps.priceToCoordinate(v[2], tv.fv) - gap;
-            if (Number.isFinite(yy) && yy < y) y = yy;
-          } else {
-            const yy = tv.ps.priceToCoordinate(v[3], tv.fv) + gap;
-            if (Number.isFinite(yy) && yy > y) y = yy;
-          }
+          if (!Number.isFinite(bx) || Math.abs(bx - pos.x) > halfW + bw * 0.4) continue;
+          const yH = tv.ps.priceToCoordinate(v[2], tv.fv);
+          const yL = tv.ps.priceToCoordinate(v[3], tv.fv);
+          if (!Number.isFinite(yH) || !Number.isFinite(yL)) continue;
+          spans.push({ top: Math.min(yH, yL) - 1, bottom: Math.max(yH, yL) + 1 });
         }
+        const h = fontH || 16;
+        let y = pos.y;
+        for (let n = 0; n < 40; n++) {
+          const boxTop = pos.above ? y - h : y;
+          const boxBottom = pos.above ? y : y + h;
+          let hit = null;
+          for (const sp of spans) {
+            if (sp.bottom > boxTop && sp.top < boxBottom) {
+              if (!hit) hit = sp;
+              else if (pos.above ? sp.top < hit.top : sp.bottom > hit.bottom) hit = sp;
+            }
+          }
+          if (!hit) break;
+          y = pos.above ? hit.top - gap : hit.bottom + gap;
+        }
+        const maxY = chartRect.height || Infinity;
+        if (pos.above) y = Math.max(h, y);
+        else y = Math.min(maxY - h, y);
         return { x: pos.x, y, above: pos.above };
       } catch {
         return pos;
@@ -15363,7 +15378,7 @@ ${state.ticker} @ ${price}`).then((r) => {
             const lbl = labels[i];
             if (!lbl) continue;
             const halfW = ctx.measureText(lbl).width / 2 + 2;
-            const pos = clearLabelOfCandles(shape, i, elliottLabelPos(pts, i, gap), halfW, gap * 0.5);
+            const pos = clearLabelOfCandles(shape, i, elliottLabelPos(pts, i, gap), halfW, gap * 0.5, fontPx * 1.2);
             ctx.textBaseline = pos.above ? "bottom" : "top";
             ctx.fillText(lbl, pos.x, pos.y);
           }
@@ -15490,7 +15505,7 @@ ${state.ticker} @ ${price}`).then((r) => {
               const lbl = meta.labels[i];
               if (!lbl) continue;
               const halfW = ctx.measureText(lbl).width / 2 + 2;
-              const pos = clearLabelOfCandles(shape, i, elliottLabelPos(pts, i, 7), halfW, 4);
+              const pos = clearLabelOfCandles(shape, i, elliottLabelPos(pts, i, 7), halfW, 4, 14);
               ctx.textBaseline = pos.above ? "bottom" : "top";
               ctx.fillText(lbl, pos.x, pos.y);
             }

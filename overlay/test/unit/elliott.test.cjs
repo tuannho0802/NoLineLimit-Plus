@@ -80,12 +80,22 @@ t.test("Wave and pattern labels never sit on candles", () => {
   const wave = { tool: "elliott12345", color: "#2962ff", elliottDegree: "minor",
     pts: [P(2, close(2)), P(9, close(9)), P(18, close(18)), P(28, close(28)), P(37, close(37)), P(47, close(47))] };
   H.reset(); o.drawShape(wave, false, false);
-  for (const tx of H.get().texts) {
-    const i = Math.round(tx.p[0] / 10);
-    let hi = Infinity, lo = -Infinity;
-    for (let j = i - 1; j <= i + 1; j++) { hi = Math.min(hi, y(bar(j).h)); lo = Math.max(lo, y(bar(j).l)); }
-    t.ok(tx.p[1] <= hi - 1 || tx.p[1] >= lo + 1, `label ${tx.txt} clear of candles (y=${tx.p[1].toFixed(1)}, candles ${hi.toFixed(1)}..${lo.toFixed(1)})`);
-  }
+  // Label box (stub font: 7 px per character, 16 px * 1.2 tall) must not overlap any candle it spans.
+  const overlaps = (tx, above) => {
+    const halfW = String(tx.txt).length * 3.5 + 2;
+    const top = above ? tx.p[1] - 19.2 : tx.p[1], bottom = above ? tx.p[1] : tx.p[1] + 19.2;
+    for (let j = 0; j < 100; j++) {
+      if (Math.abs(j * 10 - tx.p[0]) > halfW + 3) continue;
+      if (y(bar(j).l) > top && y(bar(j).h) < bottom) return true;
+    }
+    return false;
+  };
+  const tx0 = H.get().texts;
+  tx0.forEach((tx, k) => {
+    const pp = wave.pts, i = k + 1;
+    const above = pp[i + 1] ? pp[i].y <= (pp[i - 1].y + pp[i + 1].y) / 2 : pp[i].y <= pp[i - 1].y;
+    t.ok(!overlaps(tx, above), `label ${tx.txt} does not overlap a candle`);
+  });
   H.reset(); o.drawShape({ ...wave, avoidCandles: false }, false, false);
   t.ok(H.get().texts.some((tx) => { const i = Math.round(tx.p[0] / 10); return tx.p[1] > y(bar(i).h) && tx.p[1] < y(bar(i).l); }), "option off: old placement");
   const abcd = { tool: "abcd", color: "#2962ff", pts: [P(5, close(5)), P(14, close(14)), P(24, close(24)), P(33, close(33))] };
@@ -96,6 +106,27 @@ t.test("Wave and pattern labels never sit on candles", () => {
     const i = Math.round(l.p[0] / 10);
     t.ok(l.p[1] <= y(bar(i).h) - 1 || l.p[1] >= y(bar(i).l) + 1, `pattern ${l.txt} clear of its candle`);
   }
+});
+
+t.test("Labels stay next to their points when the candles are elsewhere (the (ii)/(iv) bug)", () => {
+  const y = (p) => 600 - (p - 60) * 6;
+  const bar = (i) => 1.7e9 + i * 3600;
+  // Wave drawn ABOVE price (candles are 87..113, the wave is 135..160), minuette degree like the report.
+  const prices = [135, 160, 145, 158, 140, 159];
+  const idx = [10, 20, 28, 36, 44, 52];
+  const wave = { tool: "elliott12345", elliottDegree: "minuette", color: "#000",
+    pts: idx.map((i, k) => ({ x: i * 10, y: y(prices[k]), time: bar(i), price: prices[k] })) };
+  H.reset(); o.drawShape(wave, false, false);
+  const tx = H.get().texts;
+  t.eq(tx.map((x) => x.txt).join(" "), "(i) (ii) (iii) (iv) (v)", "all five labels drawn");
+  for (let k = 0; k < tx.length; k++) {
+    const p = wave.pts[k + 1];
+    t.ok(Math.abs(tx[k].p[1] - p.y) < 30, `${tx[k].txt} stays next to its point (dy=${(tx[k].p[1] - p.y).toFixed(1)})`);
+  }
+  // Same wave dropped onto the candles: labels move only as far as needed and stay on the chart.
+  const low = { ...wave, pts: wave.pts.map((p, k) => ({ ...p, y: y(prices[k] - 50), price: prices[k] - 50 })) };
+  H.reset(); o.drawShape(low, false, false);
+  for (const l of H.get().texts) t.ok(l.p[1] >= 0 && l.p[1] <= 600, `${l.txt} still inside the chart`);
 });
 
 t.test("Filled zones: drawn in two passes only when candles are under them", () => {
