@@ -470,6 +470,13 @@ fn append_err(last_err: &mut String, msg: String) {
 
 pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) -> Result<(), String> {
     let flag = format!("--remote-debugging-port={port}");
+    let flags = [
+        flag.as_str(),
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+    ];
+    let args_str = flags.join(" ");
     let custom = custom_tv_path.trim();
     let exe_opt = find_tradingview_exe();
     if restart {
@@ -486,16 +493,18 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
     let mut last_err = String::new();
 
     if !custom.is_empty() {
-        if Command::new(custom).arg(&flag).spawn().is_ok() {
+        if Command::new(custom).args(flags).spawn().is_ok() {
             return Ok(());
         }
-        if let Ok(out) = hidden_cmd("cmd").args(["/c", "start", "", custom, &flag]).output() {
+        let mut cmd_args = vec!["/c", "start", "", custom];
+        cmd_args.extend_from_slice(&flags);
+        if let Ok(out) = hidden_cmd("cmd").args(&cmd_args).output() {
             if out.status.success() {
                 return Ok(());
             }
         }
         let esc = custom.replace('\'', "''");
-        let ps_cmd = format!("Start-Process -FilePath '{esc}' -ArgumentList '{flag}'");
+        let ps_cmd = format!("Start-Process -FilePath '{esc}' -ArgumentList '{args_str}'");
         if let Ok(out) = hidden_cmd("powershell").args(["-NoProfile", "-Command", &ps_cmd]).output() {
             if out.status.success() {
                 return Ok(());
@@ -505,7 +514,7 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
     }
 
     if let Some(ref exe) = exe_opt {
-        if Command::new(exe).arg(&flag).spawn().is_ok() {
+        if Command::new(exe).args(flags).spawn().is_ok() {
             return Ok(());
         }
         append_err(&mut last_err, format!("Direct EXE failed: {}", exe.display()));
@@ -519,7 +528,7 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
         }
     });
     if let Some(aumid) = aumid_opt {
-        match activate_msix_app(&aumid, &flag) {
+        match activate_msix_app(&aumid, &args_str) {
             Ok(()) => return Ok(()),
             Err(e) => append_err(&mut last_err, e),
         }
@@ -531,7 +540,7 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
                 .map(|p| p.to_string_lossy().replace('\'', "''"))
                 .unwrap_or_else(|| "TradingView.exe".to_string());
             let invoke_cmd = format!(
-                "Invoke-CommandInDesktopPackage -PackageFamilyName '{safe_pkg}' -AppId '{safe_app}' -Command '{cmd_target}' -Args '{flag}'"
+                "Invoke-CommandInDesktopPackage -PackageFamilyName '{safe_pkg}' -AppId '{safe_app}' -Command '{cmd_target}' -Args '{args_str}'"
             );
             if let Ok(out) = hidden_cmd("powershell").args(["-NoProfile", "-Command", &invoke_cmd]).output() {
                 if out.status.success() {
@@ -549,7 +558,7 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
         let exe_str = exe.to_string_lossy();
         if !exe_str.contains("WindowsApps") {
             let exe_escaped = exe_str.replace('\'', "''");
-            let ps_cmd = format!("Start-Process -FilePath '{exe_escaped}' -ArgumentList '{flag}'");
+            let ps_cmd = format!("Start-Process -FilePath '{exe_escaped}' -ArgumentList '{args_str}'");
             if let Ok(out) = hidden_cmd("powershell").args(["-NoProfile", "-Command", &ps_cmd]).output() {
                 if out.status.success() {
                     return Ok(());
@@ -559,7 +568,7 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
         }
     }
 
-    if Command::new("TradingView.exe").arg(&flag).spawn().is_ok() {
+    if Command::new("TradingView.exe").args(flags).spawn().is_ok() {
         return Ok(());
     }
 

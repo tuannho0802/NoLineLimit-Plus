@@ -1764,7 +1764,6 @@ function dismissTvPopupsAndAds(force) {
   const now = performance.now();
   if (!force && now - lastAdScanAt < 1500) return;
   lastAdScanAt = now;
-  syncTvPaywallFlag(true);
   const nodes = document.querySelectorAll('[role="dialog"], [data-dialog-name], [data-name*="dialog" i], [data-role="toast-container"] > *, [class*="toast" i], [class*="promo" i], [class*="banner" i], [class*="adBadge" i], [class*="ad-badge" i]');
   for (const el of nodes) {
     if (el.closest("#tvd-root, [class*='tvd-'], [id^='tvd-']") || (el.id && el.id.startsWith("tvd-"))) continue;
@@ -2078,10 +2077,12 @@ let rafRunning = false;
 function frame() {
   if (!state.visible) {
     rafRunning = false;
-    renderOverlayNow();
+    try { renderOverlayNow(); } catch { frameTv = null; }
     return;
   }
-  if (!document.hidden) renderOverlayNow();
+  if (!document.hidden) {
+    try { renderOverlayNow(); } catch { frameTv = null; }
+  }
   requestAnimationFrame(frame);
 }
 function ensureRafLoop() {

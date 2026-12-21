@@ -179,6 +179,12 @@ pub fn is_tradingview_process_running() -> bool {
 
 pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) -> Result<(), String> {
     let flag = format!("--remote-debugging-port={port}");
+    let flags = [
+        flag.as_str(),
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+    ];
     let custom = custom_tv_path.trim();
 
     #[cfg(target_os = "macos")]
@@ -188,14 +194,18 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
             std::thread::sleep(Duration::from_millis(600));
         }
         if !custom.is_empty() {
-            if Command::new("open").args(["-a", custom, "--args", &flag]).spawn().is_ok() {
+            let mut open_args = vec!["-a", custom, "--args"];
+            open_args.extend_from_slice(&flags);
+            if Command::new("open").args(&open_args).spawn().is_ok() {
                 return Ok(());
             }
-            if Command::new(custom).arg(&flag).spawn().is_ok() {
+            if Command::new(custom).args(flags).spawn().is_ok() {
                 return Ok(());
             }
         }
-        if Command::new("open").args(["-a", "TradingView", "--args", &flag]).spawn().is_ok() {
+        let mut open_args = vec!["-a", "TradingView", "--args"];
+        open_args.extend_from_slice(&flags);
+        if Command::new("open").args(&open_args).spawn().is_ok() {
             return Ok(());
         }
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
@@ -203,7 +213,7 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
             PathBuf::from("/Applications/TradingView.app/Contents/MacOS/TradingView"),
             home.join("Applications/TradingView.app/Contents/MacOS/TradingView"),
         ] {
-            if bin.exists() && Command::new(&bin).arg(&flag).spawn().is_ok() {
+            if bin.exists() && Command::new(&bin).args(flags).spawn().is_ok() {
                 return Ok(());
             }
         }
@@ -218,20 +228,24 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
             }
             std::thread::sleep(Duration::from_millis(600));
         }
-        if !custom.is_empty() && Command::new(custom).arg(&flag).spawn().is_ok() {
+        if !custom.is_empty() && Command::new(custom).args(flags).spawn().is_ok() {
             return Ok(());
         }
-        if Command::new("tradingview").arg(&flag).spawn().is_ok() {
+        if Command::new("tradingview").args(flags).spawn().is_ok() {
             return Ok(());
         }
-        if Command::new("flatpak").args(["run", "com.tradingview.TradingView", &flag]).spawn().is_ok() {
+        let mut flatpak_args = vec!["run", "com.tradingview.TradingView"];
+        flatpak_args.extend_from_slice(&flags);
+        if Command::new("flatpak").args(&flatpak_args).spawn().is_ok() {
             return Ok(());
         }
-        if Command::new("snap").args(["run", "tradingview", &flag]).spawn().is_ok() {
+        let mut snap_args = vec!["run", "tradingview"];
+        snap_args.extend_from_slice(&flags);
+        if Command::new("snap").args(&snap_args).spawn().is_ok() {
             return Ok(());
         }
         for bin in ["/opt/TradingView/tradingview", "/usr/bin/tradingview"] {
-            if PathBuf::from(bin).exists() && Command::new(bin).arg(&flag).spawn().is_ok() {
+            if PathBuf::from(bin).exists() && Command::new(bin).args(flags).spawn().is_ok() {
                 return Ok(());
             }
         }
@@ -247,15 +261,19 @@ pub fn open_tradingview_web(url: &str, web_port: u16) -> Result<String, String> 
     let profile_dir = crate::config::app_data_dir().join("web_cdp_profile");
     let _ = std::fs::create_dir_all(&profile_dir);
     let profile_flag = format!("--user-data-dir={}", profile_dir.to_string_lossy());
+    let bg_flags = [
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+    ];
 
     #[cfg(target_os = "macos")]
     {
         for app in ["Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium"] {
-            if Command::new("open")
-                .args(["-na", app, "--args", &port_flag, &profile_flag, url])
-                .spawn()
-                .is_ok()
-            {
+            let mut args = vec!["-na", app, "--args", &port_flag, &profile_flag];
+            args.extend_from_slice(&bg_flags);
+            args.push(url);
+            if Command::new("open").args(&args).spawn().is_ok() {
                 return Ok(format!("Launched {app} with CDP on port {web_port}"));
             }
         }
@@ -269,11 +287,10 @@ pub fn open_tradingview_web(url: &str, web_port: u16) -> Result<String, String> 
     #[cfg(target_os = "linux")]
     {
         for bin in ["google-chrome", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"] {
-            if Command::new(bin)
-                .args([&port_flag, &profile_flag, url])
-                .spawn()
-                .is_ok()
-            {
+            let mut args = vec![port_flag.as_str(), profile_flag.as_str()];
+            args.extend_from_slice(&bg_flags);
+            args.push(url);
+            if Command::new(bin).args(&args).spawn().is_ok() {
                 return Ok(format!("Launched {bin} with CDP on port {web_port}"));
             }
         }
