@@ -81,6 +81,8 @@
     removeAll: "Remove all drawings",
     favoritesTitle: "Favorite tools",
     editFavorites: "Manage favorites",
+    favAddVariant: "Add to favourites",
+    favRemoveVariant: "Remove from favourites",
     grpLines: "LINES & CHANNELS",
     grpFibGann: "FIBONACCI & GANN",
     grpShapes: "SHAPES & BRUSH",

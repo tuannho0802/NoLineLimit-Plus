@@ -81,6 +81,8 @@
     removeAll: "Xóa tất cả nét vẽ",
     favoritesTitle: "Công cụ yêu thích",
     editFavorites: "Quản lý yêu thích",
+    favAddVariant: "Thêm vào yêu thích",
+    favRemoveVariant: "Bỏ khỏi yêu thích",
     grpLines: "ĐƯỜNG KẺ & KÊNH",
     grpFibGann: "FIBONACCI & GANN",
     grpShapes: "HÌNH HỌC & CỌ VẼ",

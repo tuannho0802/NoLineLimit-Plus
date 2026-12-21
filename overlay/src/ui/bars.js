@@ -545,25 +545,80 @@
     favBar.style.top = `${Math.min(r.bottom + 6, window.innerHeight - 44)}px`;
   }
 
+  // ---- Favourite variants ------------------------------------------------------------------
+  // A favourite is a tool id ("fibo") or a tool with a variant: "elliott12345::deg:minor" (Elliott
+  // degree) or "fibo::tpl:My levels" (a saved style template). Picking a variant selects the tool
+  // and applies the variant to every drawing made until another tool is picked.
+  const ELLIOTT_TOOL_IDS = ["elliott12345", "elliottabc", "elliottabcde", "elliottwxy", "elliottwxyxz"];
+  const FAV_DEGREES = ["primary", "intermediate", "minor", "minute", "minuette", "subminuette", "cycle", "supercycle", "micro"];
+
+  function parseFav(entry) {
+    const s = String(entry || "");
+    const k = s.indexOf("::");
+    if (k < 0) return { tid: s, variant: null };
+    return { tid: s.slice(0, k), variant: s.slice(k + 2) };
+  }
+
+  function favVariantLabel(tid, variant) {
+    if (!variant) return "";
+    if (variant.startsWith("deg:")) {
+      const labels = getElliottLabels(tid, variant.slice(4));
+      return labels[1] || variant.slice(4);
+    }
+    if (variant.startsWith("tpl:")) return variant.slice(4);
+    return variant;
+  }
+
+  function favVariantTitle(tid, variant) {
+    if (!variant) return trTool(tid);
+    if (variant.startsWith("deg:")) {
+      const k = "elliottDeg_" + variant.slice(4);
+      const name = tr(k);
+      return `${trTool(tid)} — ${name && name !== k ? name : variant.slice(4)}`;
+    }
+    return `${trTool(tid)} — ${variant.slice(4)}`;
+  }
+
+  function favIconHtml(tid, variant) {
+    const base = getToolIconSvg(tid);
+    if (!variant) return base;
+    const lbl = favVariantLabel(tid, variant);
+    const short = lbl.length > 5 ? lbl.slice(0, 4) + "…" : lbl;
+    return `<span style="position:relative;display:inline-flex;">${base}<span style="position:absolute;right:-6px;bottom:-5px;font:600 8px/1 sans-serif;padding:1px 2px;border-radius:3px;background:var(--tvd-accent,#2962ff);color:#fff;white-space:nowrap;">${escapeFavText(short)}</span></span>`;
+  }
+
+  function escapeFavText(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function pickFavorite(entry) {
+    const { tid, variant } = parseFav(entry);
+    selectTool(tid);
+    state.activeVariant = variant ? { tool: tid, variant } : null;
+    refreshFavBar();
+  }
+
   function refreshFavBar() {
     favBar.innerHTML = "";
     favBar.appendChild(favDrag);
     const favs = Array.isArray(state.config.favorites) ? state.config.favorites : [];
     let suppressFavClick = false;
-    for (const tid of favs) {
-      if (!isToolEnabled(tid)) continue;
+    for (const entry of favs) {
+      const { tid, variant } = parseFav(entry);
+      if (!TOOL_NAMES[tid] || !isToolEnabled(tid)) continue;
       const b = document.createElement("button");
       b.type = "button";
-      b.dataset.tid = tid;
-      b.className = "tvd-btn" + (state.tool === tid ? " active" : "");
-      b.title = trTool(tid);
-      b.innerHTML = getToolIconSvg(tid);
+      b.dataset.tid = entry;
+      const isActive = state.tool === tid && ((state.activeVariant && state.activeVariant.variant) || null) === variant;
+      b.className = "tvd-btn" + (isActive ? " active" : "");
+      b.title = favVariantTitle(tid, variant);
+      b.innerHTML = favIconHtml(tid, variant);
       b.onclick = () => {
         if (suppressFavClick) {
           suppressFavClick = false;
           return;
         }
-        selectTool(tid);
+        pickFavorite(entry);
       };
       b.addEventListener("mousedown", (e) => {
         if (e.button !== 0) return;
@@ -654,6 +709,7 @@
           row.appendChild(ico);
           row.appendChild(document.createTextNode(trTool(tid)));
           popover.appendChild(row);
+          appendVariantRows(tid, favs);
         }
       });
       positionPopover(addFavBtn);
@@ -661,6 +717,43 @@
     favBar.appendChild(addFavBtn);
     pillStarBtn.classList.toggle("active", favOpen);
     positionFavBar();
+  }
+
+  /** Sub-rows in the "+" menu: Elliott degrees and saved style templates of a tool. */
+  function appendVariantRows(tid, favs) {
+    const variants = [];
+    if (ELLIOTT_TOOL_IDS.includes(tid)) for (const d of FAV_DEGREES) variants.push(`deg:${d}`);
+    try {
+      const tpls = (typeof loadTemplates === "function" ? loadTemplates() : {})[tid] || {};
+      for (const name of Object.keys(tpls)) variants.push(`tpl:${name}`);
+    } catch {}
+    if (!variants.length) return;
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "display:flex;flex-wrap:wrap;gap:4px;padding:0 8px 6px 36px;";
+    for (const v of variants) {
+      const entry = `${tid}::${v}`;
+      const on = favs.includes(entry);
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "tvd-seg-btn" + (on ? " active" : "");
+      chip.style.cssText = "font-size:11px;padding:2px 6px;min-width:0;";
+      chip.textContent = favVariantLabel(tid, v);
+      chip.title = (on ? tr("favRemoveVariant") : tr("favAddVariant")) + ": " + favVariantTitle(tid, v);
+      chip.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const cur = (state.config.favorites || []).slice();
+        const i = cur.indexOf(entry);
+        if (i >= 0) cur.splice(i, 1);
+        else cur.push(entry);
+        state.config.favorites = cur;
+        saveConfig();
+        chip.classList.toggle("active", i < 0);
+        refreshFavBar();
+      };
+      wrap.appendChild(chip);
+    }
+    popover.appendChild(wrap);
   }
 
   pillStarBtn.onclick = (ev) => {

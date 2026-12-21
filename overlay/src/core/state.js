@@ -133,6 +133,8 @@
     drawingsHidden: false,
     magnet: false,
     tool: "cursor",
+    /** @type {{tool:string, variant:string}|null} Favourite variant in use (Elliott degree or template). */
+    activeVariant: null,
     config: loadConfig(),
     toolPresets: {},
     ticker: "DEFAULT",
@@ -294,6 +296,17 @@
       pts,
     });
     if (tool === "curve" || tool === "doublecurve") s.curveV2 = true;
+    // Favourite variant picked for this tool: an Elliott degree or a saved style template.
+    const av = state.activeVariant;
+    if (av && av.tool === tool && av.variant) {
+      if (av.variant.startsWith("deg:")) s.elliottDegree = av.variant.slice(4);
+      else if (av.variant.startsWith("tpl:") && typeof loadTemplates === "function") {
+        try {
+          const tpl = (loadTemplates()[tool] || {})[av.variant.slice(4)];
+          if (tpl && typeof applyTemplateProps === "function") applyTemplateProps(s, tpl);
+        } catch {}
+      }
+    }
     if (tool === "table" && !Array.isArray(s.cells)) {
       const rows = s.rowsCount || 3;
       const cols = s.colsCount || 3;

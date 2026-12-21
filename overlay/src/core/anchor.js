@@ -41,6 +41,34 @@
     return typeof t === "number" ? t : null;
   }
 
+  /** Time (seconds) of a loaded bar, or null. */
+  function barTimeAt(tv, bars, i) {
+    const v = bars.valueAt(i);
+    if (v && Number.isFinite(v[0])) return v[0];
+    return timeAtIndex(tv, i);
+  }
+
+  /**
+   * Index of the last loaded bar whose open time is <= t (binary search over the bars).
+   * TradingView's timePointToIndex only knows times that exist on the current timeframe, so a
+   * point made at 10:15 on M15 had no index on H1 and the drawing stayed at its old place.
+   */
+  function barIndexAtOrBefore(tv, t) {
+    const bars = tv.series.bars();
+    let lo = bars.firstIndex();
+    let hi = bars.lastIndex();
+    if (lo == null || hi == null || hi < lo) return null;
+    const tLo = barTimeAt(tv, bars, lo);
+    if (tLo === null || t < tLo) return null;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      const tm = barTimeAt(tv, bars, mid);
+      if (tm !== null && tm <= t) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+
   function clampTimeToBarIndex(tv, t) {
     const bars = tv.series.bars();
     const firstIdx = bars.firstIndex();
@@ -57,13 +85,9 @@
     if (lastT !== null && t >= lastT) {
       return { clamped: false, idx: lastIdx, t0: lastT, firstIdx, lastIdx, firstT, lastT, sec };
     }
-    let idx = tv.ts.timePointToIndex(t);
-    if (idx === null || idx === undefined) return null;
-    let t0 = timeAtIndex(tv, idx);
-    if (t0 !== null && t0 > t) {
-      idx -= 1;
-      t0 = timeAtIndex(tv, idx);
-    }
+    const idx = barIndexAtOrBefore(tv, t);
+    if (idx === null) return null;
+    const t0 = barTimeAt(tv, bars, idx);
     return { clamped: false, idx, t0, firstIdx, lastIdx, firstT, lastT, sec };
   }
 
@@ -167,10 +191,26 @@
     return null;
   }
 
+  /** True when two prices are the same quote (values from different timeframes are identical). */
+  function samePrice(a, b) {
+    return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= Math.max(1e-9, Math.abs(b) * 1e-7);
+  }
+
+  /**
+   * Point made on a HIGHER timeframe, shown on a lower one: the lower-timeframe bar that made
+   * that high / low / open / close. First an exact price match (robust to sessions that start
+   * before the higher bar's time, e.g. forex days opening at 17:00 New York), searched inside the
+   * higher bar and then half a bar around it; otherwise the bar whose range is closest.
+   */
   function resolveChildBarIndex(tv, pt, info) {
-    const cacheKey = `${info.sec}|${pt.time}|${pt.price}|${pt.tf}|${pt.anchor || ""}|${info.firstIdx}|${info.lastIdx}`;
+    const cacheKey = `${info.sec}|${pt.time}|${pt.price}|${pt.tf}|${pt.anchor || ""}|${info.firstIdx}|${info.lastIdx}|${info.lastT}`;
     const cached = childBarCache.get(pt);
     if (cached && cached.key === cacheKey) return cached.idx;
+    const exact = findExactChildBar(tv, pt, info);
+    if (exact !== null) {
+      childBarCache.set(pt, { key: cacheKey, idx: exact });
+      return exact;
+    }
 
     let startIdx = info.idx;
     const tStart = timeAtIndex(tv, startIdx);
@@ -242,6 +282,59 @@
     return bestIdx;
   }
 
+  function findExactChildBar(tv, pt, info) {
+    if (!pt.anchor || !Number.isFinite(pt.price)) return null;
+    const field = { o: 1, h: 2, l: 3, c: 4 }[pt.anchor];
+    if (!field) return null;
+    const bars = tv.series.bars();
+    const scan = (from, to) => {
+      const i0 = barIndexAtOrBefore(tv, from);
+      let start = i0 === null ? info.firstIdx : i0;
+      const t0 = barTimeAt(tv, bars, start);
+      if (t0 !== null && t0 < from) start += 1;
+      const hits = [];
+      for (let i = start; i <= info.lastIdx; i++) {
+        const t = barTimeAt(tv, bars, i);
+        if (t === null || t >= to) break;
+        const bar = bars.valueAt(i);
+        if (bar && samePrice(bar[field], pt.price)) hits.push({ i, t });
+      }
+      return hits;
+    };
+    const inBar = scan(pt.time, pt.time + pt.tf);
+    const pick = (hits) => {
+      if (!hits.length) return null;
+      // Open → first, close → last, high/low → the first time it was reached.
+      return pt.anchor === "c" ? hits[hits.length - 1].i : hits[0].i;
+    };
+    if (inBar.length) return pick(inBar);
+    const around = scan(pt.time - pt.tf / 2, pt.time + pt.tf * 1.5);
+    if (!around.length) return null;
+    // Nearest to the higher bar.
+    around.sort((a, b) => Math.abs(a.t - pt.time) - Math.abs(b.t - pt.time));
+    return around[0].i;
+  }
+
+  /**
+   * Point made on a LOWER timeframe, shown on a higher one: the bar that contains its time.
+   * Exception: daily/weekly bars are stamped with a date while their session may open the evening
+   * before (forex and gold open at 17:00 New York). A high/low/open/close made in that evening
+   * belongs to the NEXT bar; it is recognised by the next bar having exactly that price.
+   */
+  function resolveParentBarIndex(tv, pt, info) {
+    const bars = tv.series.bars();
+    const idx = info.idx;
+    const f = { o: 1, h: 2, l: 3, c: 4 }[pt.anchor || ""];
+    if (!f || !Number.isFinite(pt.price) || idx >= info.lastIdx) return idx;
+    const next = barTimeAt(tv, bars, idx + 1);
+    if (next === null || next - pt.time > Math.min(info.sec / 2, 12 * 3600)) return idx;
+    const cur = bars.valueAt(idx);
+    const nxt = bars.valueAt(idx + 1);
+    if (cur && samePrice(cur[f], pt.price)) return idx;
+    if (nxt && samePrice(nxt[f], pt.price)) return idx + 1;
+    return idx;
+  }
+
   function toChartPt(sx, sy, opts) {
     const tv = frameTv || tvChart();
     if (!tv) return { time: null, price: null };
@@ -264,12 +357,18 @@
   function toScreenPt(pt, opts) {
     const tv = frameTv || tvChart();
     const subBar = Boolean(opts && typeof opts === "object" && opts.subBar);
+    let res = "";
+    if (tv) {
+      try { res = String(tv.c.resolution()); } catch {}
+    }
     if (tv && pt.time != null && pt.price != null) {
       let x;
       if (!subBar && pt.tf) {
         const info = clampTimeToBarIndex(tv, pt.time);
         if (info && !info.clamped && info.sec < pt.tf) {
           x = tv.ts.indexToCoordinate(resolveChildBarIndex(tv, pt, info));
+        } else if (info && !info.clamped && info.sec > pt.tf) {
+          x = tv.ts.indexToCoordinate(resolveParentBarIndex(tv, pt, info));
         } else {
           x = timeToX(tv, pt.time, false);
         }
@@ -278,12 +377,15 @@
       }
       const y = tv.ps.priceToCoordinate(pt.price, tv.fv);
       if (Number.isFinite(x) && Number.isFinite(y)) {
-        const p = { x, y };
+        const p = { x, y, res };
         lastScreenCache.set(pt, p);
-        return p;
+        return { x, y };
       }
     }
-    return lastScreenCache.get(pt) || { x: -99999, y: -99999 };
+    // While a new timeframe is loading, never fall back to a position from another timeframe.
+    const last = lastScreenCache.get(pt);
+    if (last && (!res || last.res === res)) return { x: last.x, y: last.y };
+    return { x: -99999, y: -99999 };
   }
 
   function toShapeScreenPts(shape) {
@@ -354,6 +456,11 @@
 
   function mapTvApiNameToTool(name) {
     const n = String(name || "").toLowerCase();
+    if (n.includes("elliott_impulse")) return "elliott12345";
+    if (n.includes("elliott_correction")) return "elliottabc";
+    if (n.includes("elliott_triangle")) return "elliottabcde";
+    if (n.includes("elliott_double")) return "elliottwxy";
+    if (n.includes("elliott_triple")) return "elliottwxyxz";
     if (n.includes("info_line")) return "infoline";
     if (n.includes("trend_angle")) return "trendangle";
     if (n.includes("horizontal_ray") || n.includes("horz_ray")) return "hray";
@@ -392,11 +499,6 @@
     if (n.includes("abcd")) return "abcd";
     if (n.includes("head_and_shoulders")) return "headshoulders";
     if (n.includes("three_drives")) return "threedrives";
-    if (n.includes("elliott_impulse")) return "elliott12345";
-    if (n.includes("elliott_correction")) return "elliottabc";
-    if (n.includes("elliott_triangle")) return "elliottabcde";
-    if (n.includes("elliott_double")) return "elliottwxy";
-    if (n.includes("elliott_triple")) return "elliottwxyxz";
     if (n.includes("sector")) return "sector";
     if (n.includes("anchored_vwap")) return "anchoredvwap";
     if (n.includes("bars_pattern")) return "barspattern";

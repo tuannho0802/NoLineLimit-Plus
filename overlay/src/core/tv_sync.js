@@ -728,6 +728,12 @@
   function mapTvToolId(raw) {
     const s = String(raw || "").toLowerCase().replace(/[^a-z0-9]/g, "");
     if (!s) return null;
+    // Elliott first: their labels contain "abcde", "triangle", "wave"... that other tools match.
+    if (s.includes("elliottimpulse")) return "elliott12345";
+    if (s.includes("elliottcorrection")) return "elliottabc";
+    if (s.includes("elliotttriangle")) return "elliottabcde";
+    if (s.includes("elliottdouble")) return "elliottwxy";
+    if (s.includes("elliotttriple")) return "elliottwxyxz";
     if (s.includes("infoline")) return "infoline";
     if (s.includes("trendangle")) return "trendangle";
     if (s.includes("horzray") || s.includes("horizontalray")) return "hray";
@@ -768,11 +774,6 @@
     if (s.includes("abcd")) return "abcd";
     if (s.includes("headandshoulders")) return "headshoulders";
     if (s.includes("threedrives") || s.includes("threedrivers") || s.includes("3divers")) return "threedrives";
-    if (s.includes("elliottimpulse")) return "elliott12345";
-    if (s.includes("elliottcorrection")) return "elliottabc";
-    if (s.includes("elliotttriangle")) return "elliottabcde";
-    if (s.includes("elliottdouble")) return "elliottwxy";
-    if (s.includes("elliotttriple")) return "elliottwxyxz";
     if (s.includes("sector")) return "sector";
     if (s.includes("anchoredvwap")) return "anchoredvwap";
     if (s.includes("barspattern")) return "barspattern";
@@ -837,7 +838,9 @@
       }
     } catch {}
     if (!found.length) return false;
-    state.config.favorites = found;
+    // Variants (a tool with a degree or a saved template) are ours: keep them after the synced tools.
+    const variants = (state.config.favorites || []).filter((f) => String(f).includes("::"));
+    state.config.favorites = found.concat(variants.filter((v) => !found.includes(v)));
     saveConfig();
     return true;
   }

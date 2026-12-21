@@ -1,5 +1,5 @@
 (() => {
-  const NLL_BUILD = "d03a52732225";
+  const NLL_BUILD = "fe846e55c881";
   if (window.__TV_DRAW_PRO__) {
     const running = window.__TV_DRAW_PRO__;
     if (running.build !== NLL_BUILD) {
@@ -26,7 +26,7 @@
   }
   function startOverlay() {
     if (window.__TV_DRAW_PRO__) return;
-    const NLL_VERSION = "v1.0.4";
+    const NLL_VERSION = "v1.0.5";
     const STORAGE_KEY = "tv_draw_pro_v1";
     const UI_STORAGE_KEY = "tv_draw_ui_v1";
     const CONFIG_STORAGE_KEY = "tv_draw_cfg_v1";
@@ -150,6 +150,8 @@
       drawingsHidden: false,
       magnet: false,
       tool: "cursor",
+      /** @type {{tool:string, variant:string}|null} Favourite variant in use (Elliott degree or template). */
+      activeVariant: null,
       config: loadConfig(),
       toolPresets: {},
       ticker: "DEFAULT",
@@ -303,6 +305,17 @@
         pts
       });
       if (tool === "curve" || tool === "doublecurve") s.curveV2 = true;
+      const av = state.activeVariant;
+      if (av && av.tool === tool && av.variant) {
+        if (av.variant.startsWith("deg:")) s.elliottDegree = av.variant.slice(4);
+        else if (av.variant.startsWith("tpl:") && typeof loadTemplates === "function") {
+          try {
+            const tpl = (loadTemplates()[tool] || {})[av.variant.slice(4)];
+            if (tpl && typeof applyTemplateProps === "function") applyTemplateProps(s, tpl);
+          } catch {
+          }
+        }
+      }
       if (tool === "table" && !Array.isArray(s.cells)) {
         const rows = s.rowsCount || 3;
         const cols = s.colsCount || 3;
@@ -1284,6 +1297,11 @@
     function mapTvToolId(raw) {
       const s = String(raw || "").toLowerCase().replace(/[^a-z0-9]/g, "");
       if (!s) return null;
+      if (s.includes("elliottimpulse")) return "elliott12345";
+      if (s.includes("elliottcorrection")) return "elliottabc";
+      if (s.includes("elliotttriangle")) return "elliottabcde";
+      if (s.includes("elliottdouble")) return "elliottwxy";
+      if (s.includes("elliotttriple")) return "elliottwxyxz";
       if (s.includes("infoline")) return "infoline";
       if (s.includes("trendangle")) return "trendangle";
       if (s.includes("horzray") || s.includes("horizontalray")) return "hray";
@@ -1324,11 +1342,6 @@
       if (s.includes("abcd")) return "abcd";
       if (s.includes("headandshoulders")) return "headshoulders";
       if (s.includes("threedrives") || s.includes("threedrivers") || s.includes("3divers")) return "threedrives";
-      if (s.includes("elliottimpulse")) return "elliott12345";
-      if (s.includes("elliottcorrection")) return "elliottabc";
-      if (s.includes("elliotttriangle")) return "elliottabcde";
-      if (s.includes("elliottdouble")) return "elliottwxy";
-      if (s.includes("elliotttriple")) return "elliottwxyxz";
       if (s.includes("sector")) return "sector";
       if (s.includes("anchoredvwap")) return "anchoredvwap";
       if (s.includes("barspattern")) return "barspattern";
@@ -1394,7 +1407,8 @@
       } catch {
       }
       if (!found.length) return false;
-      state.config.favorites = found;
+      const variants = (state.config.favorites || []).filter((f) => String(f).includes("::"));
+      state.config.favorites = found.concat(variants.filter((v) => !found.includes(v)));
       saveConfig();
       return true;
     }
@@ -1784,6 +1798,8 @@ ${state.ticker} @ ${price}`).then((r) => {
       removeAll: "Remove all drawings",
       favoritesTitle: "Favorite tools",
       editFavorites: "Manage favorites",
+      favAddVariant: "Add to favourites",
+      favRemoveVariant: "Remove from favourites",
       grpLines: "LINES & CHANNELS",
       grpFibGann: "FIBONACCI & GANN",
       grpShapes: "SHAPES & BRUSH",
@@ -2284,6 +2300,8 @@ ${state.ticker} @ ${price}`).then((r) => {
       removeAll: "Xóa tất cả nét vẽ",
       favoritesTitle: "Công cụ yêu thích",
       editFavorites: "Quản lý yêu thích",
+      favAddVariant: "Thêm vào yêu thích",
+      favRemoveVariant: "Bỏ khỏi yêu thích",
       grpLines: "ĐƯỜNG KẺ & KÊNH",
       grpFibGann: "FIBONACCI & GANN",
       grpShapes: "HÌNH HỌC & CỌ VẼ",
@@ -3405,6 +3423,26 @@ ${state.ticker} @ ${price}`).then((r) => {
       const t = tv.ts.indexToTimePoint(idx);
       return typeof t === "number" ? t : null;
     }
+    function barTimeAt(tv, bars, i) {
+      const v = bars.valueAt(i);
+      if (v && Number.isFinite(v[0])) return v[0];
+      return timeAtIndex(tv, i);
+    }
+    function barIndexAtOrBefore(tv, t) {
+      const bars = tv.series.bars();
+      let lo = bars.firstIndex();
+      let hi = bars.lastIndex();
+      if (lo == null || hi == null || hi < lo) return null;
+      const tLo = barTimeAt(tv, bars, lo);
+      if (tLo === null || t < tLo) return null;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        const tm = barTimeAt(tv, bars, mid);
+        if (tm !== null && tm <= t) lo = mid;
+        else hi = mid - 1;
+      }
+      return lo;
+    }
     function clampTimeToBarIndex(tv, t) {
       const bars = tv.series.bars();
       const firstIdx = bars.firstIndex();
@@ -3421,13 +3459,9 @@ ${state.ticker} @ ${price}`).then((r) => {
       if (lastT !== null && t >= lastT) {
         return { clamped: false, idx: lastIdx, t0: lastT, firstIdx, lastIdx, firstT, lastT, sec };
       }
-      let idx = tv.ts.timePointToIndex(t);
-      if (idx === null || idx === void 0) return null;
-      let t0 = timeAtIndex(tv, idx);
-      if (t0 !== null && t0 > t) {
-        idx -= 1;
-        t0 = timeAtIndex(tv, idx);
-      }
+      const idx = barIndexAtOrBefore(tv, t);
+      if (idx === null) return null;
+      const t0 = barTimeAt(tv, bars, idx);
       return { clamped: false, idx, t0, firstIdx, lastIdx, firstT, lastT, sec };
     }
     function timeToX(tv, t, subBar = false) {
@@ -3524,10 +3558,18 @@ ${state.ticker} @ ${price}`).then((r) => {
       if (dClose <= eps) return "c";
       return null;
     }
+    function samePrice(a, b) {
+      return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= Math.max(1e-9, Math.abs(b) * 1e-7);
+    }
     function resolveChildBarIndex(tv, pt, info) {
-      const cacheKey = `${info.sec}|${pt.time}|${pt.price}|${pt.tf}|${pt.anchor || ""}|${info.firstIdx}|${info.lastIdx}`;
+      const cacheKey = `${info.sec}|${pt.time}|${pt.price}|${pt.tf}|${pt.anchor || ""}|${info.firstIdx}|${info.lastIdx}|${info.lastT}`;
       const cached = childBarCache.get(pt);
       if (cached && cached.key === cacheKey) return cached.idx;
+      const exact = findExactChildBar(tv, pt, info);
+      if (exact !== null) {
+        childBarCache.set(pt, { key: cacheKey, idx: exact });
+        return exact;
+      }
       let startIdx = info.idx;
       const tStart = timeAtIndex(tv, startIdx);
       if (tStart !== null && tStart < pt.time) startIdx += 1;
@@ -3595,6 +3637,49 @@ ${state.ticker} @ ${price}`).then((r) => {
       childBarCache.set(pt, { key: cacheKey, idx: bestIdx });
       return bestIdx;
     }
+    function findExactChildBar(tv, pt, info) {
+      if (!pt.anchor || !Number.isFinite(pt.price)) return null;
+      const field = { o: 1, h: 2, l: 3, c: 4 }[pt.anchor];
+      if (!field) return null;
+      const bars = tv.series.bars();
+      const scan = (from, to) => {
+        const i0 = barIndexAtOrBefore(tv, from);
+        let start = i0 === null ? info.firstIdx : i0;
+        const t0 = barTimeAt(tv, bars, start);
+        if (t0 !== null && t0 < from) start += 1;
+        const hits = [];
+        for (let i = start; i <= info.lastIdx; i++) {
+          const t = barTimeAt(tv, bars, i);
+          if (t === null || t >= to) break;
+          const bar = bars.valueAt(i);
+          if (bar && samePrice(bar[field], pt.price)) hits.push({ i, t });
+        }
+        return hits;
+      };
+      const inBar = scan(pt.time, pt.time + pt.tf);
+      const pick = (hits) => {
+        if (!hits.length) return null;
+        return pt.anchor === "c" ? hits[hits.length - 1].i : hits[0].i;
+      };
+      if (inBar.length) return pick(inBar);
+      const around = scan(pt.time - pt.tf / 2, pt.time + pt.tf * 1.5);
+      if (!around.length) return null;
+      around.sort((a, b) => Math.abs(a.t - pt.time) - Math.abs(b.t - pt.time));
+      return around[0].i;
+    }
+    function resolveParentBarIndex(tv, pt, info) {
+      const bars = tv.series.bars();
+      const idx = info.idx;
+      const f = { o: 1, h: 2, l: 3, c: 4 }[pt.anchor || ""];
+      if (!f || !Number.isFinite(pt.price) || idx >= info.lastIdx) return idx;
+      const next = barTimeAt(tv, bars, idx + 1);
+      if (next === null || next - pt.time > Math.min(info.sec / 2, 12 * 3600)) return idx;
+      const cur = bars.valueAt(idx);
+      const nxt = bars.valueAt(idx + 1);
+      if (cur && samePrice(cur[f], pt.price)) return idx;
+      if (nxt && samePrice(nxt[f], pt.price)) return idx + 1;
+      return idx;
+    }
     function toChartPt(sx, sy, opts) {
       const tv = frameTv || tvChart();
       if (!tv) return { time: null, price: null };
@@ -3616,12 +3701,21 @@ ${state.ticker} @ ${price}`).then((r) => {
     function toScreenPt(pt, opts) {
       const tv = frameTv || tvChart();
       const subBar = Boolean(opts && typeof opts === "object" && opts.subBar);
+      let res = "";
+      if (tv) {
+        try {
+          res = String(tv.c.resolution());
+        } catch {
+        }
+      }
       if (tv && pt.time != null && pt.price != null) {
         let x;
         if (!subBar && pt.tf) {
           const info = clampTimeToBarIndex(tv, pt.time);
           if (info && !info.clamped && info.sec < pt.tf) {
             x = tv.ts.indexToCoordinate(resolveChildBarIndex(tv, pt, info));
+          } else if (info && !info.clamped && info.sec > pt.tf) {
+            x = tv.ts.indexToCoordinate(resolveParentBarIndex(tv, pt, info));
           } else {
             x = timeToX(tv, pt.time, false);
           }
@@ -3630,12 +3724,14 @@ ${state.ticker} @ ${price}`).then((r) => {
         }
         const y = tv.ps.priceToCoordinate(pt.price, tv.fv);
         if (Number.isFinite(x) && Number.isFinite(y)) {
-          const p = { x, y };
+          const p = { x, y, res };
           lastScreenCache.set(pt, p);
-          return p;
+          return { x, y };
         }
       }
-      return lastScreenCache.get(pt) || { x: -99999, y: -99999 };
+      const last = lastScreenCache.get(pt);
+      if (last && (!res || last.res === res)) return { x: last.x, y: last.y };
+      return { x: -99999, y: -99999 };
     }
     function toShapeScreenPts(shape) {
       const subBar = Boolean(shape && (shape.tool === "brush" || shape.tool === "highlighter"));
@@ -3700,6 +3796,11 @@ ${state.ticker} @ ${price}`).then((r) => {
     }
     function mapTvApiNameToTool(name) {
       const n = String(name || "").toLowerCase();
+      if (n.includes("elliott_impulse")) return "elliott12345";
+      if (n.includes("elliott_correction")) return "elliottabc";
+      if (n.includes("elliott_triangle")) return "elliottabcde";
+      if (n.includes("elliott_double")) return "elliottwxy";
+      if (n.includes("elliott_triple")) return "elliottwxyxz";
       if (n.includes("info_line")) return "infoline";
       if (n.includes("trend_angle")) return "trendangle";
       if (n.includes("horizontal_ray") || n.includes("horz_ray")) return "hray";
@@ -3738,11 +3839,6 @@ ${state.ticker} @ ${price}`).then((r) => {
       if (n.includes("abcd")) return "abcd";
       if (n.includes("head_and_shoulders")) return "headshoulders";
       if (n.includes("three_drives")) return "threedrives";
-      if (n.includes("elliott_impulse")) return "elliott12345";
-      if (n.includes("elliott_correction")) return "elliottabc";
-      if (n.includes("elliott_triangle")) return "elliottabcde";
-      if (n.includes("elliott_double")) return "elliottwxy";
-      if (n.includes("elliott_triple")) return "elliottwxyxz";
       if (n.includes("sector")) return "sector";
       if (n.includes("anchored_vwap")) return "anchoredvwap";
       if (n.includes("bars_pattern")) return "barspattern";
@@ -5656,11 +5752,11 @@ ${state.ticker} @ ${price}`).then((r) => {
         abcd: [['[data-name*="ABCD" i] svg', '[aria-label*="ABCD" i] svg'], `<polyline points="6 19 11 8 16 17 22 6"/>`],
         headshoulders: [['[data-name*="HeadAndShoulders" i] svg', '[aria-label*="Head and shoulders" i] svg'], `<polyline points="4 19 8 12 11 16 14 6 17 16 20 12 24 19"/>`],
         threedrives: [['[data-name*="ThreeDrives" i] svg', '[aria-label*="Three drives" i] svg'], `<polyline points="4 18 8 12 11 16 14 9 17 14 20 6 24 12"/>`],
-        elliott12345: [['[data-name*="ElliottImpulse" i] svg', '[aria-label*="Elliott impulse" i] svg'], `<polyline points="4 20 8 11 11 15 16 6 19 11 24 4"/>`],
-        elliottabc: [['[data-name*="ElliottCorrection" i] svg', '[aria-label*="Elliott correction" i] svg'], `<polyline points="6 8 12 18 17 11 22 21"/>`],
-        elliottabcde: [['[data-name*="ElliottTriangle" i] svg', '[aria-label*="Elliott triangle" i] svg'], `<polyline points="5 8 10 20 14 10 18 18 22 12 24 15"/>`],
-        elliottwxy: [['[data-name*="ElliottDouble" i] svg', '[aria-label*="Elliott double" i] svg'], `<polyline points="6 9 12 18 17 11 22 20"/>`],
-        elliottwxyxz: [['[data-name*="ElliottTriple" i] svg', '[aria-label*="Elliott triple" i] svg'], `<polyline points="4 10 8 18 12 12 16 19 20 13 24 20"/>`],
+        elliott12345: [['[data-name*="ElliottImpulse" i] svg', '[aria-label*="Elliott impulse" i] svg'], `<polyline points="4 23 8 15 11 19 15 12 18 16 24 10"/><text x="8" y="7.5" font-size="7" font-weight="600" fill="currentColor" stroke="none" text-anchor="middle" font-family="sans-serif">1</text><text x="20" y="7.5" font-size="7" font-weight="600" fill="currentColor" stroke="none" text-anchor="middle" font-family="sans-serif">5</text>`],
+        elliottabc: [['[data-name*="ElliottCorrection" i] svg', '[aria-label*="Elliott correction" i] svg'], `<polyline points="5 12 11 22 16 16 23 24"/><text x="8" y="7.5" font-size="7" font-weight="600" fill="currentColor" stroke="none" text-anchor="middle" font-family="sans-serif">A</text><text x="20" y="7.5" font-size="7" font-weight="600" fill="currentColor" stroke="none" text-anchor="middle" font-family="sans-serif">C</text>`],
+        elliottabcde: [['[data-name*="ElliottTriangle" i] svg', '[aria-label*="Elliott triangle" i] svg'], `<polyline points="4 11 8 22 12 14 16 21 20 16 24 19"/><text x="8" y="7.5" font-size="7" font-weight="600" fill="currentColor" stroke="none" text-anchor="middle" font-family="sans-serif">A</text><text x="20" y="7.5" font-size="7" font-weight="600" fill="currentColor" stroke="none" text-anchor="middle" font-family="sans-serif">E</text>`],
+        elliottwxy: [['[data-name*="ElliottDouble" i] svg', '[aria-label*="Elliott double" i] svg'], `<polyline points="5 12 11 22 16 16 23 24"/><text x="8" y="7.5" font-size="7" font-weight="600" fill="currentColor" stroke="none" text-anchor="middle" font-family="sans-serif">W</text><text x="20" y="7.5" font-size="7" font-weight="600" fill="currentColor" stroke="none" text-anchor="middle" font-family="sans-serif">Y</text>`],
+        elliottwxyxz: [['[data-name*="ElliottTriple" i] svg', '[aria-label*="Elliott triple" i] svg'], `<polyline points="4 11 8 22 12 15 16 23 20 17 24 24"/><text x="8" y="7.5" font-size="7" font-weight="600" fill="currentColor" stroke="none" text-anchor="middle" font-family="sans-serif">W</text><text x="20" y="7.5" font-size="7" font-weight="600" fill="currentColor" stroke="none" text-anchor="middle" font-family="sans-serif">Z</text>`],
         anchoredvwap: [['[data-name*="AnchoredVWAP" i] svg', '[aria-label*="Anchored VWAP" i] svg'], `<path d="M5 17c4-4 7-1 11-5s4-3 7-6"/><circle cx="5" cy="17" r="1.8"/>`],
         barspattern: [['[data-name*="BarsPattern" i] svg', '[aria-label*="Bars pattern" i] svg'], `<line x1="8" y1="8" x2="8" y2="20"/><line x1="14" y1="6" x2="14" y2="18"/><line x1="20" y1="10" x2="20" y2="22"/>`],
         ghostfeed: [['[data-name*="GhostFeed" i] svg', '[aria-label*="Ghost feed" i] svg'], `<line x1="8" y1="10" x2="8" y2="20" stroke-dasharray="2 2"/><line x1="14" y1="7" x2="14" y2="17" stroke-dasharray="2 2"/><line x1="20" y1="11" x2="20" y2="21" stroke-dasharray="2 2"/>`],
@@ -6404,25 +6500,69 @@ ${state.ticker} @ ${price}`).then((r) => {
       favBar.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 320))}px`;
       favBar.style.top = `${Math.min(r.bottom + 6, window.innerHeight - 44)}px`;
     }
+    const ELLIOTT_TOOL_IDS = ["elliott12345", "elliottabc", "elliottabcde", "elliottwxy", "elliottwxyxz"];
+    const FAV_DEGREES = ["primary", "intermediate", "minor", "minute", "minuette", "subminuette", "cycle", "supercycle", "micro"];
+    function parseFav(entry) {
+      const s = String(entry || "");
+      const k = s.indexOf("::");
+      if (k < 0) return { tid: s, variant: null };
+      return { tid: s.slice(0, k), variant: s.slice(k + 2) };
+    }
+    function favVariantLabel(tid, variant) {
+      if (!variant) return "";
+      if (variant.startsWith("deg:")) {
+        const labels = getElliottLabels(tid, variant.slice(4));
+        return labels[1] || variant.slice(4);
+      }
+      if (variant.startsWith("tpl:")) return variant.slice(4);
+      return variant;
+    }
+    function favVariantTitle(tid, variant) {
+      if (!variant) return trTool(tid);
+      if (variant.startsWith("deg:")) {
+        const k = "elliottDeg_" + variant.slice(4);
+        const name = tr(k);
+        return `${trTool(tid)} — ${name && name !== k ? name : variant.slice(4)}`;
+      }
+      return `${trTool(tid)} — ${variant.slice(4)}`;
+    }
+    function favIconHtml(tid, variant) {
+      const base = getToolIconSvg(tid);
+      if (!variant) return base;
+      const lbl = favVariantLabel(tid, variant);
+      const short = lbl.length > 5 ? lbl.slice(0, 4) + "…" : lbl;
+      return `<span style="position:relative;display:inline-flex;">${base}<span style="position:absolute;right:-6px;bottom:-5px;font:600 8px/1 sans-serif;padding:1px 2px;border-radius:3px;background:var(--tvd-accent,#2962ff);color:#fff;white-space:nowrap;">${escapeFavText(short)}</span></span>`;
+    }
+    function escapeFavText(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    }
+    function pickFavorite(entry) {
+      const { tid, variant } = parseFav(entry);
+      selectTool(tid);
+      state.activeVariant = variant ? { tool: tid, variant } : null;
+      refreshFavBar();
+    }
     function refreshFavBar() {
       favBar.innerHTML = "";
       favBar.appendChild(favDrag);
       const favs = Array.isArray(state.config.favorites) ? state.config.favorites : [];
       let suppressFavClick = false;
-      for (const tid of favs) {
-        if (!isToolEnabled(tid)) continue;
+      for (const entry of favs) {
+        const { tid, variant } = parseFav(entry);
+        if (!TOOL_NAMES[tid] || !isToolEnabled(tid)) continue;
         const b = document.createElement("button");
         b.type = "button";
-        b.dataset.tid = tid;
-        b.className = "tvd-btn" + (state.tool === tid ? " active" : "");
-        b.title = trTool(tid);
-        b.innerHTML = getToolIconSvg(tid);
+        b.dataset.tid = entry;
+        const isActive = state.tool === tid && (state.activeVariant && state.activeVariant.variant || null) === variant;
+        b.className = "tvd-btn" + (isActive ? " active" : "");
+        b.title = favVariantTitle(tid, variant);
+        b.innerHTML = favIconHtml(tid, variant);
         b.onclick = () => {
           if (suppressFavClick) {
             suppressFavClick = false;
             return;
           }
-          selectTool(tid);
+          pickFavorite(entry);
         };
         b.addEventListener("mousedown", (e) => {
           if (e.button !== 0) return;
@@ -6516,6 +6656,7 @@ ${state.ticker} @ ${price}`).then((r) => {
             row2.appendChild(ico);
             row2.appendChild(document.createTextNode(trTool(tid)));
             popover.appendChild(row2);
+            appendVariantRows(tid, favs);
           }
         });
         positionPopover(addFavBtn);
@@ -6523,6 +6664,42 @@ ${state.ticker} @ ${price}`).then((r) => {
       favBar.appendChild(addFavBtn);
       pillStarBtn.classList.toggle("active", favOpen);
       positionFavBar();
+    }
+    function appendVariantRows(tid, favs) {
+      const variants = [];
+      if (ELLIOTT_TOOL_IDS.includes(tid)) for (const d of FAV_DEGREES) variants.push(`deg:${d}`);
+      try {
+        const tpls = (typeof loadTemplates === "function" ? loadTemplates() : {})[tid] || {};
+        for (const name of Object.keys(tpls)) variants.push(`tpl:${name}`);
+      } catch {
+      }
+      if (!variants.length) return;
+      const wrap = document.createElement("div");
+      wrap.style.cssText = "display:flex;flex-wrap:wrap;gap:4px;padding:0 8px 6px 36px;";
+      for (const v of variants) {
+        const entry = `${tid}::${v}`;
+        const on = favs.includes(entry);
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "tvd-seg-btn" + (on ? " active" : "");
+        chip.style.cssText = "font-size:11px;padding:2px 6px;min-width:0;";
+        chip.textContent = favVariantLabel(tid, v);
+        chip.title = (on ? tr("favRemoveVariant") : tr("favAddVariant")) + ": " + favVariantTitle(tid, v);
+        chip.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const cur = (state.config.favorites || []).slice();
+          const i = cur.indexOf(entry);
+          if (i >= 0) cur.splice(i, 1);
+          else cur.push(entry);
+          state.config.favorites = cur;
+          saveConfig();
+          chip.classList.toggle("active", i < 0);
+          refreshFavBar();
+        };
+        wrap.appendChild(chip);
+      }
+      popover.appendChild(wrap);
     }
     pillStarBtn.onclick = (ev) => {
       ev.stopPropagation();
@@ -15734,6 +15911,7 @@ ${state.ticker} @ ${price}`).then((r) => {
       if (!isToolEnabled(id)) id = "cursor";
       if (state.tool !== id) nllLog(`Tool: ${id}`);
       state.tool = id;
+      state.activeVariant = null;
       state.pathDraft = null;
       state.draft = null;
       state.drag = null;

@@ -165,6 +165,7 @@ function selectTool(id) {
   if (!isToolEnabled(id)) id = "cursor";
   if (state.tool !== id) nllLog(`Tool: ${id}`);
   state.tool = id;
+  state.activeVariant = null;
   state.pathDraft = null;
   state.draft = null;
   state.drag = null;
