@@ -1758,6 +1758,16 @@ function hideTvAdElement(el) {
 }
 
 let lastAdScanAt = 0;
+let lastConnRestoreAt = 0;
+
+function findRestoreConnectionBtn(el) {
+  const btns = el.querySelectorAll("button, [role='button']");
+  for (const b of btns) {
+    const t = (b.textContent || "").trim().toLowerCase();
+    if (/restore connection|reconnect|khôi phục kết nối/.test(t)) return b;
+  }
+  return null;
+}
 
 function dismissTvPopupsAndAds(force) {
   if (state.config.blockTvAds === false || document.hidden) return;
@@ -1769,10 +1779,19 @@ function dismissTvPopupsAndAds(force) {
     if (el.closest("#tvd-root, [class*='tvd-'], [id^='tvd-']") || (el.id && el.id.startsWith("tvd-"))) continue;
     const dn = (el.getAttribute("data-dialog-name") || el.getAttribute("data-name") || "").toLowerCase();
     if (TV_SAFE_DIALOGS.has(dn)) continue;
+    const rawTxt = (el.textContent || "").trim();
+    const restoreBtn = findRestoreConnectionBtn(el);
+    if (restoreBtn || /closed this connection|exceeded your plan.?s limits|khôi phục kết nối/i.test(rawTxt)) {
+      el.style.removeProperty("display");
+      if (restoreBtn && document.hasFocus() && now - lastConnRestoreAt > 15000) {
+        lastConnRestoreAt = now;
+        restoreBtn.click();
+      }
+      continue;
+    }
     const isPromoAttr = /gopro|go-pro|trial|promo|upgrade|paywall|paid-only|black-friday|cyber-monday|special-offer|upsell|toast-ad/.test(dn);
     const hasPromoLink = !!el.querySelector('a[href*="/pricing"], a[href*="/gopro"], a[href*="/black-friday"], a[href*="/cyber-monday"]');
     const hasAdIframe = !!el.querySelector('iframe[src*="doubleclick"], iframe[src*="googlesyndication"], iframe[src*="adservice"], iframe[id*="google_ads"], iframe[title*="ad" i]');
-    const rawTxt = (el.textContent || "").trim();
     const isToast = el.matches('[data-role="toast-container"] > *, [class*="toast" i]');
     let isEmptyAdToast = false;
     if (isToast && rawTxt.length <= 3 && el.querySelector('button, [role="button"], [class*="close" i]')) {
@@ -1803,8 +1822,6 @@ function applyTvAdBlocker() {
     const st = document.createElement("style");
     st.id = TV_AD_STYLE_ID;
     st.textContent = [
-      '[data-name="gopro-dialog"]',
-      '[data-dialog-name*="gopro" i]',
       '[data-dialog-name*="trial" i]',
       '[data-dialog-name*="promo" i]',
       '[data-dialog-name*="paywall" i]',
@@ -1858,6 +1875,10 @@ if (typeof MutationObserver !== "undefined" && document.body) {
   });
   adObs.observe(document.body, { childList: true });
 }
+
+window.addEventListener("focus", () => {
+  dismissTvPopupsAndAds(true);
+});
 
 setInterval(() => {
   if (document.hidden || !state.visible) return;
