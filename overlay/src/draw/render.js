@@ -45,6 +45,38 @@
     });
   }
 
+  /**
+   * Where an Elliott label goes: above a peak, below a trough (decided against the neighbours,
+   * like TradingView). The first point looks at the next one, the last at the previous one.
+   */
+  function elliottLabelPos(pts, i, gap) {
+    const p = pts[i];
+    const prev = pts[i - 1];
+    const next = pts[i + 1];
+    let above;
+    if (prev && next) above = p.y <= (prev.y + next.y) / 2;
+    else if (next) above = p.y <= next.y;
+    else if (prev) above = p.y <= prev.y;
+    else above = true;
+    return { x: p.x, y: above ? p.y - gap : p.y + gap, above };
+  }
+
+  /** Open "V" arrow head (TradingView Path / arrow line ends), scaled with the line width. */
+  function drawOpenArrowHead(x1, y1, x2, y2, lineWidth) {
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    const len = 8 + (lineWidth || 2) * 2.5;
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(x2 - len * Math.cos(ang - Math.PI / 6), y2 - len * Math.sin(ang - Math.PI / 6));
+    ctx.lineTo(x2, y2);
+    ctx.lineTo(x2 - len * Math.cos(ang + Math.PI / 6), y2 - len * Math.sin(ang + Math.PI / 6));
+    ctx.stroke();
+    ctx.restore();
+  }
+
   const DRAFT_LINE_FIRST_TOOLS = new Set([
     "channel", "flatchannel", "disjointchannel", "fibchannel", "fibext", "fibtimeext", "fibwedge",
     "pitchfork", "schiff", "modschiff", "inside", "pitchfan", "triangle", "rotatedrect", "curve", "doublecurve", "arc",
@@ -295,7 +327,10 @@
               ctx.clip("evenodd");
             }
           }
-          setLineDash("dash");
+          if (shape.midlineColor) ctx.strokeStyle = shape.midlineColor;
+          if (shape.midlineWidth) ctx.lineWidth = shape.midlineWidth;
+          if (shape.midlineOpacity !== undefined) ctx.globalAlpha = lineOp * shape.midlineOpacity;
+          setLineDash(shape.midlineStyle || "dash");
           ctx.beginPath();
           ctx.moveTo(mLeft.x, mLeft.y);
           ctx.lineTo(mRight.x, mRight.y);
@@ -2417,15 +2452,38 @@
         break;
       }
 
-      case "brush":
-      case "path":
+      case "brush": {
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.stroke();
+        break;
+      }
+
+      case "path": {
+        // TradingView "Path": connected segments with an open arrow at the end (Line ends option).
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.stroke();
+        if (pts.length >= 2) {
+          const lw = shape.lineWidth || 2;
+          if (shape.leftEnd === "arrow") drawOpenArrowHead(pts[1].x, pts[1].y, pts[0].x, pts[0].y, lw);
+          if (shape.rightEnd === "arrow") {
+            const n = pts.length;
+            drawOpenArrowHead(pts[n - 2].x, pts[n - 2].y, pts[n - 1].x, pts[n - 1].y, lw);
+          }
+        }
+        break;
+      }
+
       case "elliott12345":
       case "elliottabc":
       case "elliottabcde":
       case "elliottwxy":
       case "elliottwxyxz": {
-        // TradingView-style Elliott wave: optional wave line + degree-formatted labels placed
-        // above peaks / below troughs. Labels keep full opacity unless the user opts in.
+        // TradingView-style Elliott wave: wave line + degree-formatted labels placed above peaks /
+        // below troughs. Like TradingView, the starting point has no label unless asked for.
         if (shape.showWave !== false) {
           ctx.beginPath();
           ctx.moveTo(pts[0].x, pts[0].y);
@@ -2433,23 +2491,21 @@
           ctx.stroke();
         }
         const labels = getElliottLabels(shape.tool, shape.elliottDegree);
-        const fontPx = shape.labelFontSize || 14;
+        const fontPx = shape.labelFontSize || 16;
         ctx.save();
         ctx.setLineDash([]);
         ctx.globalAlpha = shape.labelsFollowOpacity ? lineOp : 1;
-        ctx.fillStyle = col;
-        ctx.font = `bold ${fontPx}px ${typeof UI_FONT_STACK !== "undefined" ? UI_FONT_STACK : "sans-serif"}`;
+        ctx.fillStyle = shape.labelColor || col;
+        ctx.font = `${shape.labelBold ? "bold " : ""}${fontPx}px ${typeof UI_FONT_STACK !== "undefined" ? UI_FONT_STACK : "sans-serif"}`;
         ctx.textAlign = "center";
+        const gap = Math.max(8, fontPx * 0.6);
         for (let i = 0; i < pts.length; i++) {
+          if (i === 0 && !shape.showStartLabel) continue;
           const lbl = labels[i];
           if (!lbl) continue;
-          const p = pts[i];
-          const prev = pts[i - 1];
-          const next = pts[i + 1];
-          const ref = prev && next ? (prev.y + next.y) / 2 : (prev || next || { y: p.y + 1 }).y;
-          const above = p.y <= ref;
-          ctx.textBaseline = above ? "bottom" : "top";
-          ctx.fillText(lbl, p.x, above ? p.y - 8 : p.y + 8);
+          const pos = elliottLabelPos(pts, i, gap);
+          ctx.textBaseline = pos.above ? "bottom" : "top";
+          ctx.fillText(lbl, pos.x, pos.y);
         }
         ctx.restore();
         break;

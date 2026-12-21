@@ -260,6 +260,7 @@
   }
 
   const ANNOTATION_DEFAULTS = {
+    path: { rightEnd: "arrow" },
     text: { color: "#707070", fillColor: "#2962ff", fillOpacity: 0.25, fillBackground: false, drawBorder: false, fontSize: 16, textColor: "#d1d4dc", wordWrap: false, wordWrapWidth: 220 },
     textnote: { color: "#787b86", fillColor: "#ffffff", fillOpacity: 1, drawBackground: true, drawBorder: false, borderColor: "#ebebeb", textColor: "#131722", fontSize: 14, lineWidth: 1 },
     pricenote: { color: "#2962ff", fillColor: "#2962ff", fillOpacity: 1, textColor: "#ffffff", fontSize: 13, lineWidth: 1 },

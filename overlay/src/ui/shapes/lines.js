@@ -1,6 +1,67 @@
   const SHAPE_STYLE_PANELS = {};
   const SHAPE_INPUT_PANELS = {};
 
+  /** "Line ends" row (normal / arrow for each end), shared by trend-type lines and Path. */
+  function addLineEndsRow(ctx, s) {
+  ctx.addRow(tr("lineEndsLabel"), (ctrl) => {
+    const mkEndMenu = (key, isLeft) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "tvd-seg-btn";
+      btn.style.flex = "1";
+      const normIcon = isLeft
+        ? `<svg width="24" height="14" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="7" r="2.5"/><line x1="8.5" y1="7" x2="21" y2="7"/></svg>`
+        : `<svg width="24" height="14" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="3" y1="7" x2="15.5" y2="7"/><circle cx="18" cy="7" r="2.5"/></svg>`;
+      const arrIcon = isLeft
+        ? `<svg width="24" height="14" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="6" y1="7" x2="21" y2="7"/><polyline points="10 3 5 7 10 11"/></svg>`
+        : `<svg width="24" height="14" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="3" y1="7" x2="18" y2="7"/><polyline points="14 3 19 7 14 11"/></svg>`;
+      const renderBtn = () => {
+        const isArr = (s[key] || "normal") === "arrow";
+        btn.classList.toggle("active", isArr);
+        btn.innerHTML = isArr ? arrIcon : normIcon;
+      };
+      renderBtn();
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        popover.innerHTML = "";
+        for (const [val, lbl, ico] of [["normal", tr("endNormal"), normIcon], ["arrow", tr("endArrow"), arrIcon]]) {
+          const item = document.createElement("div");
+          item.className = "tvd-menu-item" + ((s[key] || "normal") === val ? " active" : "");
+          item.innerHTML = `${ico}<span>${lbl}</span>`;
+          item.onclick = () => {
+            s[key] = val;
+            renderBtn();
+            closePopover();
+          };
+          popover.appendChild(item);
+        }
+        positionPopover(btn);
+      };
+      ctrl.appendChild(btn);
+    };
+    mkEndMenu("leftEnd", true);
+    mkEndMenu("rightEnd", false);
+  });
+  }
+
+  /** "Middle line" row: on/off + colour, width and style (box, parallel channel...). */
+  function addMidlineRow(ctx, target, defaultStyle) {
+    ctx.addRow(tr("middleLineLabel"), (ctrl) => {
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "tvd-checkbox";
+      cb.checked = target.showMidline !== false;
+      cb.onchange = () => { target.showMidline = cb.checked; };
+      ctrl.appendChild(cb);
+      ctx.addColorInput(ctrl, target.midlineColor || target.color || state.config.color, target.midlineOpacity ?? 1, (c, op) => {
+        target.midlineColor = c;
+        target.midlineOpacity = op;
+      });
+      addLineWidthPicker(ctrl, target.midlineWidth || 1, (w) => { target.midlineWidth = w; });
+      addLineStylePicker(ctrl, target.midlineStyle || defaultStyle || "dash", (st) => { target.midlineStyle = st; });
+    });
+  }
+
   function renderLineFamilyPanel(ctx, s, target) {
     ctx.addBorderOrLineRow(false);
     if (["trend", "infoline", "channel"].includes(s.tool)) {
@@ -8,6 +69,9 @@
     }
     if (s.tool === "channel" || s.tool === "pitchfork") {
       ctx.addBackgroundRow();
+    }
+    if (["channel", "flatchannel", "disjointchannel"].includes(s.tool)) {
+      addMidlineRow(ctx, target, "dash");
     }
     if (["hline", "hray"].includes(s.tool)) {
       ctx.addCheckRow(tr("priceLabels"), s.showEndpointPrices !== false, (v) => { s.showEndpointPrices = v; });
@@ -19,45 +83,7 @@
     }
     if (!["trend", "infoline", "trendangle"].includes(s.tool)) return;
 
-    ctx.addRow(tr("lineEndsLabel"), (ctrl) => {
-      const mkEndMenu = (key, isLeft) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "tvd-seg-btn";
-        btn.style.flex = "1";
-        const normIcon = isLeft
-          ? `<svg width="24" height="14" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="7" r="2.5"/><line x1="8.5" y1="7" x2="21" y2="7"/></svg>`
-          : `<svg width="24" height="14" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="3" y1="7" x2="15.5" y2="7"/><circle cx="18" cy="7" r="2.5"/></svg>`;
-        const arrIcon = isLeft
-          ? `<svg width="24" height="14" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="6" y1="7" x2="21" y2="7"/><polyline points="10 3 5 7 10 11"/></svg>`
-          : `<svg width="24" height="14" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="3" y1="7" x2="18" y2="7"/><polyline points="14 3 19 7 14 11"/></svg>`;
-        const renderBtn = () => {
-          const isArr = (s[key] || "normal") === "arrow";
-          btn.classList.toggle("active", isArr);
-          btn.innerHTML = isArr ? arrIcon : normIcon;
-        };
-        renderBtn();
-        btn.onclick = (ev) => {
-          ev.stopPropagation();
-          popover.innerHTML = "";
-          for (const [val, lbl, ico] of [["normal", tr("endNormal"), normIcon], ["arrow", tr("endArrow"), arrIcon]]) {
-            const item = document.createElement("div");
-            item.className = "tvd-menu-item" + ((s[key] || "normal") === val ? " active" : "");
-            item.innerHTML = `${ico}<span>${lbl}</span>`;
-            item.onclick = () => {
-              s[key] = val;
-              renderBtn();
-              closePopover();
-            };
-            popover.appendChild(item);
-          }
-          positionPopover(btn);
-        };
-        ctrl.appendChild(btn);
-      };
-      mkEndMenu("leftEnd", true);
-      mkEndMenu("rightEnd", false);
-    });
+    addLineEndsRow(ctx, s);
 
     ctx.addCheckRow(tr("middlePointLabel"), !!s.showMidpoint, (v) => { s.showMidpoint = v; });
     ctx.addCheckRow(tr("priceLabels"), !!s.showEndpointPrices, (v) => { s.showEndpointPrices = v; });

@@ -5,20 +5,7 @@
     }
     ctx.addBackgroundRow();
     if (s.tool === "box") {
-      ctx.addRow(tr("middleLineLabel"), (ctrl) => {
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.className = "tvd-checkbox";
-        cb.checked = target.showMidline !== false;
-        cb.onchange = () => { target.showMidline = cb.checked; };
-        ctrl.appendChild(cb);
-        ctx.addColorInput(ctrl, target.midlineColor || target.color || state.config.color, target.midlineOpacity ?? 1, (c, op) => {
-          target.midlineColor = c;
-          target.midlineOpacity = op;
-        });
-        addLineWidthPicker(ctrl, target.midlineWidth || 1, (w) => { target.midlineWidth = w; });
-        addLineStylePicker(ctrl, target.midlineStyle || "dash", (st) => { target.midlineStyle = st; });
-      });
+      addMidlineRow(ctx, target, "dash");
     }
   }
 
@@ -50,12 +37,35 @@
         (v) => { target.elliottDegree = v; },
       );
     });
+    ctx.addRow(tr("elliottLabels"), (ctrl) => {
+      ctx.addColorInput(ctrl, target.labelColor || target.color || state.config.color, 1, (c) => { target.labelColor = c; });
+      ctx.addCustomSelect(
+        ctrl,
+        [10, 12, 14, 16, 18, 20, 24, 28].map((n) => ({ value: String(n), label: String(n) })),
+        String(target.labelFontSize || 16),
+        (v) => { target.labelFontSize = Number(v); },
+        "width:64px;"
+      );
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "tvd-seg-btn" + (target.labelBold ? " active" : "");
+      b.style.cssText = "font-weight:700;min-width:30px;";
+      b.textContent = "B";
+      b.title = tr("elliottLabelBold");
+      b.onclick = () => { target.labelBold = !target.labelBold; b.classList.toggle("active", !!target.labelBold); };
+      ctrl.appendChild(b);
+    });
+    ctx.addCheckRow(tr("elliottStartLabel"), !!target.showStartLabel, (v) => { target.showStartLabel = v; }, tr("elliottStartLabelHelp"));
     ctx.addCheckRow(tr("elliottLabelsFade"), !!target.labelsFollowOpacity, (v) => { target.labelsFollowOpacity = v; }, tr("elliottLabelsFadeHelp"));
   }
   for (const t of ["elliott12345", "elliottabc", "elliottabcde", "elliottwxy", "elliottwxyxz"]) {
     SHAPE_STYLE_PANELS[t] = renderElliottPanel;
   }
-  for (const t of ["sineline", "cyclic", "path", "brush", "highlighter"]) {
+  SHAPE_STYLE_PANELS.path = (ctx, s) => {
+    ctx.addBorderOrLineRow(false);
+    addLineEndsRow(ctx, s);
+  };
+  for (const t of ["sineline", "cyclic", "brush", "highlighter"]) {
     SHAPE_STYLE_PANELS[t] = (ctx) => ctx.addBorderOrLineRow(false);
   }
   for (const t of ["textnote", "pricenote", "callout"]) {
