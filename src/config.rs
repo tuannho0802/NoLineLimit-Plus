@@ -58,6 +58,8 @@ pub struct FeatureFlags {
     pub daily_report: bool,
     pub color_palette: bool,
     pub background_prices: bool,
+    /// Remember the last settings of each drawing tool and use them for the next drawing.
+    pub remember_style: bool,
 }
 
 impl FeatureFlags {
@@ -177,5 +179,6 @@ mod tests {
         assert_eq!(v["alertsMulti"], true);
         assert_eq!(v["propRisk"], true);
         assert_eq!(v["countdown"], false);
+        assert_eq!(v["rememberStyle"], false);
     }
 }

@@ -721,6 +721,7 @@
       savedPresets = JSON.parse(localStorage.getItem(PRESETS_STORAGE_KEY) || "{}");
     } catch {}
     state.toolPresets = Object.assign({}, presets, savedPresets);
+    if (typeof adoptDbToolPresets === "function") adoptDbToolPresets();
     syncTvTemplates();
     return Object.keys(state.toolPresets).length;
   }

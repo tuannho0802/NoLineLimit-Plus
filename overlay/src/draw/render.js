@@ -230,6 +230,15 @@
   }
 
   /** Open "V" arrow head (TradingView Path / arrow line ends), scaled with the line width. */
+  /** First point, walking from `tipIdx` in `step` direction, that is at least 2 px from the tip. */
+  function pathArrowBase(pts, tipIdx, step) {
+    const tip = pts[tipIdx];
+    for (let i = tipIdx + step; i >= 0 && i < pts.length; i += step) {
+      if (Math.hypot(pts[i].x - tip.x, pts[i].y - tip.y) >= 2) return pts[i];
+    }
+    return null;
+  }
+
   function drawOpenArrowHead(x1, y1, x2, y2, lineWidth) {
     const ang = Math.atan2(y2 - y1, x2 - x1);
     const len = 8 + (lineWidth || 2) * 2.5;
@@ -2636,10 +2645,17 @@
         ctx.stroke();
         if (pts.length >= 2) {
           const lw = shape.lineWidth || 2;
-          if (shape.leftEnd === "arrow") drawOpenArrowHead(pts[1].x, pts[1].y, pts[0].x, pts[0].y, lw);
+          // The arrow follows the last segment that has a length: doubled end points (double-click,
+          // the preview point under the cursor, two points on one candle) would leave it pointing
+          // at a random angle.
+          const n = pts.length;
+          if (shape.leftEnd === "arrow") {
+            const from = pathArrowBase(pts, 0, 1);
+            if (from) drawOpenArrowHead(from.x, from.y, pts[0].x, pts[0].y, lw);
+          }
           if (shape.rightEnd === "arrow") {
-            const n = pts.length;
-            drawOpenArrowHead(pts[n - 2].x, pts[n - 2].y, pts[n - 1].x, pts[n - 1].y, lw);
+            const from = pathArrowBase(pts, n - 1, -1);
+            if (from) drawOpenArrowHead(from.x, from.y, pts[n - 1].x, pts[n - 1].y, lw);
           }
         }
         break;

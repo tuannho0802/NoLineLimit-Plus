@@ -206,6 +206,15 @@
     }
   }
   onFeaturesChanged(() => closePanelsForDisabledFeatures());
+  // "Remember last drawing settings" switched on: pick up the copy saved with the drawings
+  // (newer one wins), then keep the presets there from now on.
+  onFeaturesChanged((prev, next) => {
+    if (next.rememberStyle === true && prev.rememberStyle !== true) {
+      adoptDbToolPresets();
+      storeToolPresets();
+      scheduleSaveDb();
+    }
+  });
 
   // ---- Small DOM helpers for panels ----
   function el(tag, css, text) {

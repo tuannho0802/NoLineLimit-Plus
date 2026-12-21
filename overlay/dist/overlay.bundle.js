@@ -1,5 +1,5 @@
 (() => {
-  const NLL_BUILD = "fe846e55c881";
+  const NLL_BUILD = "357846826010";
   if (window.__TV_DRAW_PRO__) {
     const running = window.__TV_DRAW_PRO__;
     if (running.build !== NLL_BUILD) {
@@ -168,6 +168,8 @@
       drag: null,
       draft: null,
       pathDraft: null,
+      /** True while the drawing settings dialog is open (its OK button saves the tool defaults). */
+      settingsModalOpen: false,
       replay: {
         active: false,
         picking: false,
@@ -248,7 +250,30 @@
       nllLog(`Redo (${getShapes().length} shapes)`);
       return true;
     }
-    const PRESET_SKIP_KEYS = /* @__PURE__ */ new Set(["id", "tool", "pts", "text", "locked", "visible", "timeframes", "name"]);
+    const PRESET_SKIP_KEYS = /* @__PURE__ */ new Set([
+      "id",
+      "tool",
+      "pts",
+      "text",
+      "locked",
+      "visible",
+      "timeframes",
+      "name",
+      "fromVariant",
+      "layerId",
+      "groupId",
+      "alertId",
+      "alerts",
+      "journal",
+      "note",
+      "createdAt",
+      "updatedAt",
+      "symbol",
+      "ticker"
+    ]);
+    function isPresetKey(k) {
+      return !PRESET_SKIP_KEYS.has(k) && !k.startsWith("_");
+    }
     function clonePresetVal(v) {
       if (Array.isArray(v)) return v.map(clonePresetVal);
       if (v && typeof v === "object") {
@@ -262,14 +287,111 @@
       if (!shape || !shape.tool) return;
       const p = Object.assign({}, state.toolPresets[shape.tool] || {});
       for (const k of Object.keys(shape)) {
-        if (PRESET_SKIP_KEYS.has(k) || shape[k] === void 0) continue;
+        if (!isPresetKey(k) || shape[k] === void 0 || typeof shape[k] === "function") continue;
         p[k] = clonePresetVal(shape[k]);
       }
       state.toolPresets[shape.tool] = p;
+      storeToolPresets();
+    }
+    function cleanPathPoints(pts, project, minPx = 3) {
+      const out = [];
+      let prevScr = null;
+      for (const pt of pts || []) {
+        if (!pt) continue;
+        let scr = null;
+        try {
+          scr = project ? project(pt) : null;
+        } catch {
+        }
+        const okScr = scr && Number.isFinite(scr.x) && Number.isFinite(scr.y) && scr.x > -9999;
+        const last = out[out.length - 1];
+        if (last) {
+          const same = last.time === pt.time && Math.abs((last.price ?? 0) - (pt.price ?? 0)) <= Math.abs(pt.price ?? 0) * 1e-9;
+          const near = okScr && prevScr && Math.hypot(scr.x - prevScr.x, scr.y - prevScr.y) < minPx;
+          if (same || near) continue;
+        }
+        out.push(pt);
+        if (okScr) prevScr = scr;
+      }
+      return out;
+    }
+    function rememberStyleOn() {
+      try {
+        return typeof feat === "function" && feat("rememberStyle");
+      } catch {
+        return false;
+      }
+    }
+    function storeToolPresets() {
+      const savedAt = Date.now();
       try {
         localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(state.toolPresets));
+        localStorage.setItem(PRESETS_STORAGE_KEY + "_at", String(savedAt));
       } catch {
       }
+      if (rememberStyleOn() && state.db) {
+        state.db.__toolPresets = { savedAt, presets: clonePresetVal(state.toolPresets) };
+      }
+    }
+    function autoRememberStyles() {
+      if (!rememberStyleOn()) return;
+      if (state.settingsModalOpen) return;
+      const ids = new Set(state.selectedIds || []);
+      if (state.selectedId) ids.add(state.selectedId);
+      if (!ids.size) return;
+      const list = typeof getShapes === "function" ? getShapes() : [];
+      const prevById = lastSnapshotShapes();
+      const before = JSON.stringify(state.toolPresets);
+      for (const sh of list) {
+        if (!sh || !ids.has(sh.id) || sh.fromVariant) continue;
+        const prev = prevById.get(sh.id);
+        if (!prev || styleSignature(prev) === styleSignature(sh)) continue;
+        const p = Object.assign({}, state.toolPresets[sh.tool] || {});
+        for (const k of Object.keys(sh)) {
+          if (!isPresetKey(k) || sh[k] === void 0 || typeof sh[k] === "function") continue;
+          p[k] = clonePresetVal(sh[k]);
+        }
+        state.toolPresets[sh.tool] = p;
+      }
+      if (JSON.stringify(state.toolPresets) !== before) storeToolPresets();
+    }
+    function styleSignature(sh) {
+      const out = {};
+      for (const k of Object.keys(sh).sort()) {
+        if (isPresetKey(k) && sh[k] !== void 0 && typeof sh[k] !== "function") out[k] = sh[k];
+      }
+      return JSON.stringify(out);
+    }
+    let snapCache = { raw: "", map: /* @__PURE__ */ new Map() };
+    function lastSnapshotShapes() {
+      const h = state.history && state.history[state.ticker] || [];
+      const raw = h.length ? h[h.length - 1] : "";
+      if (raw === snapCache.raw) return snapCache.map;
+      const map = /* @__PURE__ */ new Map();
+      try {
+        for (const sh of JSON.parse(raw || "[]")) if (sh && sh.id != null) map.set(sh.id, sh);
+      } catch {
+      }
+      snapCache = { raw, map };
+      return map;
+    }
+    function adoptDbToolPresets() {
+      if (!rememberStyleOn()) return false;
+      const rec = state.db && state.db.__toolPresets;
+      if (!rec || typeof rec !== "object" || !rec.presets || typeof rec.presets !== "object") return false;
+      let localAt = 0;
+      try {
+        localAt = Number(localStorage.getItem(PRESETS_STORAGE_KEY + "_at")) || 0;
+      } catch {
+      }
+      if ((Number(rec.savedAt) || 0) <= localAt) return false;
+      state.toolPresets = Object.assign({}, state.toolPresets, clonePresetVal(rec.presets));
+      try {
+        localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(state.toolPresets));
+        localStorage.setItem(PRESETS_STORAGE_KEY + "_at", String(rec.savedAt));
+      } catch {
+      }
+      return true;
     }
     const ANNOTATION_DEFAULTS = {
       path: { rightEnd: "arrow" },
@@ -315,6 +437,7 @@
           } catch {
           }
         }
+        s.fromVariant = av.variant;
       }
       if (tool === "table" && !Array.isArray(s.cells)) {
         const rows = s.rowsCount || 3;
@@ -333,6 +456,7 @@
         clearTimeout(saveDbTimer);
         saveDbTimer = null;
       }
+      autoRememberStyles();
       state.db.__updatedAt = Date.now();
       const raw = JSON.stringify(state.db);
       try {
@@ -1291,6 +1415,7 @@
       } catch {
       }
       state.toolPresets = Object.assign({}, presets, savedPresets);
+      if (typeof adoptDbToolPresets === "function") adoptDbToolPresets();
       syncTvTemplates();
       return Object.keys(state.toolPresets).length;
     }
@@ -4734,6 +4859,13 @@ ${state.ticker} @ ${price}`).then((r) => {
       }
     }
     onFeaturesChanged(() => closePanelsForDisabledFeatures());
+    onFeaturesChanged((prev, next) => {
+      if (next.rememberStyle === true && prev.rememberStyle !== true) {
+        adoptDbToolPresets();
+        storeToolPresets();
+        scheduleSaveDb();
+      }
+    });
     function el(tag, css, text) {
       const n = document.createElement(tag);
       if (css) n.style.cssText = css;
@@ -9603,6 +9735,7 @@ ${state.ticker} @ ${price}`).then((r) => {
       modal.style.left = "";
       modal.style.top = "";
       modal.style.margin = "";
+      state.settingsModalOpen = true;
       modalCtx = {
         shape: shape || null,
         backupShape: shape ? JSON.parse(JSON.stringify(shape)) : null,
@@ -9629,6 +9762,7 @@ ${state.ticker} @ ${price}`).then((r) => {
         saveDb();
       }
       modalCtx = null;
+      state.settingsModalOpen = false;
       modalBackdrop.style.display = "none";
       refreshStatus();
       refreshPropBar();
@@ -13175,6 +13309,13 @@ ${state.ticker} @ ${price}`).then((r) => {
         }
       }
     }
+    function pathArrowBase(pts, tipIdx, step) {
+      const tip = pts[tipIdx];
+      for (let i = tipIdx + step; i >= 0 && i < pts.length; i += step) {
+        if (Math.hypot(pts[i].x - tip.x, pts[i].y - tip.y) >= 2) return pts[i];
+      }
+      return null;
+    }
     function drawOpenArrowHead(x1, y1, x2, y2, lineWidth) {
       const ang = Math.atan2(y2 - y1, x2 - x1);
       const len = 8 + (lineWidth || 2) * 2.5;
@@ -15522,10 +15663,14 @@ ${state.ticker} @ ${price}`).then((r) => {
           ctx.stroke();
           if (pts.length >= 2) {
             const lw = shape.lineWidth || 2;
-            if (shape.leftEnd === "arrow") drawOpenArrowHead(pts[1].x, pts[1].y, pts[0].x, pts[0].y, lw);
+            const n = pts.length;
+            if (shape.leftEnd === "arrow") {
+              const from = pathArrowBase(pts, 0, 1);
+              if (from) drawOpenArrowHead(from.x, from.y, pts[0].x, pts[0].y, lw);
+            }
             if (shape.rightEnd === "arrow") {
-              const n = pts.length;
-              drawOpenArrowHead(pts[n - 2].x, pts[n - 2].y, pts[n - 1].x, pts[n - 1].y, lw);
+              const from = pathArrowBase(pts, n - 1, -1);
+              if (from) drawOpenArrowHead(from.x, from.y, pts[n - 1].x, pts[n - 1].y, lw);
             }
           }
           break;
@@ -16367,9 +16512,22 @@ ${state.ticker} @ ${price}`).then((r) => {
       refreshStatus();
       refreshPropBar();
     });
+    function finishPathDraft() {
+      const d = state.pathDraft;
+      if (!d) return;
+      d.pts.pop();
+      if (d.tool !== "ghostfeed") {
+        d.pts = cleanPathPoints(d.pts, (pt) => toScreenPt(pt));
+        if (d.pts.length < 2) {
+          const arr = getShapes();
+          const idx = arr.indexOf(d);
+          if (idx !== -1) arr.splice(idx, 1);
+        }
+      }
+    }
     overlay.addEventListener("dblclick", () => {
       if (state.pathDraft) {
-        state.pathDraft.pts.pop();
+        finishPathDraft();
         state.pathDraft = null;
         saveDb();
         refreshStatus();

@@ -151,6 +151,8 @@
     drag: null,
     draft: null,
     pathDraft: null,
+    /** True while the drawing settings dialog is open (its OK button saves the tool defaults). */
+    settingsModalOpen: false,
     replay: {
       active: false,
       picking: false,
@@ -236,7 +238,15 @@
   }
 
 
-  const PRESET_SKIP_KEYS = new Set(["id", "tool", "pts", "text", "locked", "visible", "timeframes", "name"]);
+  // Keys that belong to one drawing (position, content, links), never to a tool's default look.
+  const PRESET_SKIP_KEYS = new Set([
+    "id", "tool", "pts", "text", "locked", "visible", "timeframes", "name", "fromVariant",
+    "layerId", "groupId", "alertId", "alerts", "journal", "note", "createdAt", "updatedAt", "symbol", "ticker",
+  ]);
+
+  function isPresetKey(k) {
+    return !PRESET_SKIP_KEYS.has(k) && !k.startsWith("_");
+  }
 
   function clonePresetVal(v) {
     if (Array.isArray(v)) return v.map(clonePresetVal);
@@ -252,13 +262,127 @@
     if (!shape || !shape.tool) return;
     const p = Object.assign({}, state.toolPresets[shape.tool] || {});
     for (const k of Object.keys(shape)) {
-      if (PRESET_SKIP_KEYS.has(k) || shape[k] === undefined) continue;
+      if (!isPresetKey(k) || shape[k] === undefined || typeof shape[k] === "function") continue;
       p[k] = clonePresetVal(shape[k]);
     }
     state.toolPresets[shape.tool] = p;
+    storeToolPresets();
+  }
+
+  /**
+   * Drops points that sit on the previous one (a double-click to finish a Path adds the last point
+   * two or three times). `project` maps a chart point to screen {x, y}; points closer than
+   * `minPx` pixels, or with the same time and price, count as the same point.
+   */
+  function cleanPathPoints(pts, project, minPx = 3) {
+    const out = [];
+    let prevScr = null;
+    for (const pt of pts || []) {
+      if (!pt) continue;
+      let scr = null;
+      try {
+        scr = project ? project(pt) : null;
+      } catch {}
+      const okScr = scr && Number.isFinite(scr.x) && Number.isFinite(scr.y) && scr.x > -9999;
+      const last = out[out.length - 1];
+      if (last) {
+        const same = last.time === pt.time && Math.abs((last.price ?? 0) - (pt.price ?? 0)) <= Math.abs(pt.price ?? 0) * 1e-9;
+        const near = okScr && prevScr && Math.hypot(scr.x - prevScr.x, scr.y - prevScr.y) < minPx;
+        if (same || near) continue;
+      }
+      out.push(pt);
+      if (okScr) prevScr = scr;
+    }
+    return out;
+  }
+
+  function rememberStyleOn() {
+    try {
+      return typeof feat === "function" && feat("rememberStyle");
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Saves the presets to localStorage and, with "Remember last drawing settings" on, into the
+   * drawings database too (key __toolPresets) so the launcher keeps them on disk with the drawings
+   * and TradingView Desktop and Web start from the same settings.
+   */
+  function storeToolPresets() {
+    const savedAt = Date.now();
     try {
       localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(state.toolPresets));
+      localStorage.setItem(PRESETS_STORAGE_KEY + "_at", String(savedAt));
     } catch {}
+    if (rememberStyleOn() && state.db) {
+      state.db.__toolPresets = { savedAt, presets: clonePresetVal(state.toolPresets) };
+    }
+  }
+
+  /** Remembers the look of the drawings being edited (called on every save). */
+  function autoRememberStyles() {
+    if (!rememberStyleOn()) return;
+    if (state.settingsModalOpen) return; // the settings dialog commits (or rolls back) on OK / Cancel
+    const ids = new Set(state.selectedIds || []);
+    if (state.selectedId) ids.add(state.selectedId);
+    if (!ids.size) return;
+    const list = typeof getShapes === "function" ? getShapes() : [];
+    // Only a real change of look counts: compare with the drawing as it was before the edit (the
+    // last undo snapshot), so selecting or moving an old drawing does not change the defaults.
+    const prevById = lastSnapshotShapes();
+    const before = JSON.stringify(state.toolPresets);
+    for (const sh of list) {
+      if (!sh || !ids.has(sh.id) || sh.fromVariant) continue;
+      const prev = prevById.get(sh.id);
+      if (!prev || styleSignature(prev) === styleSignature(sh)) continue;
+      const p = Object.assign({}, state.toolPresets[sh.tool] || {});
+      for (const k of Object.keys(sh)) {
+        if (!isPresetKey(k) || sh[k] === undefined || typeof sh[k] === "function") continue;
+        p[k] = clonePresetVal(sh[k]);
+      }
+      state.toolPresets[sh.tool] = p;
+    }
+    if (JSON.stringify(state.toolPresets) !== before) storeToolPresets();
+  }
+
+  function styleSignature(sh) {
+    const out = {};
+    for (const k of Object.keys(sh).sort()) {
+      if (isPresetKey(k) && sh[k] !== undefined && typeof sh[k] !== "function") out[k] = sh[k];
+    }
+    return JSON.stringify(out);
+  }
+
+  let snapCache = { raw: "", map: new Map() };
+  function lastSnapshotShapes() {
+    const h = (state.history && state.history[state.ticker]) || [];
+    const raw = h.length ? h[h.length - 1] : "";
+    if (raw === snapCache.raw) return snapCache.map;
+    const map = new Map();
+    try {
+      for (const sh of JSON.parse(raw || "[]")) if (sh && sh.id != null) map.set(sh.id, sh);
+    } catch {}
+    snapCache = { raw, map };
+    return map;
+  }
+
+  /** Presets kept in the drawings database win when they are newer than the local copy. */
+  function adoptDbToolPresets() {
+    if (!rememberStyleOn()) return false;
+    const rec = state.db && state.db.__toolPresets;
+    if (!rec || typeof rec !== "object" || !rec.presets || typeof rec.presets !== "object") return false;
+    let localAt = 0;
+    try {
+      localAt = Number(localStorage.getItem(PRESETS_STORAGE_KEY + "_at")) || 0;
+    } catch {}
+    if ((Number(rec.savedAt) || 0) <= localAt) return false;
+    state.toolPresets = Object.assign({}, state.toolPresets, clonePresetVal(rec.presets));
+    try {
+      localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(state.toolPresets));
+      localStorage.setItem(PRESETS_STORAGE_KEY + "_at", String(rec.savedAt));
+    } catch {}
+    return true;
   }
 
   const ANNOTATION_DEFAULTS = {
@@ -306,6 +430,8 @@
           if (tpl && typeof applyTemplateProps === "function") applyTemplateProps(s, tpl);
         } catch {}
       }
+      // A variant drawing keeps its own look and is not remembered as the tool's default.
+      s.fromVariant = av.variant;
     }
     if (tool === "table" && !Array.isArray(s.cells)) {
       const rows = s.rowsCount || 3;
@@ -326,6 +452,7 @@
       clearTimeout(saveDbTimer);
       saveDbTimer = null;
     }
+    autoRememberStyles();
     state.db.__updatedAt = Date.now();
     const raw = JSON.stringify(state.db);
     try {

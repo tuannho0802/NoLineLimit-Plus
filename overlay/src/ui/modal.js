@@ -45,6 +45,7 @@
     modal.style.left = "";
     modal.style.top = "";
     modal.style.margin = "";
+    state.settingsModalOpen = true;
     modalCtx = {
       shape: shape || null,
       backupShape: shape ? JSON.parse(JSON.stringify(shape)) : null,
@@ -72,6 +73,7 @@
       saveDb();
     }
     modalCtx = null;
+    state.settingsModalOpen = false;
     modalBackdrop.style.display = "none";
     refreshStatus();
     refreshPropBar();

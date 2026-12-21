@@ -119,6 +119,13 @@ fn groups() -> Vec<(&'static str, &'static str, Vec<Item>)> {
                     get: |f| &mut f.layers,
                 },
                 Item {
+                    en: "Remember last drawing settings",
+                    vi: "Tự lưu cài đặt hình vẽ gần nhất",
+                    hint_en: "Every change to a drawing (colour, width, levels, labels…) becomes the default for the next drawing of that tool. Also saved with your drawings, so Desktop and Web share it.",
+                    hint_vi: "Mọi thay đổi trên hình vẽ (màu, độ dày, mức Fibo, nhãn…) thành mặc định cho lần vẽ sau của công cụ đó. Lưu cùng file hình vẽ nên bản App và Web dùng chung.",
+                    get: |f| &mut f.remember_style,
+                },
+                Item {
                     en: "Setup templates",
                     vi: "Mẫu setup",
                     hint_en: "Select drawings, then Add-ons → Setup templates → Save.",

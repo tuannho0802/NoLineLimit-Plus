@@ -636,9 +636,24 @@ overlay.addEventListener("mousedown", (e) => {
   refreshPropBar();
 });
 
+/** Ends a Path / Polyline / Pattern draft: drops the preview point and doubled clicks. */
+function finishPathDraft() {
+  const d = state.pathDraft;
+  if (!d) return;
+  d.pts.pop();
+  if (d.tool !== "ghostfeed") {
+    d.pts = cleanPathPoints(d.pts, (pt) => toScreenPt(pt));
+    if (d.pts.length < 2) {
+      const arr = getShapes();
+      const idx = arr.indexOf(d);
+      if (idx !== -1) arr.splice(idx, 1);
+    }
+  }
+}
+
 overlay.addEventListener("dblclick", () => {
   if (state.pathDraft) {
-    state.pathDraft.pts.pop();
+    finishPathDraft();
     state.pathDraft = null;
     saveDb();
     refreshStatus();
