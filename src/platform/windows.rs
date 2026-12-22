@@ -443,7 +443,15 @@ fn append_err(last_err: &mut String, msg: String) {
 }
 
 pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) -> Result<(), String> {
-    let flag = format!("--remote-debugging-port={port}");
+    let port_flag = format!("--remote-debugging-port={port}");
+    // Keep the chart (and the overlay) running when TradingView is in the background or covered.
+    let flags = [
+        port_flag.as_str(),
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+    ];
+    let flag = flags.join(" ");
     let custom = custom_tv_path.trim();
     let exe_opt = find_tradingview_exe();
     if restart {
@@ -460,10 +468,10 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
     let mut last_err = String::new();
 
     if !custom.is_empty() {
-        if Command::new(custom).arg(&flag).spawn().is_ok() {
+        if Command::new(custom).args(flags).spawn().is_ok() {
             return Ok(());
         }
-        if let Ok(out) = hidden_cmd("cmd").args(["/c", "start", "", custom, &flag]).output() {
+        if let Ok(out) = hidden_cmd("cmd").args(["/c", "start", "", custom].iter().copied().chain(flags.iter().copied())).output() {
             if out.status.success() {
                 return Ok(());
             }
@@ -479,7 +487,7 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
     }
 
     if let Some(ref exe) = exe_opt {
-        if Command::new(exe).arg(&flag).spawn().is_ok() {
+        if Command::new(exe).args(flags).spawn().is_ok() {
             return Ok(());
         }
         append_err(&mut last_err, format!("Direct EXE failed: {}", exe.display()));
@@ -533,7 +541,7 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
         }
     }
 
-    if Command::new("TradingView.exe").arg(&flag).spawn().is_ok() {
+    if Command::new("TradingView.exe").args(flags).spawn().is_ok() {
         return Ok(());
     }
 

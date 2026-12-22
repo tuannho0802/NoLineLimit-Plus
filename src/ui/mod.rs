@@ -1,4 +1,5 @@
 mod changelog_modal;
+mod diag_panel;
 mod backup_panel;
 mod web_panel;
 mod features_panel;
@@ -26,6 +27,10 @@ struct UiSnapshot {
     pub upd_err: Option<String>,
     pub cfg: LauncherConfig,
     pub logs: Vec<LogEntry>,
+    pub tv_running: bool,
+    pub unreachable_secs: u64,
+    pub probe: crate::diagnose::CdpProbe,
+    pub pages: Vec<crate::diagnose::PageHealth>,
 }
 
 pub struct NoLineLimitApp {
@@ -55,6 +60,9 @@ pub struct NoLineLimitApp {
     own_scan_at: Option<std::time::Instant>,
     /// Settings page last opened from the Home tab (shown with a Copy button).
     own_opened_page: Option<String>,
+    /// Uninstall confirmation open, and its "also delete my data" box.
+    uninstall_open: bool,
+    uninstall_delete_data: bool,
 }
 
 impl NoLineLimitApp {
@@ -96,6 +104,8 @@ impl NoLineLimitApp {
             own_scan: Vec::new(),
             own_scan_at: None,
             own_opened_page: None,
+            uninstall_open: false,
+            uninstall_delete_data: false,
         }
     }
 }
@@ -133,8 +143,21 @@ impl eframe::App for NoLineLimitApp {
                 upd_err: st.update_error.clone(),
                 cfg: st.config.clone(),
                 logs: st.logs.clone(),
+                tv_running: st.tv_running,
+                unreachable_secs: st.unreachable_since.map(|t| t.elapsed().as_secs()).unwrap_or(0),
+                probe: {
+                    let mut p = st.probe.clone();
+                    p.no_chart_page_secs = st.probe_no_chart_since.map(|t| t.elapsed().as_secs()).unwrap_or(0);
+                    p
+                },
+                pages: st.pages.values().map(|r| r.snapshot()).collect(),
             }
         };
+        let diag = snap.diagnosis();
+        // Timed checks (grace periods) need a repaint even when nothing else changes.
+        if snap.tv_running || snap.cdp_ok {
+            ctx.request_repaint_after(std::time::Duration::from_secs(2));
+        }
 
         let mut cfg_changed = false;
         if let Ok(mut picked) = self.picked_path.lock() {
@@ -152,7 +175,7 @@ impl eframe::App for NoLineLimitApp {
             .frame(egui::Frame::none().fill(theme::BG_BASE).inner_margin(18.0))
             .show(ctx, |ui| {
                 let vi = snap.vi;
-                self.render_header(ui, &snap, &mut cfg, &mut cfg_changed);
+                self.render_header(ui, &snap, diag.as_ref(), &mut cfg, &mut cfg_changed);
                 ui.add_space(12.0);
                 self.render_update_banner(ui, &snap);
                 let on = features_panel::enabled_count(&cfg.features);
@@ -183,6 +206,10 @@ impl eframe::App for NoLineLimitApp {
                             1 => self.render_addons_tab(ui, vi, &mut cfg, &mut cfg_changed, snap.count),
                             2 => self.render_backup_tab(ui, vi, &mut cfg, &mut cfg_changed),
                             _ => {
+                                if let Some(d) = &diag {
+                                    self.render_diag_card(ui, &snap, d, &mut cfg, &mut cfg_changed);
+                                    ui.add_space(12.0);
+                                }
                                 self.render_status_tiles(ui, vi, &snap, &cfg);
                                 ui.add_space(12.0);
                                 self.render_launch_button(ui, vi, snap.cdp_ok, snap.is_launching, cfg.cdp_port);
@@ -192,6 +219,8 @@ impl eframe::App for NoLineLimitApp {
                                 Self::render_notice_card(ui, vi);
                                 ui.add_space(12.0);
                                 self.render_settings_card(ctx, ui, vi, &mut cfg, &mut cfg_changed);
+                                ui.add_space(12.0);
+                                self.render_install_card(ui, vi);
                             }
                         }
                         ui.add_space(6.0);

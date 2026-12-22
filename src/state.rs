@@ -165,6 +165,46 @@ pub struct SharedState {
     /// Bumped by the "Connect" button to ask own_browser.rs to connect now.
     pub own_connect_request: u64,
     pub restore_payload: Option<std::sync::Arc<String>>,
+    /// Health of every page the launcher injected (key = CDP target id), for the Home tab check.
+    pub pages: std::collections::HashMap<String, PageRecord>,
+    /// What the debug port answered on the last probe.
+    pub probe: crate::diagnose::CdpProbe,
+    pub probe_no_chart_since: Option<std::time::Instant>,
+    /// TradingView Desktop process seen by the watcher.
+    pub tv_running: bool,
+    /// Since when TradingView runs but the debug port does not answer.
+    pub unreachable_since: Option<std::time::Instant>,
+    /// Bumped by "Reload chart": every connection reloads its page once.
+    pub reload_seq: u64,
+}
+
+/// One injected page plus the timers the health check needs.
+#[derive(Clone, Debug, Default)]
+pub struct PageRecord {
+    pub health: crate::diagnose::PageHealth,
+    /// Set while we wait for the overlay to answer (after inject, or since it went missing).
+    pub waiting_since: Option<std::time::Instant>,
+    pub no_chart_since: Option<std::time::Instant>,
+}
+
+impl PageRecord {
+    /// Health with the timers turned into seconds (what diagnose() reads).
+    pub fn snapshot(&self) -> crate::diagnose::PageHealth {
+        let mut h = self.health.clone();
+        h.injected_secs = self.waiting_since.map(|t| t.elapsed().as_secs());
+        h.no_chart_secs = self.no_chart_since.map(|t| t.elapsed().as_secs()).unwrap_or(0);
+        h
+    }
+}
+
+impl SharedState {
+    /// Updates one page record (creating it) and wakes the UI.
+    pub fn page_mut(&mut self, id: &str) -> &mut PageRecord {
+        if let Some(ctx) = &self.egui_ctx {
+            ctx.request_repaint();
+        }
+        self.pages.entry(id.to_string()).or_default()
+    }
 }
 
 impl SharedState {

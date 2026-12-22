@@ -51,6 +51,7 @@ const FILES = [
   "src/draw/hit.js",
   "src/draw/render_helpers.js",
   "src/draw/render.js",
+  "src/draw/ruler.js",
   "src/core/events.js",
   "src/core/touch.js",
   "src/features/alerts_multi.js",
@@ -68,7 +69,8 @@ const FILES = [
   "src/features/init.js",
 ];
 
-const body = FILES.map((rel) => fs.readFileSync(path.join(rootDir, rel), "utf8")).join("\n");
+// Normalise Windows line endings (git autocrlf) so every machine builds the same bundle and id.
+const body = FILES.map((rel) => fs.readFileSync(path.join(rootDir, rel), "utf8").replace(/\r\n/g, "\n")).join("\n");
 
 // Build id: lets a freshly injected bundle notice that an older overlay is still running in the
 // page (launcher updated without reloading TradingView) and reload the page once to swap it.

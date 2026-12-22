@@ -50,10 +50,12 @@ impl NoLineLimitApp {
         &mut self,
         ui: &mut egui::Ui,
         snap: &UiSnapshot,
+        diag: Option<&crate::diagnose::Diagnosis>,
         cfg: &mut LauncherConfig,
         cfg_changed: &mut bool,
     ) {
         let vi = snap.vi;
+        let problem = diag.filter(|d| d.level == crate::diagnose::DiagLevel::Error);
         ui.horizontal(|ui| {
             draw_app_logo(ui);
             ui.add_space(10.0);
@@ -93,7 +95,9 @@ impl NoLineLimitApp {
                     *cfg_changed = true;
                 }
 
-                let (status_txt, status_col) = if snap.count > 0 {
+                let (status_txt, status_col) = if problem.is_some() {
+                    (tr(vi, "Needs attention", "Cần xử lý").to_string(), theme::DANGER)
+                } else if snap.count > 0 {
                     (format!("{} ({})", tr(vi, "Active", "Đang chạy"), snap.count), theme::SUCCESS)
                 } else if snap.cdp_ok {
                     (tr(vi, "Debug Ready", "Debug sẵn sàng").to_string(), egui::Color32::from_rgb(59, 130, 246))

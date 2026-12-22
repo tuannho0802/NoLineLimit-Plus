@@ -30,14 +30,80 @@ pub struct CdpTarget {
 }
 
 pub fn is_tradingview_target(t: &CdpTarget) -> bool {
-    if t.target_type != "page" && t.target_type != "webview" {
+    if !is_page_target(t) {
         return false;
     }
     let u = t.url.to_lowercase();
     if !(u.starts_with("http://") || u.starts_with("https://")) || u.contains("splashdata") {
         return false;
     }
-    u.contains("tradingview.com") || t.title.to_lowercase().contains("tradingview")
+    // Any TradingView domain (tradingview.com, regional mirrors, desktop hosts), or the title.
+    let host = u.split("://").nth(1).unwrap_or("").split(['/', '?', '#']).next().unwrap_or("");
+    host.contains("tradingview") || t.title.to_lowercase().contains("tradingview")
+}
+
+/// A page-like target (not a worker, service worker, iframe or DevTools window).
+pub fn is_page_target(t: &CdpTarget) -> bool {
+    (t.target_type == "page" || t.target_type == "webview") && !t.url.starts_with("devtools://")
+}
+
+/// Build id of the overlay bundle this launcher injects (written by overlay/build.mjs).
+pub fn overlay_build() -> &'static str {
+    static BUILD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    BUILD.get_or_init(|| {
+        let head = &OVERLAY_JS[..OVERLAY_JS.len().min(400)];
+        head.split("NLL_BUILD = \"").nth(1).and_then(|r| r.split('"').next()).unwrap_or("").to_string()
+    })
+}
+
+/// Expression the launcher evaluates every few seconds to read the overlay's health.
+const HEALTH_EXPR: &str = r#"(() => { try { const p = window.__TV_DRAW_PRO__; if (!p) return JSON.stringify({ missing: true, ready: document.readyState }); return JSON.stringify(typeof p.health === "function" ? p.health() : { build: p.build || "", legacy: true, chart: true }); } catch (e) { return JSON.stringify({ missing: true, error: String(e && e.message || e) }); } })()"#;
+
+fn set_page(shared: &Arc<StdMutex<SharedState>>, id: &str, f: impl FnOnce(&mut crate::state::PageRecord)) {
+    if let Ok(mut st) = shared.lock() {
+        f(st.page_mut(id));
+    }
+}
+
+/// Text of a CDP exceptionDetails object.
+fn exception_text(ex: &Value) -> String {
+    let desc = ex["exception"]["description"].as_str().unwrap_or("");
+    let text = ex["text"].as_str().unwrap_or("");
+    let line = ex["lineNumber"].as_i64().map(|l| format!(" (line {})", l + 1)).unwrap_or_default();
+    let msg = if !desc.is_empty() { desc.lines().next().unwrap_or(desc).to_string() } else { text.to_string() };
+    format!("{msg}{line}")
+}
+
+/// Applies one health answer from the overlay to the page record.
+pub fn apply_health(rec: &mut crate::state::PageRecord, v: &Value) {
+    use crate::diagnose::PagePhase;
+    let now = std::time::Instant::now();
+    let h = &mut rec.health;
+    if v["missing"].as_bool() == Some(true) {
+        h.missing = true;
+        h.build.clear();
+        if rec.waiting_since.is_none() {
+            rec.waiting_since = Some(now);
+        }
+        return;
+    }
+    h.missing = false;
+    if !matches!(h.phase, PagePhase::ScriptError(_)) {
+        h.phase = PagePhase::Running;
+    }
+    rec.waiting_since = None;
+    h.build = v["build"].as_str().unwrap_or("").to_string();
+    h.version = v["version"].as_str().unwrap_or("").to_string();
+    h.chart = v["chart"].as_bool().unwrap_or(false);
+    h.render_errors = v["renderErrors"].as_u64().unwrap_or(0);
+    h.last_error = v["lastError"].as_str().unwrap_or("").to_string();
+    h.frame_ago_ms = v["frameAgoMs"].as_i64().unwrap_or(-1);
+    h.hidden = v["hidden"].as_bool().unwrap_or(false);
+    if h.chart {
+        rec.no_chart_since = None;
+    } else if rec.no_chart_since.is_none() {
+        rec.no_chart_since = Some(now);
+    }
 }
 
 /// One page connection: either the page's own DevTools WebSocket (TradingView Desktop, or a
@@ -153,11 +219,17 @@ async fn attach_and_inject(
         return;
     };
 
+    set_page(&shared, &target.id, |r| {
+        r.health.title = target.title.clone();
+        r.health.url = target.url.clone();
+        r.health.phase = crate::diagnose::PagePhase::Connecting;
+    });
     let ws_stream = match connect_async(&ws_url).await {
         Ok((stream, _)) => stream,
         Err(e) => {
             if let Ok(mut st) = shared.lock() {
                 st.log(LogLevel::Error, "CDP", format!("WS connect failed ({}): {e}", target.title));
+                st.page_mut(&target.id).health.phase = crate::diagnose::PagePhase::ConnectFailed(format!("WebSocket: {e}"));
             }
             active_ids.lock().await.remove(&target.id);
             return;
@@ -239,6 +311,7 @@ pub async fn inject_and_serve(
         }
     }
 
+    let eval_id = next_id;
     let eval_cmd = json!({
         "id": next_id,
         "method": "Runtime.evaluate",
@@ -258,7 +331,16 @@ pub async fn inject_and_serve(
     if let Ok(mut st) = shared.lock() {
         st.connected_count += 1;
         st.log(LogLevel::Success, "CDP", format!("Injected: {} ({})", title, url));
+        let rec = st.page_mut(target_id);
+        rec.health.title = title.to_string();
+        rec.health.url = url.to_string();
+        rec.health.phase = crate::diagnose::PagePhase::Injected;
+        rec.waiting_since = Some(std::time::Instant::now());
     }
+    // Health check: ask the overlay every few seconds whether it runs and draws.
+    let mut health_ids: HashSet<u64> = HashSet::new();
+    let mut health_tick = tokio::time::interval(Duration::from_secs(3));
+    let mut seen_reload = shared.lock().map(|st| st.reload_seq).unwrap_or(0);
 
     // Journal screenshots waiting for their Page.captureScreenshot response, by command id.
     let mut pending_captures: HashMap<u64, ActionRequest> = HashMap::new();
@@ -272,6 +354,32 @@ pub async fn inject_and_serve(
     loop {
         let msg = tokio::select! {
             m = conn.recv() => match m { Some(m) => m, None => break },
+            _ = health_tick.tick() => {
+                let reload = shared.lock().map(|st| st.reload_seq).unwrap_or(seen_reload);
+                if reload != seen_reload {
+                    seen_reload = reload;
+                    let cmd = json!({ "id": next_id, "method": "Page.reload", "params": { "ignoreCache": false } });
+                    next_id += 1;
+                    if conn.send(cmd).await.is_err() { break; }
+                    set_page(&shared, target_id, |r| {
+                        if matches!(r.health.phase, crate::diagnose::PagePhase::ScriptError(_)) {
+                            r.health.phase = crate::diagnose::PagePhase::Injected;
+                        }
+                        r.waiting_since = Some(std::time::Instant::now());
+                    });
+                    continue;
+                }
+                let cmd = json!({ "id": next_id, "method": "Runtime.evaluate", "params": { "expression": HEALTH_EXPR, "returnByValue": true } });
+                health_ids.insert(next_id);
+                if health_ids.len() > 20 {
+                    // Answers that never came (page reloading): forget the oldest.
+                    let min = health_ids.iter().copied().min().unwrap_or(0);
+                    health_ids.remove(&min);
+                }
+                next_id += 1;
+                if conn.send(cmd).await.is_err() { break; }
+                continue;
+            },
             _ = tick.tick() => {
                 let (now_features, restore) = match shared.lock() {
                     Ok(st) => (
@@ -309,6 +417,27 @@ pub async fn inject_and_serve(
                 break;
             }
         };
+        if let Some(id) = val.get("id").and_then(|i| i.as_u64()) {
+            if id == eval_id {
+                let ex = &val["result"]["exceptionDetails"];
+                if !ex.is_null() {
+                    let msg = exception_text(ex);
+                    if let Ok(mut st) = shared.lock() {
+                        st.log(LogLevel::Error, "OVERLAY", format!("Overlay failed to start ({}): {msg}", title));
+                        st.page_mut(target_id).health.phase = crate::diagnose::PagePhase::ScriptError(msg);
+                    }
+                }
+                continue;
+            }
+            if health_ids.remove(&id) {
+                if let Some(text) = val["result"]["result"]["value"].as_str() {
+                    if let Ok(v) = serde_json::from_str::<Value>(text) {
+                        set_page(&shared, target_id, |r| apply_health(r, &v));
+                    }
+                }
+                continue;
+            }
+        }
         // Response to a screenshot we requested for a journal entry.
         if let Some(id) = val.get("id").and_then(|i| i.as_u64()) {
             if let Some(req) = pending_captures.remove(&id) {
@@ -397,6 +526,7 @@ pub async fn inject_and_serve(
 
     active_ids.lock().await.remove(target_id);
     if let Ok(mut st) = shared.lock() {
+        st.pages.remove(target_id);
         st.connected_count = st.connected_count.saturating_sub(1);
         st.log(LogLevel::Warn, "CDP", format!("Detached: {}", title));
     }
@@ -449,6 +579,30 @@ async fn finish_journal(http: &reqwest::Client, req: ActionRequest, resp: &Value
     Ok(msg)
 }
 
+/// Stores what the debug port answered: the app behind it and its pages.
+fn record_probe(shared: &Arc<StdMutex<SharedState>>, targets: &[CdpTarget], version: &Value) {
+    let Ok(mut st) = shared.lock() else { return };
+    let pages: Vec<(String, String)> = targets.iter().filter(|t| is_page_target(t)).map(|t| (t.title.clone(), t.url.clone())).collect();
+    let matched = targets.iter().filter(|t| is_tradingview_target(t)).count();
+    if matched > 0 {
+        st.probe_no_chart_since = None;
+    } else if st.probe_no_chart_since.is_none() {
+        st.probe_no_chart_since = Some(std::time::Instant::now());
+        // Log once per episode, with the pages seen: the first thing to look at in a bug report.
+        let list = pages.iter().take(5).map(|(t, u)| format!("{t} <{u}>")).collect::<Vec<_>>().join(", ");
+        let ua = version["User-Agent"].as_str().unwrap_or("");
+        st.log(LogLevel::Warn, "CDP", format!("Debug port answers but no TradingView chart page (app: {ua}; pages: {})", if list.is_empty() { "none".to_string() } else { list }));
+    }
+    let no_chart_page_secs = st.probe_no_chart_since.map(|t| t.elapsed().as_secs()).unwrap_or(0);
+    st.probe = crate::diagnose::CdpProbe {
+        browser: version["Browser"].as_str().unwrap_or("").to_string(),
+        user_agent: version["User-Agent"].as_str().unwrap_or("").to_string(),
+        pages,
+        matched,
+        no_chart_page_secs,
+    };
+}
+
 pub fn start_cdp_watcher(shared: Arc<StdMutex<SharedState>>, start_hidden: bool) {
     std::thread::spawn(move || {
         let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
@@ -456,7 +610,7 @@ pub fn start_cdp_watcher(shared: Arc<StdMutex<SharedState>>, start_hidden: bool)
         };
         rt.block_on(async move {
             let client = reqwest::Client::builder()
-                .timeout(Duration::from_millis(900))
+                .timeout(Duration::from_millis(2500))
                 .build()
                 .unwrap_or_else(|_| reqwest::Client::new());
             let active_ids: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
@@ -468,6 +622,7 @@ pub fn start_cdp_watcher(shared: Arc<StdMutex<SharedState>>, start_hidden: bool)
                 .unwrap_or(false);
             let mut auto_launched = start_hidden && !boot_tv_allowed;
             let mut auto_restarted_for_session = false;
+            let mut had_cdp_session = false;
             let mut last_connected_at: Option<std::time::Instant> = None;
 
             let mut idle_ticks: u32 = 0;
@@ -482,12 +637,19 @@ pub fn start_cdp_watcher(shared: Arc<StdMutex<SharedState>>, start_hidden: bool)
                 let tv_running = is_tradingview_process_running();
                 let should_probe = tv_running || idle_ticks.is_multiple_of(2);
                 idle_ticks = idle_ticks.wrapping_add(1);
+                if !should_probe {
+                    // Skipped probe (TradingView not running): keep the last state instead of
+                    // reporting a disconnect every other tick.
+                    tokio::time::sleep(Duration::from_secs(4)).await;
+                    continue;
+                }
 
                 if should_probe {
                     if let Ok(resp) = client.get(&endpoint).send().await {
                         connected_now = true;
                         auto_launched = true;
                         auto_restarted_for_session = false;
+                        had_cdp_session = true;
                         last_connected_at = Some(std::time::Instant::now());
                         if let Ok(mut st) = shared.lock() {
                             if !st.cdp_reachable {
@@ -495,8 +657,15 @@ pub fn start_cdp_watcher(shared: Arc<StdMutex<SharedState>>, start_hidden: bool)
                                 st.log(LogLevel::Success, "CDP", format!("CDP port {port} connected"));
                             }
                         }
+                        let targets = resp.json::<Vec<CdpTarget>>().await.unwrap_or_default();
+                        // Who answers on the port, and which pages it has (for the Home tab check).
+                        let version = match client.get(format!("http://127.0.0.1:{port}/json/version")).send().await {
+                            Ok(r) => r.json::<Value>().await.unwrap_or(Value::Null),
+                            Err(_) => Value::Null,
+                        };
+                        record_probe(&shared, &targets, &version);
                         if auto_inject {
-                            if let Ok(targets) = resp.json::<Vec<CdpTarget>>().await {
+                            {
                                 for t in targets {
                                     let mut guard = active_ids.lock().await;
                                     if is_tradingview_target(&t) && !guard.contains(&t.id) {
@@ -533,6 +702,18 @@ pub fn start_cdp_watcher(shared: Arc<StdMutex<SharedState>>, start_hidden: bool)
                         }
                     }
                 }
+                if let Ok(mut st) = shared.lock() {
+                    st.tv_running = tv_running;
+                    if connected_now || !tv_running {
+                        st.unreachable_since = None;
+                    } else if st.unreachable_since.is_none() {
+                        st.unreachable_since = Some(std::time::Instant::now());
+                    }
+                    if !connected_now {
+                        st.probe = crate::diagnose::CdpProbe::default();
+                        st.probe_no_chart_since = None;
+                    }
+                }
                 if !connected_now {
                     if let Ok(mut st) = shared.lock() {
                         if st.cdp_reachable {
@@ -542,11 +723,19 @@ pub fn start_cdp_watcher(shared: Arc<StdMutex<SharedState>>, start_hidden: bool)
                     }
                     if !tv_running {
                         auto_restarted_for_session = false;
+                        had_cdp_session = false;
                     }
+                    let has_active_ws = !active_ids.lock().await.is_empty();
                     let recently_disconnected = last_connected_at
-                        .map(|t| t.elapsed() < Duration::from_secs(12))
+                        .map(|t| t.elapsed() < Duration::from_secs(20))
                         .unwrap_or(false);
-                    if !is_launching && auto_inject && tv_running && !recently_disconnected {
+                    if !is_launching
+                        && auto_inject
+                        && tv_running
+                        && !had_cdp_session
+                        && !has_active_ws
+                        && !recently_disconnected
+                    {
                         if !auto_restarted_for_session {
                             auto_restarted_for_session = true;
                             auto_launched = true;

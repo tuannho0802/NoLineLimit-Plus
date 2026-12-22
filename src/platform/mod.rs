@@ -23,6 +23,74 @@ pub fn open_folder(dir: &std::path::Path) {
     let _ = Command::new("xdg-open").arg(&dir).spawn();
 }
 
+/// Opens the folder that contains `file`, with the file selected where the OS supports it.
+pub fn reveal_in_folder(file: &std::path::Path) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("explorer").raw_arg(format!("/select,\"{}\"", file.display())).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("open").arg("-R").arg(file).spawn();
+    #[cfg(target_os = "linux")]
+    if let Some(dir) = file.parent() {
+        open_folder(dir);
+    }
+}
+
+/// True when running from a cargo build folder (target/debug or target/release).
+pub fn is_dev_build() -> bool {
+    std::env::current_exe()
+        .map(|p| {
+            let s = p.to_string_lossy().replace('\\', "/").to_lowercase();
+            s.contains("/target/debug/") || s.contains("/target/release/")
+        })
+        .unwrap_or(false)
+}
+
+/// Removes NoLineLimit: turns off start-with-OS, then (after this process exits) deletes the
+/// program file and, when asked, the data folder. Returns what will be removed.
+pub fn uninstall_self(delete_data: bool) -> Result<String, String> {
+    let _ = set_os_autostart(false);
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let data = crate::config::app_data_dir();
+    // Never delete anything that is not our own data folder.
+    let data_ok = delete_data && data.file_name().and_then(|n| n.to_str()) == Some("NoLineLimit");
+    let delete_exe = !is_dev_build();
+    if !delete_exe && !data_ok {
+        return Ok("Start with OS turned off (local build: program file kept)".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut script = String::from("ping 127.0.0.1 -n 3 > nul");
+        if delete_exe {
+            script.push_str(&format!(" & del /f /q \"{}\"", exe.display()));
+        }
+        if data_ok {
+            script.push_str(&format!(" & rmdir /s /q \"{}\"", data.display()));
+        }
+        hidden_cmd("cmd").raw_arg("/c").raw_arg(&script).spawn().map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let q = |p: &std::path::Path| format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"));
+        let mut script = String::from("sleep 2");
+        if delete_exe {
+            script.push_str(&format!("; rm -f {}", q(&exe)));
+        }
+        if data_ok {
+            script.push_str(&format!("; rm -rf {}", q(&data)));
+        }
+        Command::new("sh").arg("-c").arg(&script).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(format!(
+        "Uninstalling: {}{}",
+        if delete_exe { exe.display().to_string() } else { "program file kept (local build)".to_string() },
+        if data_ok { format!(" + data {}", data.display()) } else { String::new() }
+    ))
+}
+
 pub fn hidden_cmd(program: &str) -> Command {
     let mut cmd = Command::new(program);
     #[cfg(target_os = "windows")]

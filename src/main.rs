@@ -5,6 +5,7 @@ mod backup;
 mod own_browser;
 mod cdp;
 mod config;
+mod diagnose;
 mod i18n;
 mod launcher;
 mod platform;
@@ -48,6 +49,7 @@ fn main() -> eframe::Result<()> {
         own_browser_status: String::new(),
         own_connect_request: 0,
         restore_payload: None,
+        ..Default::default()
     };
     initial_state.log(
         LogLevel::Info,

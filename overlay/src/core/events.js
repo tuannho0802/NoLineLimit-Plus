@@ -165,6 +165,7 @@ function selectTool(id) {
   if (!isToolEnabled(id)) id = "cursor";
   if (state.tool !== id) nllLog(`Tool: ${id}`);
   state.tool = id;
+  if (id !== "ruler") state.ruler = null;
   state.activeVariant = null;
   state.pathDraft = null;
   state.draft = null;
@@ -540,6 +541,11 @@ overlay.addEventListener("mousedown", (e) => {
         break;
       }
     }
+    return;
+  }
+
+  if (state.tool === "ruler") {
+    rulerDown(x, y);
     return;
   }
 
@@ -926,6 +932,11 @@ window.addEventListener(
       }
       state.selectedIds = nextSet;
       state.selectedId = Array.from(nextSet)[0] || null;
+      return;
+    }
+    if (state.ruler && !state.ruler.done) {
+      state.magnetSnap = mag.snapped ? { x, y } : null;
+      rulerMove(x, y);
       return;
     }
     if (state.pathDraft) {
@@ -1362,6 +1373,10 @@ window.addEventListener(
         closeSettingsModal(false);
         return;
       }
+      if (clearRuler() && state.tool === "ruler") {
+        selectTool("cursor");
+        return;
+      }
       if (state.replay && state.replay.picking) {
         if (state.replay.cutTime != null) {
           state.replay.picking = false;
@@ -1773,22 +1788,40 @@ function hideTvAdElement(el) {
 }
 
 let lastAdScanAt = 0;
+let lastConnRestoreAt = 0;
+
+function findRestoreConnectionBtn(el) {
+  const btns = el.querySelectorAll("button, [role='button']");
+  for (const b of btns) {
+    const t = (b.textContent || "").trim().toLowerCase();
+    if (/restore connection|reconnect|khôi phục kết nối/.test(t)) return b;
+  }
+  return null;
+}
 
 function dismissTvPopupsAndAds(force) {
   if (state.config.blockTvAds === false || document.hidden) return;
   const now = performance.now();
   if (!force && now - lastAdScanAt < 1500) return;
   lastAdScanAt = now;
-  syncTvPaywallFlag(true);
   const nodes = document.querySelectorAll('[role="dialog"], [data-dialog-name], [data-name*="dialog" i], [data-role="toast-container"] > *, [class*="toast" i], [class*="promo" i], [class*="banner" i], [class*="adBadge" i], [class*="ad-badge" i]');
   for (const el of nodes) {
     if (el.closest("#tvd-root, [class*='tvd-'], [id^='tvd-']") || (el.id && el.id.startsWith("tvd-"))) continue;
     const dn = (el.getAttribute("data-dialog-name") || el.getAttribute("data-name") || "").toLowerCase();
     if (TV_SAFE_DIALOGS.has(dn)) continue;
+    const rawTxt = (el.textContent || "").trim();
+    const restoreBtn = findRestoreConnectionBtn(el);
+    if (restoreBtn || /closed this connection|exceeded your plan.?s limits|khôi phục kết nối/i.test(rawTxt)) {
+      /** @type {HTMLElement} */ (el).style.removeProperty("display");
+      if (restoreBtn && document.hasFocus() && now - lastConnRestoreAt > 15000) {
+        lastConnRestoreAt = now;
+        restoreBtn.click();
+      }
+      continue;
+    }
     const isPromoAttr = /gopro|go-pro|trial|promo|upgrade|paywall|paid-only|black-friday|cyber-monday|special-offer|upsell|toast-ad/.test(dn);
     const hasPromoLink = !!el.querySelector('a[href*="/pricing"], a[href*="/gopro"], a[href*="/black-friday"], a[href*="/cyber-monday"]');
     const hasAdIframe = !!el.querySelector('iframe[src*="doubleclick"], iframe[src*="googlesyndication"], iframe[src*="adservice"], iframe[id*="google_ads"], iframe[title*="ad" i]');
-    const rawTxt = (el.textContent || "").trim();
     const isToast = el.matches('[data-role="toast-container"] > *, [class*="toast" i]');
     let isEmptyAdToast = false;
     if (isToast && rawTxt.length <= 3 && el.querySelector('button, [role="button"], [class*="close" i]')) {
@@ -1841,8 +1874,6 @@ function applyTvAdBlocker() {
     const st = document.createElement("style");
     st.id = TV_AD_STYLE_ID;
     st.textContent = [
-      '[data-name="gopro-dialog"]',
-      '[data-dialog-name*="gopro" i]',
       '[data-dialog-name*="trial" i]',
       '[data-dialog-name*="promo" i]',
       '[data-dialog-name*="paywall" i]',
@@ -1888,6 +1919,10 @@ if (typeof MutationObserver !== "undefined" && document.body) {
   });
   adObs.observe(document.body, { childList: true, subtree: true });
 }
+
+window.addEventListener("focus", () => {
+  dismissTvPopupsAndAds(true);
+});
 
 setInterval(() => {
   if (document.hidden) return;
@@ -2022,9 +2057,16 @@ function renderOverlayNow() {
   const frameRes = frameTv && frameTv.c && frameTv.c.resolution ? String(frameTv.c.resolution() || "").toUpperCase() : "";
   for (const s of getShapes()) {
     if (!isShapeVisible(s, frameRes)) continue;
-    drawShapeClearOfCandles(s, s.id === state.selectedId || state.selectedIds.has(s.id), s.id === state.hoverId);
+    // One broken drawing must never stop the others (or the whole render loop).
+    try {
+      drawShapeClearOfCandles(s, s.id === state.selectedId || state.selectedIds.has(s.id), s.id === state.hoverId);
+    } catch (e) {
+      try { ctx.restore(); } catch {}
+      reportRenderError(`shape ${s.tool}`, e);
+    }
   }
-  runFeatureFrame(frameTv);
+  try { runFeatureFrame(frameTv); } catch (e) { reportRenderError("add-ons", e); }
+  try { drawRuler(frameTv); } catch (e) { reportRenderError("ruler", e); }
   if (state.magnetSnap) {
     ctx.save();
     ctx.beginPath();
@@ -2052,14 +2094,49 @@ function renderOverlayNow() {
   frameTv = null;
 }
 
+// Render errors are sent to the launcher log once per kind (not 60 times a second), and counted
+// for the launcher's health check (window.__TV_DRAW_PRO__.health()).
+const renderErrors = { count: 0, last: "", seen: new Set() };
+function reportRenderError(where, e) {
+  const msg = `${where}: ${e && e.message ? e.message : e}`;
+  renderErrors.count++;
+  renderErrors.last = msg;
+  if (renderErrors.seen.has(msg) || renderErrors.seen.size > 50) return;
+  renderErrors.seen.add(msg);
+  try { overlayLog("error", "RENDER", msg + (e && e.stack ? ` | ${String(e.stack).split("\n").slice(1, 3).join(" ").trim()}` : "")); } catch {}
+}
+let lastFrameAt = 0;
 function frame() {
-  if (!document.hidden) renderOverlayNow();
+  if (!document.hidden) {
+    try {
+      renderOverlayNow();
+    } catch (e) {
+      frameTv = null;
+      reportRenderError("frame", e);
+    }
+  }
+  lastFrameAt = Date.now();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 window.__TV_DRAW_PRO__ = {
   build: typeof NLL_BUILD !== "undefined" ? NLL_BUILD : "",
+  /** Read by the launcher to check the overlay is alive and drawing on a chart. */
+  health: () => {
+    let chart = false;
+    try { chart = !!tvChart(); } catch {}
+    return {
+      version: typeof NLL_VERSION !== "undefined" ? NLL_VERSION : "",
+      build: typeof NLL_BUILD !== "undefined" ? NLL_BUILD : "",
+      chart,
+      shapes: (() => { try { return getShapes().length; } catch { return -1; } })(),
+      frameAgoMs: lastFrameAt ? Date.now() - lastFrameAt : -1,
+      hidden: !!document.hidden,
+      renderErrors: renderErrors.count,
+      lastError: renderErrors.last,
+    };
+  },
   toggle: () => {
     state.visible = !state.visible;
     statusPill.style.display = state.visible && !window.__TV_DRAW_MOBILE__ ? "flex" : "none";

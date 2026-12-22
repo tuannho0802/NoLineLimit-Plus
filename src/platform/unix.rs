@@ -156,7 +156,14 @@ pub fn is_tradingview_process_running() -> bool {
 }
 
 pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) -> Result<(), String> {
-    let flag = format!("--remote-debugging-port={port}");
+    let port_flag = format!("--remote-debugging-port={port}");
+    // Keep the chart (and the overlay) running when TradingView is in the background or covered.
+    let flags = [
+        port_flag.as_str(),
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+    ];
     let custom = custom_tv_path.trim();
 
     #[cfg(target_os = "macos")]
@@ -166,14 +173,14 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
             std::thread::sleep(Duration::from_millis(600));
         }
         if !custom.is_empty() {
-            if Command::new("open").args(["-a", custom, "--args", &flag]).spawn().is_ok() {
+            if Command::new("open").args(["-a", custom, "--args"].iter().copied().chain(flags.iter().copied())).spawn().is_ok() {
                 return Ok(());
             }
-            if Command::new(custom).arg(&flag).spawn().is_ok() {
+            if Command::new(custom).args(flags).spawn().is_ok() {
                 return Ok(());
             }
         }
-        if Command::new("open").args(["-a", "TradingView", "--args", &flag]).spawn().is_ok() {
+        if Command::new("open").args(["-a", "TradingView", "--args"].iter().copied().chain(flags.iter().copied())).spawn().is_ok() {
             return Ok(());
         }
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
@@ -181,7 +188,7 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
             PathBuf::from("/Applications/TradingView.app/Contents/MacOS/TradingView"),
             home.join("Applications/TradingView.app/Contents/MacOS/TradingView"),
         ] {
-            if bin.exists() && Command::new(&bin).arg(&flag).spawn().is_ok() {
+            if bin.exists() && Command::new(&bin).args(flags).spawn().is_ok() {
                 return Ok(());
             }
         }
@@ -194,20 +201,20 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
             let _ = Command::new("pkill").args(["-f", "tradingview"]).output();
             std::thread::sleep(Duration::from_millis(600));
         }
-        if !custom.is_empty() && Command::new(custom).arg(&flag).spawn().is_ok() {
+        if !custom.is_empty() && Command::new(custom).args(flags).spawn().is_ok() {
             return Ok(());
         }
-        if Command::new("tradingview").arg(&flag).spawn().is_ok() {
+        if Command::new("tradingview").args(flags).spawn().is_ok() {
             return Ok(());
         }
-        if Command::new("flatpak").args(["run", "com.tradingview.TradingView", &flag]).spawn().is_ok() {
+        if Command::new("flatpak").args(["run", "com.tradingview.TradingView"].iter().copied().chain(flags.iter().copied())).spawn().is_ok() {
             return Ok(());
         }
-        if Command::new("snap").args(["run", "tradingview", &flag]).spawn().is_ok() {
+        if Command::new("snap").args(["run", "tradingview"].iter().copied().chain(flags.iter().copied())).spawn().is_ok() {
             return Ok(());
         }
         for bin in ["/opt/TradingView/tradingview", "/usr/bin/tradingview"] {
-            if PathBuf::from(bin).exists() && Command::new(bin).arg(&flag).spawn().is_ok() {
+            if PathBuf::from(bin).exists() && Command::new(bin).args(flags).spawn().is_ok() {
                 return Ok(());
             }
         }

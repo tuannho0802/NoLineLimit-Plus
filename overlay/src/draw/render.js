@@ -710,52 +710,8 @@
       case "measure":
       case "daterange":
       case "datepricerange": {
-        const x = Math.min(a.x, b.x);
-        const y = Math.min(a.y, b.y);
-        const w = Math.abs(b.x - a.x);
-        const h = Math.abs(b.y - a.y);
-        const p1 = shape.pts[0]?.price;
-        const p2 = shape.pts[1]?.price;
-        const up = b.y <= a.y;
-        const mCol = shape.tool === "daterange" ? "#2962ff" : up ? "#2962ff" : "#f23645";
-        ctx.fillStyle = mCol;
-        ctx.strokeStyle = mCol;
-        ctx.globalAlpha = 0.16;
-        ctx.fillRect(x, y, w, h);
-        ctx.globalAlpha = 1;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x, y, w, h);
-        ctx.beginPath();
-        if (shape.tool !== "daterange") {
-          ctx.moveTo(x + w / 2, y);
-          ctx.lineTo(x + w / 2, y + h);
-        }
-        ctx.moveTo(x, y + h / 2);
-        ctx.lineTo(x + w, y + h / 2);
-        ctx.stroke();
-
-        if (feat("measurePlus") && drawMeasurePlusLabel(ctx, shape, x, y, w, h, up, mCol)) break;
-        const parts = [];
-        if (shape.tool !== "daterange" && p1 != null && p2 != null) {
-          const diff = p2 - p1;
-          const pct = p1 !== 0 ? (diff / p1) * 100 : 0;
-          parts.push(`${diff >= 0 ? "+" : ""}${diff.toFixed(2)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)`);
-        }
-        if (shape.tool !== "measure" && shape.pts[0]?.time != null && shape.pts[1]?.time != null) {
-          const mins = Math.round(Math.abs(shape.pts[1].time - shape.pts[0].time) / 60);
-          parts.push(mins >= 1440 ? `${(mins / 1440).toFixed(1)}d` : mins >= 60 ? `${(mins / 60).toFixed(1)}h` : `${mins}m`);
-        }
-        const txt = parts.length ? parts.join(" · ") : `${Math.round(w)}px`;
-        ctx.font = "600 11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
-        const tw = ctx.measureText(txt).width + 14;
-        const pillX = x + w / 2 - tw / 2;
-        const pillY = up ? y - 24 : y + h + 6;
-        ctx.fillStyle = mCol;
-        ctx.beginPath();
-        ctx.roundRect(pillX, pillY, tw, 20, 4);
-        ctx.fill();
-        ctx.fillStyle = "#ffffff";
-        ctx.fillText(txt, pillX + 7, pillY + 13.5);
+        // TradingView look: fill, edge lines, arrows from start to end, label under / over the box.
+        drawMeasureBox(ctx, a, b, shape.tool, rangeShapeLines(shape, frameTv || tvChart()));
         break;
       }
 

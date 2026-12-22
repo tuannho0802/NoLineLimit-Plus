@@ -151,6 +151,8 @@
     drag: null,
     draft: null,
     pathDraft: null,
+    /** @type {{a:any, b:any, done:boolean}|null} TradingView-style ruler (not saved). */
+    ruler: null,
     /** True while the drawing settings dialog is open (its OK button saves the tool defaults). */
     settingsModalOpen: false,
     replay: {

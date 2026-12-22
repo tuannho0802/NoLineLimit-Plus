@@ -1,6 +1,6 @@
 {
   "name": "tv-draw-injector",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "NoLineLimit Plus — unlimited drawing overlay for TradingView",
   "main": "index.js",
   "scripts": {

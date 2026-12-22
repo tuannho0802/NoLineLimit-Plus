@@ -102,6 +102,14 @@
     return { p1: shape.tool === "daterange" ? null : p1, p2: shape.tool === "daterange" ? null : p2, t1: shape.tool === "measure" ? null : t1, t2: shape.tool === "measure" ? null : t2, bars: shape.tool === "measure" ? null : bars, volume: shape.tool === "measure" ? null : volume };
   }
 
+  /** The add-on's extra line (pips / per lot / ATR) shown under the TradingView label, or "". */
+  function measurePlusExtraLine(shape, tv) {
+    if (shape.tool === "daterange") return "";
+    const c = Object.assign({}, mpCfg(), { price: false, pct: false, ticks: false, bars: false, duration: false, volume: false });
+    const lines = measurePlusLines(measureInfo(shape, tv), measureEnv(tv), c);
+    return lines.join(" · ");
+  }
+
   // Called from the renderer when the add-on is on; draws a multi-line label. Returns true if drawn.
   function drawMeasurePlusLabel(ctx, shape, x, y, w, h, up, col) {
     const tv = frameTv || tvChart();

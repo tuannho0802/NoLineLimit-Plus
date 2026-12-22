@@ -787,7 +787,8 @@
     if (s.includes("shortposition") || s.includes("riskrewardshort")) return "short";
     if (s.includes("dateandprice")) return "datepricerange";
     if (s.includes("daterange")) return "daterange";
-    if (s.includes("pricerange") || s.includes("measure")) return "measure";
+    if (s.includes("pricerange")) return "measure";
+    if (s.includes("measure") || s.includes("ruler")) return "ruler";
     if (s.includes("highlighter")) return "highlighter";
     if (s.includes("brush")) return "brush";
     if (s.includes("arrowmarkup")) return "arrowup";

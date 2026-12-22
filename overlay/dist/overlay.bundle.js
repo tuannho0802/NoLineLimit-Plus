@@ -1,5 +1,5 @@
 (() => {
-  const NLL_BUILD = "357846826010";
+  const NLL_BUILD = "765b0f344c38";
   if (window.__TV_DRAW_PRO__) {
     const running = window.__TV_DRAW_PRO__;
     if (running.build !== NLL_BUILD) {
@@ -26,7 +26,7 @@
   }
   function startOverlay() {
     if (window.__TV_DRAW_PRO__) return;
-    const NLL_VERSION = "v1.0.5";
+    const NLL_VERSION = "v1.0.6";
     const STORAGE_KEY = "tv_draw_pro_v1";
     const UI_STORAGE_KEY = "tv_draw_ui_v1";
     const CONFIG_STORAGE_KEY = "tv_draw_cfg_v1";
@@ -168,6 +168,8 @@
       drag: null,
       draft: null,
       pathDraft: null,
+      /** @type {{a:any, b:any, done:boolean}|null} TradingView-style ruler (not saved). */
+      ruler: null,
       /** True while the drawing settings dialog is open (its OK button saves the tool defaults). */
       settingsModalOpen: false,
       replay: {
@@ -1479,7 +1481,8 @@
       if (s.includes("shortposition") || s.includes("riskrewardshort")) return "short";
       if (s.includes("dateandprice")) return "datepricerange";
       if (s.includes("daterange")) return "daterange";
-      if (s.includes("pricerange") || s.includes("measure")) return "measure";
+      if (s.includes("pricerange")) return "measure";
+      if (s.includes("measure") || s.includes("ruler")) return "ruler";
       if (s.includes("highlighter")) return "highlighter";
       if (s.includes("brush")) return "brush";
       if (s.includes("arrowmarkup")) return "arrowup";
@@ -2083,6 +2086,12 @@ ${state.ticker} @ ${price}`).then((r) => {
       tool_forecast: "Position Forecast",
       tool_frvp: "Fixed Range Volume Profile",
       tool_anchoredvp: "Anchored Volume Profile",
+      tool_ruler: "Measure",
+      rulerBars: "bars",
+      rulerVol: "Vol",
+      rulerD: "d",
+      rulerH: "h",
+      rulerM: "m",
       tool_measure: "Price Range",
       tool_daterange: "Date Range",
       tool_datepricerange: "Date and Price Range",
@@ -2585,6 +2594,12 @@ ${state.ticker} @ ${price}`).then((r) => {
       tool_forecast: "Dự báo vị thế (Forecast)",
       tool_frvp: "Volume Profile vùng cố định",
       tool_anchoredvp: "Volume Profile neo",
+      tool_ruler: "Thước đo",
+      rulerBars: "thanh",
+      rulerVol: "Khối lượng",
+      rulerD: "n",
+      rulerH: "g",
+      rulerM: "p",
       tool_measure: "Đo khoảng giá",
       tool_daterange: "Khoảng thời gian",
       tool_datepricerange: "Khoảng giá & thời gian",
@@ -4214,7 +4229,7 @@ ${state.ticker} @ ${price}`).then((r) => {
         info = tv && tv.series && typeof tv.series.symbolInfo === "function" ? tv.series.symbolInfo() : null;
       } catch {
       }
-      const key = symbol + "|" + (info ? `${info.minmov}/${info.pricescale}/${info.pointvalue}` : "");
+      const key = symbol + "|" + (info ? `${info.minmov}/${info.pricescale}/${info.pointvalue}/${info.minmove2}` : "");
       if (symbolSpecCache.key === key && symbolSpecCache.spec) return symbolSpecCache.spec;
       const spec = buildSymbolSpec(symbol, info);
       symbolSpecCache = { key, spec };
@@ -4243,6 +4258,8 @@ ${state.ticker} @ ${price}`).then((r) => {
         symbol: bare || "",
         type,
         tickSize: minmov / pricescale,
+        // > 0 when the symbol shows fractional pips (forex, gold): pip = tickSize * minmove2.
+        minmove2: info && Number(info.minmove2) > 0 ? Number(info.minmove2) : 0,
         pointValue,
         contract,
         contractUnit: unit,
@@ -5919,6 +5936,7 @@ ${state.ticker} @ ${price}`).then((r) => {
         forecast: [['[data-name*="Forecast" i] svg', '[aria-label*="Position forecast" i] svg'], `<path d="M6 19Q18 19 21 7"/><circle cx="6" cy="19" r="1.8"/><circle cx="21" cy="7" r="1.8"/>`],
         frvp: [['[data-name*="FixedRangeVolumeProfile" i] svg', '[aria-label*="Fixed range volume" i] svg'], `<line x1="6" y1="5" x2="6" y2="23"/><rect x="7" y="7" width="8" height="2.5"/><rect x="7" y="11" width="14" height="2.5"/><rect x="7" y="15" width="10" height="2.5"/><rect x="7" y="19" width="6" height="2.5"/>`],
         anchoredvp: [['[data-name*="AnchoredVolumeProfile" i] svg', '[aria-label*="Anchored volume" i] svg'], `<line x1="6" y1="5" x2="6" y2="23"/><circle cx="6" cy="14" r="2"/><rect x="14" y="7" width="8" height="2.5"/><rect x="10" y="11" width="12" height="2.5"/><rect x="13" y="15" width="9" height="2.5"/>`],
+        ruler: [['[data-name="measure" i] svg', '[aria-label="Measure" i] svg'], `<rect x="4" y="10" width="20" height="8" rx="1" transform="rotate(-35 14 14)"/><line x1="9.3" y1="13.6" x2="10.8" y2="15.8"/><line x1="12.5" y1="11.4" x2="13.4" y2="12.7"/><line x1="15.7" y1="9.1" x2="17.2" y2="11.3"/><line x1="18.9" y1="6.9" x2="19.8" y2="8.2"/>`],
         measure: [['[data-name*="PriceRange" i] svg', '[aria-label*="Price range" i] svg'], `<line x1="14" y1="5" x2="14" y2="23"/><polyline points="10.5 8.5 14 5 17.5 8.5"/><polyline points="10.5 19.5 14 23 17.5 19.5"/>`],
         daterange: [['[data-name*="DateRange" i] svg', '[aria-label*="Date range" i] svg'], `<line x1="5" y1="14" x2="23" y2="14"/><polyline points="8.5 10.5 5 14 8.5 17.5"/><polyline points="19.5 10.5 23 14 19.5 17.5"/>`],
         sessions: [[], `<rect x="4" y="9" width="7" height="10" rx="1"/><rect x="13" y="6" width="5" height="8" rx="1"/><rect x="19.5" y="11" width="4.5" height="9" rx="1"/>`],
@@ -5947,7 +5965,7 @@ ${state.ticker} @ ${price}`).then((r) => {
       { key: "grpLines", tools: ["trend", "ray", "infoline", "ext", "trendangle", "hline", "hray", "vline", "cross", "channel", "flatchannel", "disjointchannel", "regression", "pitchfork", "schiff", "modschiff", "inside"] },
       { key: "grpFibGann", tools: ["fibo", "fibext", "fibchannel", "fibfan", "fibarcs", "fibcircles", "fibspiral", "fibwedge", "fibtimeext", "pitchfan", "fibtime", "gannbox", "gannfixed", "gannsquare", "gannfan", "cyclic", "timecycles", "sineline"] },
       { key: "grpShapes", tools: ["box", "rotatedrect", "circle", "ellipse", "triangle", "arc", "curve", "doublecurve", "sector", "path", "polyline", "brush", "highlighter", "xabcd", "cypher", "abcd", "headshoulders", "threedrives", "elliott12345", "elliottabc", "elliottabcde", "elliottwxy", "elliottwxyxz"] },
-      { key: "grpTrading", tools: ["long", "short", "forecast", "anchoredvwap", "frvp", "anchoredvp", "barspattern", "ghostfeed", "measure", "daterange", "datepricerange", "sessions", "autolevels", "autofvg"] },
+      { key: "grpTrading", tools: ["long", "short", "forecast", "anchoredvwap", "frvp", "anchoredvp", "barspattern", "ghostfeed", "ruler", "measure", "daterange", "datepricerange", "sessions", "autolevels", "autofvg"] },
       { key: "grpAnnotation", tools: ["text", "textnote", "pricenote", "note", "table", "callout", "comment", "pricelabel", "signpost", "flag", "arrow", "arrowup", "arrowdown", "eraser"] }
     ];
     const TOOL_NAMES = {
@@ -5985,6 +6003,7 @@ ${state.ticker} @ ${price}`).then((r) => {
       inside: "Inside pitchfork",
       long: "Long position",
       short: "Short position",
+      ruler: "Measure",
       measure: "Price range",
       daterange: "Date range",
       datepricerange: "Date and price range",
@@ -12932,8 +12951,8 @@ ${state.ticker} @ ${price}`).then((r) => {
       const slTicks = st ? st.stopTicks : null;
       const acct = shape.accountSize ?? 1e3;
       const pd = (v) => spec.tickSize > 0 ? Math.max(0, Math.min(8, Math.round(-Math.log10(spec.tickSize)))) : 2;
-      const priceDigits = pd();
-      const fmtP = (v) => v.toFixed(priceDigits);
+      const priceDigits2 = pd();
+      const fmtP = (v) => v.toFixed(priceDigits2);
       const money = (v) => Math.abs(v) >= 1e3 ? Math.round(v).toLocaleString() : v.toFixed(2);
       const fSz = shape.fontSize || 12;
       const txtCol = shape.textColor || "#ffffff";
@@ -13786,51 +13805,7 @@ ${state.ticker} @ ${price}`).then((r) => {
         case "measure":
         case "daterange":
         case "datepricerange": {
-          const x = Math.min(a.x, b.x);
-          const y = Math.min(a.y, b.y);
-          const w = Math.abs(b.x - a.x);
-          const h = Math.abs(b.y - a.y);
-          const p1 = shape.pts[0]?.price;
-          const p2 = shape.pts[1]?.price;
-          const up = b.y <= a.y;
-          const mCol = shape.tool === "daterange" ? "#2962ff" : up ? "#2962ff" : "#f23645";
-          ctx.fillStyle = mCol;
-          ctx.strokeStyle = mCol;
-          ctx.globalAlpha = 0.16;
-          ctx.fillRect(x, y, w, h);
-          ctx.globalAlpha = 1;
-          ctx.lineWidth = 1;
-          ctx.strokeRect(x, y, w, h);
-          ctx.beginPath();
-          if (shape.tool !== "daterange") {
-            ctx.moveTo(x + w / 2, y);
-            ctx.lineTo(x + w / 2, y + h);
-          }
-          ctx.moveTo(x, y + h / 2);
-          ctx.lineTo(x + w, y + h / 2);
-          ctx.stroke();
-          if (feat("measurePlus") && drawMeasurePlusLabel(ctx, shape, x, y, w, h, up, mCol)) break;
-          const parts = [];
-          if (shape.tool !== "daterange" && p1 != null && p2 != null) {
-            const diff = p2 - p1;
-            const pct = p1 !== 0 ? diff / p1 * 100 : 0;
-            parts.push(`${diff >= 0 ? "+" : ""}${diff.toFixed(2)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)`);
-          }
-          if (shape.tool !== "measure" && shape.pts[0]?.time != null && shape.pts[1]?.time != null) {
-            const mins = Math.round(Math.abs(shape.pts[1].time - shape.pts[0].time) / 60);
-            parts.push(mins >= 1440 ? `${(mins / 1440).toFixed(1)}d` : mins >= 60 ? `${(mins / 60).toFixed(1)}h` : `${mins}m`);
-          }
-          const txt = parts.length ? parts.join(" · ") : `${Math.round(w)}px`;
-          ctx.font = "600 11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', sans-serif";
-          const tw = ctx.measureText(txt).width + 14;
-          const pillX = x + w / 2 - tw / 2;
-          const pillY = up ? y - 24 : y + h + 6;
-          ctx.fillStyle = mCol;
-          ctx.beginPath();
-          ctx.roundRect(pillX, pillY, tw, 20, 4);
-          ctx.fill();
-          ctx.fillStyle = "#ffffff";
-          ctx.fillText(txt, pillX + 7, pillY + 13.5);
+          drawMeasureBox(ctx, a, b, shape.tool, rangeShapeLines(shape, frameTv || tvChart()));
           break;
         }
         case "infoline":
@@ -15909,6 +15884,203 @@ ${state.ticker} @ ${price}`).then((r) => {
       }
       ctx.restore();
     }
+    const RULER_UP = "#2962ff";
+    const RULER_DOWN = "#f23645";
+    const MINUS = "−";
+    function fmtSigned(v, digits) {
+      const s = Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+      return (v < 0 ? MINUS : "") + s;
+    }
+    function priceDigits(spec) {
+      const t = spec && spec.tickSize > 0 ? spec.tickSize : 0.01;
+      for (let d = 0; d <= 10; d++) if (Math.abs(Math.round(t * 10 ** d) - t * 10 ** d) < 1e-9) return d;
+      return 2;
+    }
+    function fmtVolume(v) {
+      const a = Math.abs(v);
+      if (a >= 1e9) return (v / 1e9).toFixed(2) + "B";
+      if (a >= 1e6) return (v / 1e6).toFixed(2) + "M";
+      if (a >= 1e3) return (v / 1e3).toFixed(2) + "K";
+      return String(Math.round(v));
+    }
+    function fmtDuration(sec, u) {
+      const sign = sec < 0 ? MINUS : "";
+      const mins = Math.round(Math.abs(sec) / 60);
+      const d = Math.floor(mins / 1440), h = Math.floor(mins % 1440 / 60), m = mins % 60;
+      if (d) return `${sign}${d}${u.d}${h ? ` ${h}${u.h}` : ""}`;
+      if (h) return `${sign}${h}${u.h}${m ? ` ${m}${u.m}` : ""}`;
+      return `${sign}${m}${u.m}`;
+    }
+    function rulerLabelLines(m, spec, what, words) {
+      const out = [];
+      if (what.price && m.p1 != null && m.p2 != null) {
+        const diff = m.p2 - m.p1;
+        const digits = priceDigits(spec);
+        const tick = spec && spec.tickSize > 0 ? spec.tickSize : 0;
+        let line = fmtSigned(diff, digits);
+        if (m.p1 !== 0) line += ` (${fmtSigned(diff / m.p1 * 100, 2)}%)`;
+        if (tick > 0) {
+          const mm2 = spec.minmove2 > 0 ? spec.minmove2 : 0;
+          line += " " + (mm2 ? fmtSigned(diff / (tick * mm2), 1) : fmtSigned(Math.round(diff / tick), 0));
+        }
+        out.push(line);
+      }
+      if (what.time && m.bars != null) {
+        let line = `${fmtSigned(m.bars, 0)} ${words.bars}`;
+        if (m.dt != null) line += `, ${fmtDuration(m.dt, words)}`;
+        out.push(line);
+      }
+      if (what.volume && m.volume != null && m.volume > 0) out.push(`${words.vol} ${fmtVolume(m.volume)}`);
+      return out;
+    }
+    function rulerWords() {
+      return { bars: tr("rulerBars"), vol: tr("rulerVol"), d: tr("rulerD"), h: tr("rulerH"), m: tr("rulerM") };
+    }
+    function rulerMeasure(tv, p1, p2) {
+      const m = { p1: p1.price ?? null, p2: p2.price ?? null, bars: null, dt: null, volume: null };
+      if (p1.time == null || p2.time == null) return m;
+      m.dt = p2.time - p1.time;
+      if (!tv) return m;
+      try {
+        const i1 = timeToBarIndex(tv, p1.time), i2 = timeToBarIndex(tv, p2.time);
+        if (Number.isFinite(i1) && Number.isFinite(i2)) {
+          m.bars = Math.round(i2 - i1);
+          const bars = tv.series.bars();
+          const lo = Math.max(Math.min(i1, i2), bars.firstIndex()), hi = Math.min(Math.max(i1, i2), bars.lastIndex());
+          let v = 0, any = false;
+          for (let i = lo; i <= hi && hi - lo < 2e4; i++) {
+            const b = bars.valueAt(i);
+            if (b && typeof b[5] === "number") {
+              v += b[5];
+              any = true;
+            }
+          }
+          if (any) m.volume = v;
+        }
+      } catch {
+      }
+      return m;
+    }
+    function drawArrowLine(c, x1, y1, x2, y2) {
+      c.beginPath();
+      c.moveTo(x1, y1);
+      c.lineTo(x2, y2);
+      c.stroke();
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      if (len < 6) return;
+      const ang = Math.atan2(y2 - y1, x2 - x1);
+      const hl = 6;
+      c.beginPath();
+      c.moveTo(x2 - hl * Math.cos(ang - Math.PI / 6), y2 - hl * Math.sin(ang - Math.PI / 6));
+      c.lineTo(x2, y2);
+      c.lineTo(x2 - hl * Math.cos(ang + Math.PI / 6), y2 - hl * Math.sin(ang + Math.PI / 6));
+      c.stroke();
+    }
+    function drawMeasureBox(c, a, b, kind, lines, colorOverride) {
+      const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+      const w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y);
+      const down = b.y > a.y;
+      const col = colorOverride || (kind === "daterange" ? RULER_UP : down ? RULER_DOWN : RULER_UP);
+      c.save();
+      c.setLineDash([]);
+      c.lineCap = "butt";
+      c.lineJoin = "miter";
+      c.fillStyle = col;
+      c.globalAlpha = 0.2;
+      c.fillRect(x, y, w, h);
+      c.globalAlpha = 1;
+      c.strokeStyle = col;
+      c.lineWidth = 1;
+      const midX = Math.round(x + w / 2) + 0.5, midY = Math.round(y + h / 2) + 0.5;
+      if (kind === "measure") {
+        c.beginPath();
+        c.moveTo(x, Math.round(a.y) + 0.5);
+        c.lineTo(x + w, Math.round(a.y) + 0.5);
+        c.moveTo(x, Math.round(b.y) + 0.5);
+        c.lineTo(x + w, Math.round(b.y) + 0.5);
+        c.stroke();
+      } else if (kind === "daterange") {
+        c.beginPath();
+        c.moveTo(Math.round(a.x) + 0.5, y);
+        c.lineTo(Math.round(a.x) + 0.5, y + h);
+        c.moveTo(Math.round(b.x) + 0.5, y);
+        c.lineTo(Math.round(b.x) + 0.5, y + h);
+        c.stroke();
+      } else if (kind === "datepricerange") {
+        c.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w), Math.round(h));
+      }
+      if (kind !== "daterange") drawArrowLine(c, midX, a.y, midX, b.y);
+      if (kind !== "measure") drawArrowLine(c, a.x, midY, b.x, midY);
+      if (lines.length) {
+        const fs = 12;
+        c.font = `${fs}px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif`;
+        const lh = fs + 5;
+        const tw = Math.max(...lines.map((l) => c.measureText(l).width)) + 16;
+        const th = lines.length * lh + 8;
+        const below = kind === "daterange" ? true : down;
+        let px = x + w / 2 - tw / 2;
+        const maxX = typeof chartRect !== "undefined" && chartRect.width ? chartRect.width - tw - 2 : px;
+        px = Math.max(2, Math.min(px, maxX));
+        const py = below ? y + h + 8 : y - th - 8;
+        c.fillStyle = col;
+        c.beginPath();
+        c.roundRect(px, py, tw, th, 4);
+        c.fill();
+        c.fillStyle = "#ffffff";
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        lines.forEach((l, i) => c.fillText(l, px + tw / 2, py + 4 + lh * i + lh / 2));
+      }
+      c.restore();
+    }
+    function measureWhat(kind) {
+      if (kind === "measure") return { price: true, time: false, volume: false };
+      if (kind === "daterange") return { price: false, time: true, volume: true };
+      return { price: true, time: true, volume: true };
+    }
+    function rangeShapeLines(shape, tv) {
+      const p1 = shape.pts[0], p2 = shape.pts[1];
+      if (!p1 || !p2) return [];
+      const spec = getSymbolSpec();
+      const lines = rulerLabelLines(rulerMeasure(tv, p1, p2), spec, measureWhat(shape.tool), rulerWords());
+      if (typeof feat === "function" && feat("measurePlus") && typeof measurePlusExtraLine === "function") {
+        const extra = measurePlusExtraLine(shape, tv);
+        if (extra) lines.push(extra);
+      }
+      return lines;
+    }
+    function rulerDown(x, y) {
+      const r = state.ruler;
+      if (!r || r.done) {
+        if (r && r.done) {
+          state.ruler = null;
+          selectTool("cursor");
+          return;
+        }
+        const p = toChartPt(x, y);
+        state.ruler = { a: p, b: Object.assign({}, p), done: false };
+        return;
+      }
+      r.b = toChartPt(x, y);
+      r.done = true;
+    }
+    function rulerMove(x, y) {
+      const r = state.ruler;
+      if (r && !r.done) r.b = toChartPt(x, y);
+    }
+    function clearRuler() {
+      if (!state.ruler) return false;
+      state.ruler = null;
+      return true;
+    }
+    function drawRuler(tv) {
+      const r = state.ruler;
+      if (!r) return;
+      const a = toScreenPt(r.a), b = toScreenPt(r.b);
+      if (!a || !b || a.x < -9999 || b.x < -9999) return;
+      const lines = rulerLabelLines(rulerMeasure(tv, r.a, r.b), getSymbolSpec(), measureWhat("ruler"), rulerWords());
+      drawMeasureBox(ctx, a, b, "ruler", lines);
+    }
     function mapTvControl(el2, clientX) {
       if (!el2 || typeof el2.closest !== "function") return null;
       if (!el2.closest('[data-name="menu-inner"], [role="menu"]')) {
@@ -16056,6 +16228,7 @@ ${state.ticker} @ ${price}`).then((r) => {
       if (!isToolEnabled(id)) id = "cursor";
       if (state.tool !== id) nllLog(`Tool: ${id}`);
       state.tool = id;
+      if (id !== "ruler") state.ruler = null;
       state.activeVariant = null;
       state.pathDraft = null;
       state.draft = null;
@@ -16424,6 +16597,10 @@ ${state.ticker} @ ${price}`).then((r) => {
         }
         return;
       }
+      if (state.tool === "ruler") {
+        rulerDown(x, y);
+        return;
+      }
       if (state.tool === "path" || state.tool === "polyline" || state.tool === "pattern" || state.tool === "ghostfeed") {
         if (!state.pathDraft) {
           pushHistory();
@@ -16787,6 +16964,11 @@ ${state.ticker} @ ${price}`).then((r) => {
           }
           state.selectedIds = nextSet;
           state.selectedId = Array.from(nextSet)[0] || null;
+          return;
+        }
+        if (state.ruler && !state.ruler.done) {
+          state.magnetSnap = mag.snapped ? { x, y } : null;
+          rulerMove(x, y);
           return;
         }
         if (state.pathDraft) {
@@ -17215,6 +17397,10 @@ ${state.ticker} @ ${price}`).then((r) => {
             closeSettingsModal(false);
             return;
           }
+          if (clearRuler() && state.tool === "ruler") {
+            selectTool("cursor");
+            return;
+          }
           if (state.replay && state.replay.picking) {
             if (state.replay.cutTime != null) {
               state.replay.picking = false;
@@ -17617,21 +17803,38 @@ ${state.ticker} @ ${price}`).then((r) => {
       el2.style.setProperty("display", "none", "important");
     }
     let lastAdScanAt = 0;
+    let lastConnRestoreAt = 0;
+    function findRestoreConnectionBtn(el2) {
+      const btns = el2.querySelectorAll("button, [role='button']");
+      for (const b of btns) {
+        const t = (b.textContent || "").trim().toLowerCase();
+        if (/restore connection|reconnect|khôi phục kết nối/.test(t)) return b;
+      }
+      return null;
+    }
     function dismissTvPopupsAndAds(force) {
       if (state.config.blockTvAds === false || document.hidden) return;
       const now = performance.now();
       if (!force && now - lastAdScanAt < 1500) return;
       lastAdScanAt = now;
-      syncTvPaywallFlag(true);
       const nodes = document.querySelectorAll('[role="dialog"], [data-dialog-name], [data-name*="dialog" i], [data-role="toast-container"] > *, [class*="toast" i], [class*="promo" i], [class*="banner" i], [class*="adBadge" i], [class*="ad-badge" i]');
       for (const el2 of nodes) {
         if (el2.closest("#tvd-root, [class*='tvd-'], [id^='tvd-']") || el2.id && el2.id.startsWith("tvd-")) continue;
         const dn = (el2.getAttribute("data-dialog-name") || el2.getAttribute("data-name") || "").toLowerCase();
         if (TV_SAFE_DIALOGS.has(dn)) continue;
+        const rawTxt = (el2.textContent || "").trim();
+        const restoreBtn = findRestoreConnectionBtn(el2);
+        if (restoreBtn || /closed this connection|exceeded your plan.?s limits|khôi phục kết nối/i.test(rawTxt)) {
+          el2.style.removeProperty("display");
+          if (restoreBtn && document.hasFocus() && now - lastConnRestoreAt > 15e3) {
+            lastConnRestoreAt = now;
+            restoreBtn.click();
+          }
+          continue;
+        }
         const isPromoAttr = /gopro|go-pro|trial|promo|upgrade|paywall|paid-only|black-friday|cyber-monday|special-offer|upsell|toast-ad/.test(dn);
         const hasPromoLink = !!el2.querySelector('a[href*="/pricing"], a[href*="/gopro"], a[href*="/black-friday"], a[href*="/cyber-monday"]');
         const hasAdIframe = !!el2.querySelector('iframe[src*="doubleclick"], iframe[src*="googlesyndication"], iframe[src*="adservice"], iframe[id*="google_ads"], iframe[title*="ad" i]');
-        const rawTxt = (el2.textContent || "").trim();
         const isToast = el2.matches('[data-role="toast-container"] > *, [class*="toast" i]');
         let isEmptyAdToast = false;
         if (isToast && rawTxt.length <= 3 && el2.querySelector('button, [role="button"], [class*="close" i]')) {
@@ -17684,8 +17887,6 @@ ${state.ticker} @ ${price}`).then((r) => {
         const st = document.createElement("style");
         st.id = TV_AD_STYLE_ID;
         st.textContent = [
-          '[data-name="gopro-dialog"]',
-          '[data-dialog-name*="gopro" i]',
           '[data-dialog-name*="trial" i]',
           '[data-dialog-name*="promo" i]',
           '[data-dialog-name*="paywall" i]',
@@ -17738,6 +17939,9 @@ ${state.ticker} @ ${price}`).then((r) => {
       });
       adObs.observe(document.body, { childList: true, subtree: true });
     }
+    window.addEventListener("focus", () => {
+      dismissTvPopupsAndAds(true);
+    });
     setInterval(() => {
       if (document.hidden) return;
       if (!legacyMigrated) legacyMigrated = migrateLegacyShapes();
@@ -17862,9 +18066,26 @@ ${state.ticker} @ ${price}`).then((r) => {
       const frameRes = frameTv && frameTv.c && frameTv.c.resolution ? String(frameTv.c.resolution() || "").toUpperCase() : "";
       for (const s of getShapes()) {
         if (!isShapeVisible(s, frameRes)) continue;
-        drawShapeClearOfCandles(s, s.id === state.selectedId || state.selectedIds.has(s.id), s.id === state.hoverId);
+        try {
+          drawShapeClearOfCandles(s, s.id === state.selectedId || state.selectedIds.has(s.id), s.id === state.hoverId);
+        } catch (e) {
+          try {
+            ctx.restore();
+          } catch {
+          }
+          reportRenderError(`shape ${s.tool}`, e);
+        }
       }
-      runFeatureFrame(frameTv);
+      try {
+        runFeatureFrame(frameTv);
+      } catch (e) {
+        reportRenderError("add-ons", e);
+      }
+      try {
+        drawRuler(frameTv);
+      } catch (e) {
+        reportRenderError("ruler", e);
+      }
       if (state.magnetSnap) {
         ctx.save();
         ctx.beginPath();
@@ -17891,13 +18112,58 @@ ${state.ticker} @ ${price}`).then((r) => {
       }
       frameTv = null;
     }
+    const renderErrors = { count: 0, last: "", seen: /* @__PURE__ */ new Set() };
+    function reportRenderError(where, e) {
+      const msg = `${where}: ${e && e.message ? e.message : e}`;
+      renderErrors.count++;
+      renderErrors.last = msg;
+      if (renderErrors.seen.has(msg) || renderErrors.seen.size > 50) return;
+      renderErrors.seen.add(msg);
+      try {
+        overlayLog("error", "RENDER", msg + (e && e.stack ? ` | ${String(e.stack).split("\n").slice(1, 3).join(" ").trim()}` : ""));
+      } catch {
+      }
+    }
+    let lastFrameAt = 0;
     function frame() {
-      if (!document.hidden) renderOverlayNow();
+      if (!document.hidden) {
+        try {
+          renderOverlayNow();
+        } catch (e) {
+          frameTv = null;
+          reportRenderError("frame", e);
+        }
+      }
+      lastFrameAt = Date.now();
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
     window.__TV_DRAW_PRO__ = {
       build: typeof NLL_BUILD !== "undefined" ? NLL_BUILD : "",
+      /** Read by the launcher to check the overlay is alive and drawing on a chart. */
+      health: () => {
+        let chart = false;
+        try {
+          chart = !!tvChart();
+        } catch {
+        }
+        return {
+          version: typeof NLL_VERSION !== "undefined" ? NLL_VERSION : "",
+          build: typeof NLL_BUILD !== "undefined" ? NLL_BUILD : "",
+          chart,
+          shapes: (() => {
+            try {
+              return getShapes().length;
+            } catch {
+              return -1;
+            }
+          })(),
+          frameAgoMs: lastFrameAt ? Date.now() - lastFrameAt : -1,
+          hidden: !!document.hidden,
+          renderErrors: renderErrors.count,
+          lastError: renderErrors.last
+        };
+      },
       toggle: () => {
         state.visible = !state.visible;
         statusPill.style.display = state.visible && !window.__TV_DRAW_MOBILE__ ? "flex" : "none";
@@ -20017,6 +20283,12 @@ ${state.ticker} @ ${price}`,
         }
       }
       return { p1: shape.tool === "daterange" ? null : p1, p2: shape.tool === "daterange" ? null : p2, t1: shape.tool === "measure" ? null : t1, t2: shape.tool === "measure" ? null : t2, bars: shape.tool === "measure" ? null : bars, volume: shape.tool === "measure" ? null : volume };
+    }
+    function measurePlusExtraLine(shape, tv) {
+      if (shape.tool === "daterange") return "";
+      const c = Object.assign({}, mpCfg(), { price: false, pct: false, ticks: false, bars: false, duration: false, volume: false });
+      const lines = measurePlusLines(measureInfo(shape, tv), measureEnv(tv), c);
+      return lines.join(" · ");
     }
     function drawMeasurePlusLabel(ctx2, shape, x, y, w, h, up, col) {
       const tv = frameTv || tvChart();

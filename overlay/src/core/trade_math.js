@@ -16,7 +16,7 @@
       symbol = tv && tv.c && typeof tv.c.symbol === "function" ? String(tv.c.symbol() || "") : "";
       info = tv && tv.series && typeof tv.series.symbolInfo === "function" ? tv.series.symbolInfo() : null;
     } catch {}
-    const key = symbol + "|" + (info ? `${info.minmov}/${info.pricescale}/${info.pointvalue}` : "");
+    const key = symbol + "|" + (info ? `${info.minmov}/${info.pricescale}/${info.pointvalue}/${info.minmove2}` : "");
     if (symbolSpecCache.key === key && symbolSpecCache.spec) return symbolSpecCache.spec;
     const spec = buildSymbolSpec(symbol, info);
     symbolSpecCache = { key, spec };
@@ -40,6 +40,8 @@
       symbol: bare || "",
       type,
       tickSize: minmov / pricescale,
+      // > 0 when the symbol shows fractional pips (forex, gold): pip = tickSize * minmove2.
+      minmove2: info && Number(info.minmove2) > 0 ? Number(info.minmove2) : 0,
       pointValue,
       contract,
       contractUnit: unit,
