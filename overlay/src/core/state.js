@@ -2,7 +2,7 @@
   const UI_STORAGE_KEY = "tv_draw_ui_v1";
   const CONFIG_STORAGE_KEY = "tv_draw_cfg_v1";
   const PRESETS_STORAGE_KEY = "tv_draw_tool_presets_v1";
-  const UI_FONT_STACK = "-apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, 'Segoe UI', sans-serif";
+  const UI_FONT_STACK = "'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif";
 
   function overlayLog(level, tag, msg) {
     try {
@@ -13,8 +13,10 @@
   }
 
   window.addEventListener("error", (ev) => {
+    const msg = ev.message || "unknown";
+    if (msg.includes("ResizeObserver loop")) return;
     const loc = ev.filename ? ` (${ev.filename}:${ev.lineno || 0})` : "";
-    overlayLog("error", "OVERLAY", `Uncaught error: ${ev.message || "unknown"}${loc}`);
+    overlayLog("error", "OVERLAY", `Uncaught error: ${msg}${loc}`);
   });
 
   window.addEventListener("unhandledrejection", (ev) => {
@@ -127,15 +129,16 @@
     } catch {}
   }
 
+  const initialConfig = loadConfig();
   const state = {
     visible: true,
-    nativeTvMode: loadConfig().defaultMode === "tv",
+    nativeTvMode: initialConfig.defaultMode === "tv",
     drawingsHidden: false,
     magnet: false,
     tool: "cursor",
     /** @type {{tool:string, variant:string}|null} Favourite variant in use (Elliott degree or template). */
     activeVariant: null,
-    config: loadConfig(),
+    config: initialConfig,
     toolPresets: {},
     ticker: "DEFAULT",
     timeframe: "",
@@ -179,12 +182,40 @@
       const local = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
       const diskTs = Number(disk && disk.__updatedAt) || 0;
       const localTs = Number(local && local.__updatedAt) || 0;
-      const diskHasData = !!(disk && Object.keys(disk).length > 0);
-      const preferDisk = diskHasData && (diskTs >= localTs);
-      state.db = preferDisk
-        ? Object.assign({}, local || {}, disk)
-        : Object.assign({}, disk || {}, local || {});
-      if (preferDisk) {
+      const diskTickerTs = (disk && disk.__tickerUpdatedAt && typeof disk.__tickerUpdatedAt === "object")
+        ? disk.__tickerUpdatedAt
+        : {};
+      const localTickerTs = (local && local.__tickerUpdatedAt && typeof local.__tickerUpdatedAt === "object")
+        ? local.__tickerUpdatedAt
+        : {};
+      const merged = {};
+      const mergedTickerTs = {};
+      const allKeys = new Set([
+        ...Object.keys(local || {}),
+        ...Object.keys(disk || {}),
+      ]);
+      for (const k of allKeys) {
+        if (k === "__updatedAt" || k === "__tickerUpdatedAt") continue;
+        const inDisk = !!(disk && Object.prototype.hasOwnProperty.call(disk, k));
+        const inLocal = !!(local && Object.prototype.hasOwnProperty.call(local, k));
+        if (inDisk && !inLocal) {
+          merged[k] = disk[k];
+          mergedTickerTs[k] = Number(diskTickerTs[k]) || diskTs;
+        } else if (inLocal && !inDisk) {
+          merged[k] = local[k];
+          mergedTickerTs[k] = Number(localTickerTs[k]) || localTs;
+        } else {
+          const dT = Number(diskTickerTs[k]) || diskTs;
+          const lT = Number(localTickerTs[k]) || localTs;
+          const useDisk = dT >= lT;
+          merged[k] = useDisk ? disk[k] : local[k];
+          mergedTickerTs[k] = useDisk ? dT : lT;
+        }
+      }
+      merged.__updatedAt = Math.max(diskTs, localTs);
+      merged.__tickerUpdatedAt = mergedTickerTs;
+      state.db = merged;
+      if (disk && Object.keys(disk).length > 0) {
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.db)); } catch {}
       }
     } catch {
@@ -201,6 +232,16 @@
     h.push(snap);
     if (h.length > 60) h.shift();
     state.redoStack[t] = [];
+    const hKeys = Object.keys(state.history);
+    if (hKeys.length > 5) {
+      for (const k of hKeys) {
+        if (k !== t) {
+          delete state.history[k];
+          delete state.redoStack[k];
+          if (Object.keys(state.history).length <= 5) break;
+        }
+      }
+    }
   }
 
   function applyHistorySnapshot(snap) {
@@ -455,7 +496,14 @@
       saveDbTimer = null;
     }
     autoRememberStyles();
-    state.db.__updatedAt = Date.now();
+    const now = Date.now();
+    state.db.__updatedAt = now;
+    if (!state.db.__tickerUpdatedAt || typeof state.db.__tickerUpdatedAt !== "object") {
+      state.db.__tickerUpdatedAt = {};
+    }
+    if (state.ticker) {
+      state.db.__tickerUpdatedAt[state.ticker] = now;
+    }
     const raw = JSON.stringify(state.db);
     try {
       localStorage.setItem(STORAGE_KEY, raw);
@@ -493,10 +541,26 @@
     try {
       const next = JSON.parse(e.newValue);
       if (!next || typeof next !== "object") return;
-      const nextTs = Number(next.__updatedAt) || 0;
-      const curTs = Number(state.db && state.db.__updatedAt) || 0;
-      if (nextTs && curTs && nextTs < curTs) return;
-      state.db = next;
+      const cur = /** @type {any} */ (state.db && typeof state.db === "object" ? state.db : {});
+      const nextMap = next.__tickerUpdatedAt && typeof next.__tickerUpdatedAt === "object" ? next.__tickerUpdatedAt : {};
+      const curMap = cur.__tickerUpdatedAt && typeof cur.__tickerUpdatedAt === "object" ? cur.__tickerUpdatedAt : {};
+      const nextGlobal = Number(next.__updatedAt) || 0;
+      const curGlobal = Number(cur.__updatedAt) || 0;
+      const merged = { ...cur };
+      const mergedMap = { ...curMap };
+      for (const k of Object.keys(next)) {
+        if (k === "__updatedAt" || k === "__tickerUpdatedAt") continue;
+        if (!Array.isArray(next[k])) continue;
+        const nTs = Number(nextMap[k]) || nextGlobal;
+        const cTs = Number(curMap[k]) || curGlobal;
+        if (!Array.isArray(cur[k]) || nTs >= cTs) {
+          merged[k] = next[k];
+          if (nTs) mergedMap[k] = nTs;
+        }
+      }
+      merged.__updatedAt = Math.max(curGlobal, nextGlobal);
+      merged.__tickerUpdatedAt = mergedMap;
+      state.db = merged;
       const validIds = new Set(getShapes().map((s) => s.id));
       if (state.selectedId && !validIds.has(state.selectedId)) state.selectedId = null;
       state.selectedIds = new Set(Array.from(state.selectedIds).filter((id) => validIds.has(id)));

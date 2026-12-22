@@ -34,6 +34,19 @@ Pick one:
 Optional: to count installs/updates too, put the same URL in `WORKER_BASE_URL`
 (`src/updater.rs`). It is empty by default, which disables those pings.
 
+## Optional: D1 instead of KV
+
+The worker stores sync rooms in KV by default. To use a D1 database instead (higher write limits):
+
+```powershell
+npx wrangler d1 create nolinelimit-db                                   # prints database_id
+npx wrangler d1 execute nolinelimit-db --remote --file=schema.sql
+```
+
+Then uncomment the `d1_databases` block in `wrangler.jsonc`, paste your `database_id`, and deploy again.
+After updating the app from the original project, redeploy the worker too: the new overlay sends a
+host token with live sync, which an older worker does not know.
+
 ## Optional secrets
 
 | Secret | Used for | Set with |

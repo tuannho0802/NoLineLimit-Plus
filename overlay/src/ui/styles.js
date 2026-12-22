@@ -1,4 +1,11 @@
-﻿  const styleEl = document.createElement("style");
+  if (!document.getElementById("tv-draw-fonts")) {
+    const fontLink = document.createElement("link");
+    fontLink.id = "tv-draw-fonts";
+    fontLink.rel = "stylesheet";
+    fontLink.href = "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap";
+    document.head.appendChild(fontLink);
+  }
+  const styleEl = document.createElement("style");
   styleEl.id = "tv-draw-styles";
   styleEl.textContent = window.__TV_DRAW_CSS__ || "";
   document.head.appendChild(styleEl);

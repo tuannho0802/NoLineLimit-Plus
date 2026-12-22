@@ -33,6 +33,14 @@ const FILES = [
   "src/core/sessions.js",
   "src/core/actions.js",
   "src/features/core.js",
+  "src/core/indicators.js",
+  "src/indicators/builtin_trend.js",
+  "src/indicators/builtin_volatility.js",
+  "src/indicators/builtin_volume.js",
+  "src/indicators/community_smc.js",
+  "src/indicators/community_trend.js",
+  "src/indicators/community_price_action.js",
+  "src/core/pine_engine.js",
   "src/core/qr.js",
   "src/core/sync.js",
   "src/ui/styles.js",
@@ -46,8 +54,10 @@ const FILES = [
   "src/ui/shapes/fib.js",
   "src/ui/shapes/trading.js",
   "src/ui/modal.js",
+  "src/ui/components.js",
   "src/ui/sync_modal.js",
   "src/ui/tree_alert_modal.js",
+  "src/ui/indicator_modal.js",
   "src/draw/hit.js",
   "src/draw/render_helpers.js",
   "src/draw/render.js",
@@ -66,6 +76,7 @@ const FILES = [
   "src/features/setups_palette.js",
   "src/features/practice_report.js",
   "src/features/bg_prices.js",
+  "src/features/beta.js",
   "src/features/init.js",
 ];
 
@@ -113,9 +124,12 @@ const result = transformSync(wrapped, {
   loader: "js",
   target: "es2020",
   charset: "utf8",
+  minify: true,
 });
 
 const outDir = path.join(rootDir, "dist");
 fs.mkdirSync(outDir, { recursive: true });
-fs.writeFileSync(path.join(outDir, "overlay.bundle.js"), result.code, "utf8");
+// Minifying renames NLL_BUILD, so put the id on a first-line comment: the launcher reads it from
+// there (src/cdp.rs overlay_build) to tell an outdated overlay from the current one.
+fs.writeFileSync(path.join(outDir, "overlay.bundle.js"), `// NLL_BUILD = "${BUILD}"\n` + result.code, "utf8");
 console.log(`Build ${BUILD} · Built dist/overlay.bundle.js (${result.code.length} bytes)`);

@@ -11,5 +11,8 @@
   "devDependencies": {
     "esbuild": "^0.28.0",
     "typescript": "^6.0.2"
+  },
+  "dependencies": {
+    "pinets": "^0.13.1"
   }
 }

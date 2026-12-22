@@ -58,9 +58,8 @@
   statusPill.appendChild(pillMagBtn);
 
   const stayToggleBtn = document.createElement("button");
-  stayToggleBtn.className = "tvd-prop-btn";
-  stayToggleBtn.style.cssText = "font-size:11px;font-weight:600;padding:0 7px;height:24px;border-radius:5px;";
-  stayToggleBtn.textContent = tr("stayBadge");
+  stayToggleBtn.className = "tvd-btn";
+  stayToggleBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`;
   stayToggleBtn.title = tr("stayMode");
   stayToggleBtn.onclick = () => {
     state.config.stayInDrawingMode = !state.config.stayInDrawingMode;
@@ -159,6 +158,15 @@
     else startReplayPick();
   };
   statusPill.appendChild(pillReplayBtn);
+
+  const pillIndBtn = document.createElement("button");
+  pillIndBtn.className = "tvd-btn";
+  pillIndBtn.innerHTML = `<span style="font-size:12px;font-weight:700;font-style:italic;letter-spacing:-0.4px;font-family:Georgia,serif;">fx</span>`;
+  pillIndBtn.title = tr("indBtnTip");
+  pillIndBtn.onclick = () => {
+    if (typeof openIndicatorsModal === "function") openIndicatorsModal();
+  };
+  statusPill.appendChild(pillIndBtn);
 
   function drawNllLogoIcon(tctx, x, y, size) {
     const s = size / 28;
@@ -506,7 +514,12 @@
   pillCollapseBtn.className = "tvd-btn";
   pillCollapseBtn.title = tr("collapseToolbar");
   pillCollapseBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+  const sep4 = mkSep();
+  statusPill.appendChild(sep4);
+  statusPill.appendChild(pillTrash);
+  statusPill.appendChild(pillCfg);
   statusPill.appendChild(pillCollapseBtn);
+  statusPill.insertBefore(pillStarBtn, sep2);
 
   const pillLogoBtn = document.createElement("button");
   pillLogoBtn.className = "tvd-logo-btn";
@@ -531,7 +544,7 @@
     favBar.style.top = uiSaved.favTop;
   }
   let pillCollapsed = uiSaved.pillCollapsed !== undefined ? !!uiSaved.pillCollapsed : !state.config.autoStartExpanded;
-  const pillExpandedChildren = [pillText, modeSwitchBtn, sep1, pillMagBtn, stayToggleBtn, sep2, pillUndo, pillRedo, pillTrash, sep3, pillReplayBtn, pillCamBtn, pillQrBtn, pillCollapseBtn];
+  const pillExpandedChildren = [pillText, modeSwitchBtn, sep1, pillMagBtn, stayToggleBtn, sep2, pillUndo, pillRedo, sep3, pillReplayBtn, pillCamBtn, pillQrBtn, sep4, pillTrash, pillCollapseBtn];
 
   function positionFavBar() {
     if (!favOpen) {
@@ -655,7 +668,7 @@
           favBar.style.cursor = "";
           if (dragging) {
             suppressFavClick = true;
-            const newOrder = Array.from(favBar.querySelectorAll("button[data-tid]")).map((el) => /** @type {HTMLElement} */ (el).dataset.tid);
+            const newOrder = Array.from(favBar.querySelectorAll("button[data-tid]")).map((el) => el.getAttribute("data-tid"));
             state.config.favorites = newOrder;
             saveConfig();
             refreshFavBar();
@@ -773,9 +786,9 @@
     pillLogoBtn.style.display = collapsed ? "inline-flex" : "none";
     pillDrag.style.order = collapsed ? "0" : "";
     pillLogoBtn.style.order = collapsed ? "1" : "";
-    pillCfg.style.order = collapsed ? "2" : "";
+    pillHideBtn.style.order = collapsed ? "2" : "";
     pillStarBtn.style.order = collapsed ? "3" : "";
-    pillHideBtn.style.order = collapsed ? "4" : "";
+    pillCfg.style.order = collapsed ? "4" : "";
     statusPill.style.padding = collapsed ? "2px" : "4px 8px";
     statusPill.style.borderRadius = collapsed ? "11px" : "8px";
     positionFavBar();
@@ -1300,8 +1313,8 @@
   }
 
   document.addEventListener("mouseover", (e) => {
-    const et = /** @type {any} */ (e.target);
-    const t = et && et.closest ? et.closest("#tv-draw-status [title], #tv-draw-status [data-tvd-tip], #tv-draw-propbar [title], #tv-draw-propbar [data-tvd-tip], #tv-draw-favbar [title], #tv-draw-favbar [data-tvd-tip], #tv-draw-replaybar [title], #tv-draw-replaybar [data-tvd-tip], #tv-draw-modal [title], #tv-draw-modal [data-tvd-tip]") : null;
+    const evTarget = /** @type {Element | null} */ (e.target);
+    const t = evTarget && evTarget.closest ? evTarget.closest("#tv-draw-status [title], #tv-draw-status [data-tvd-tip], #tv-draw-propbar [title], #tv-draw-propbar [data-tvd-tip], #tv-draw-favbar [title], #tv-draw-favbar [data-tvd-tip], #tv-draw-replaybar [title], #tv-draw-replaybar [data-tvd-tip], #tv-draw-modal [title], #tv-draw-modal [data-tvd-tip]") : null;
     if (!t) {
       if (tipTarget) hideTvdTooltip();
       return;
@@ -1316,8 +1329,9 @@
     tipTimer = setTimeout(() => showTvdTooltip(t), 240);
   }, true);
   document.addEventListener("mouseout", (e) => {
-    if (tipTarget && e.relatedTarget && tipTarget.contains(e.relatedTarget)) return;
-    if (tipTarget && (!e.relatedTarget || !/** @type {any} */ (e.relatedTarget).closest || /** @type {any} */ (e.relatedTarget).closest("[data-tvd-tip]") !== tipTarget)) {
+    const rel = /** @type {Element | null} */ (e.relatedTarget);
+    if (tipTarget && rel && tipTarget.contains(rel)) return;
+    if (tipTarget && (!rel || !rel.closest || rel.closest("[data-tvd-tip]") !== tipTarget)) {
       hideTvdTooltip();
     }
   }, true);

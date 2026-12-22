@@ -324,6 +324,10 @@ pub fn spawn_check_updates(shared: Arc<StdMutex<SharedState>>, manual: bool) {
     };
     std::thread::spawn(move || {
         let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
+            if let Ok(mut st) = shared.lock() {
+                st.update_checking = false;
+                st.wake_ui();
+            }
             return;
         };
         let res: Result<ReleaseInfo, String> = rt.block_on(async move {
@@ -454,7 +458,7 @@ pub fn spawn_apply_update(shared: Arc<StdMutex<SharedState>>, asset_url: String,
     if asset_url.is_empty() {
         return;
     }
-    let install_id = {
+    let (install_id, prev_stamp) = {
         let Ok(mut st) = shared.lock() else {
             return;
         };
@@ -469,20 +473,30 @@ pub fn spawn_apply_update(shared: Arc<StdMutex<SharedState>>, asset_url: String,
             st.config.install_id = generate_install_id();
             save_launcher_config(&st.config);
         }
-        st.config.install_id.clone()
+        (st.config.install_id.clone(), st.config.last_release_stamp.clone())
     };
     std::thread::spawn(move || {
         let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
+            if let Ok(mut st) = shared.lock() {
+                st.update_downloading = false;
+                st.update_progress = None;
+                st.wake_ui();
+            }
             return;
         };
         let sh_inner = Arc::clone(&shared);
         let res: Result<(), String> = rt.block_on(async move {
             let cur_exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let new_exe = if cfg!(target_os = "windows") {
-                std::env::temp_dir().join("NoLineLimit_update.exe")
+            let update_name = if cfg!(target_os = "windows") {
+                "NoLineLimit_update.exe"
             } else {
-                std::env::temp_dir().join("NoLineLimit_update")
+                ".NoLineLimit_update"
             };
+            let new_exe = cur_exe
+                .parent()
+                .map(|p| p.join(update_name))
+                .filter(|p| std::fs::File::create(p).is_ok())
+                .unwrap_or_else(|| std::env::temp_dir().join(update_name));
 
             let client = reqwest::Client::builder()
                 .timeout(Duration::from_secs(120))
@@ -500,8 +514,15 @@ pub fn spawn_apply_update(shared: Arc<StdMutex<SharedState>>, asset_url: String,
             let total = resp.content_length().unwrap_or(0);
             let mut downloaded: u64 = 0;
             let mut last_pct: u64 = 0;
+            let mut header_buf = [0u8; 4];
+            let mut header_len: usize = 0;
             let mut file = std::fs::File::create(&new_exe).map_err(|e| e.to_string())?;
             while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+                if header_len < header_buf.len() {
+                    let take = (header_buf.len() - header_len).min(chunk.len());
+                    header_buf[header_len..header_len + take].copy_from_slice(&chunk[..take]);
+                    header_len += take;
+                }
                 std::io::Write::write_all(&mut file, &chunk).map_err(|e| e.to_string())?;
                 downloaded += chunk.len() as u64;
                 if let Some(pct) = (downloaded * 100).checked_div(total) {
@@ -516,6 +537,26 @@ pub fn spawn_apply_update(shared: Arc<StdMutex<SharedState>>, asset_url: String,
                 }
             }
             std::io::Write::flush(&mut file).map_err(|e| e.to_string())?;
+            drop(file);
+
+            let valid_magic = if cfg!(target_os = "windows") {
+                header_len >= 2 && &header_buf[..2] == b"MZ"
+            } else if cfg!(target_os = "linux") {
+                header_len >= 4 && &header_buf[..4] == b"\x7fELF"
+            } else {
+                header_len >= 4
+                    && matches!(
+                        header_buf,
+                        [0xcf, 0xfa, 0xed, 0xfe]
+                            | [0xfe, 0xed, 0xfa, 0xcf]
+                            | [0xca, 0xfe, 0xba, 0xbe]
+                            | [0xbe, 0xba, 0xfe, 0xca]
+                    )
+            };
+            if downloaded < 64 * 1024 || !valid_magic {
+                let _ = std::fs::remove_file(&new_exe);
+                return Err("Downloaded file is not a valid executable".to_string());
+            }
 
             if let Ok(mut st) = sh_inner.lock() {
                 st.log(LogLevel::Success, "UPD", format!("Downloaded update ({downloaded} bytes), applying..."));
@@ -525,18 +566,15 @@ pub fn spawn_apply_update(shared: Arc<StdMutex<SharedState>>, asset_url: String,
                 }
             }
 
-            if WORKER_BASE_URL.is_empty() {
-                // Telemetry disabled.
-            } else if let Ok(ping_client) = reqwest::Client::builder()
-                .timeout(Duration::from_secs(3))
-                .build()
-            {
+            // Telemetry is off while WORKER_BASE_URL is empty (this fork has no download worker).
+            if !WORKER_BASE_URL.is_empty() {
                 let payload = json!({
                     "id": install_id,
                     "stamp": asset_stamp,
                 });
-                let _ = ping_client
+                let _ = client
                     .post(format!("{WORKER_BASE_URL}/update-hit"))
+                    .timeout(Duration::from_secs(3))
                     .header("User-Agent", "NoLineLimit")
                     .json(&payload)
                     .send()
@@ -549,6 +587,8 @@ pub fn spawn_apply_update(shared: Arc<StdMutex<SharedState>>, asset_url: String,
 
         if let Err(e) = res {
             if let Ok(mut st) = shared.lock() {
+                st.config.last_release_stamp = prev_stamp;
+                save_launcher_config(&st.config);
                 st.update_downloading = false;
                 st.update_progress = None;
                 st.update_error = Some(e.clone());

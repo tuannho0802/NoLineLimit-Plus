@@ -328,7 +328,7 @@ impl NoLineLimitApp {
             .rounding(9.0)
             .min_size(egui::vec2(web_w, 38.0));
             if ui.add(web_btn).clicked() {
-                spawn_open_tradingview_web(Arc::clone(&self.shared), cdp_port, cdp_ok);
+                spawn_open_tradingview_web(Arc::clone(&self.shared), cdp_port);
             }
         });
     }
@@ -477,7 +477,7 @@ impl NoLineLimitApp {
                     .rounding(6.0);
                     if !logs.is_empty() && ui.add(clear_btn).clicked() {
                         if let Ok(mut st) = self.shared.lock() {
-                            st.logs.clear();
+                            st.clear_logs();
                         }
                     }
                     let issues_btn = egui::Button::new(

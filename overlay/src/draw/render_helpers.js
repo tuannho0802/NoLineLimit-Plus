@@ -1,4 +1,4 @@
-﻿  const ANNOTATION_TEXT_FONT = UI_FONT_STACK;
+  const ANNOTATION_TEXT_FONT = UI_FONT_STACK;
 
   function formatAnnotationPrice(price) {
     if (price == null || !Number.isFinite(price)) return "0.00";
@@ -44,6 +44,125 @@
     ctx.textAlign = "right";
     ctx.fillText(txt, chartRect.width - 5, Math.round(py) + 0.5);
     ctx.restore();
+  }
+
+  function resolveChartTimeZone() {
+    try {
+      const tv = frameTv || tvChart();
+      const tz = tv?.c?.getTimezoneApi?.()?.timezone?.()?.id || tv?.model?.properties?.()?.timezone?.value?.();
+      if (typeof tz === "string" && tz && tz !== "exchange") return tz;
+    } catch {}
+    return "UTC";
+  }
+
+  function formatAxisTime(timeSec) {
+    if (timeSec == null || !Number.isFinite(timeSec)) return "";
+    const d = new Date(timeSec * 1000);
+    const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const pad = (n) => String(n).padStart(2, "0");
+    const tz = resolveChartTimeZone();
+    if (tz !== "UTC") {
+      try {
+        const parts = new Intl.DateTimeFormat("en-US", {
+          timeZone: tz,
+          weekday: "short",
+          day: "2-digit",
+          month: "short",
+          year: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }).formatToParts(d);
+        const get = (type) => parts.find((p) => p.type === type)?.value || "";
+        const dow = get("weekday");
+        const day = get("day");
+        const mon = get("month");
+        const yr = get("year");
+        const hh = get("hour") === "24" ? "00" : get("hour");
+        const mm = get("minute");
+        if (hh === "00" && mm === "00") return `${dow} ${day} ${mon} '${yr}`;
+        return `${dow} ${day} ${mon} '${yr}  ${hh}:${mm}`;
+      } catch {}
+    }
+    const dow = days[d.getUTCDay()];
+    const day = pad(d.getUTCDate());
+    const mon = months[d.getUTCMonth()];
+    const yr = String(d.getUTCFullYear()).slice(-2);
+    const hh = d.getUTCHours();
+    const mm = d.getUTCMinutes();
+    if (hh === 0 && mm === 0) return `${dow} ${day} ${mon} '${yr}`;
+    return `${dow} ${day} ${mon} '${yr}  ${pad(hh)}:${pad(mm)}`;
+  }
+
+  function drawAxisTimeTag(px, timeSec, bg) {
+    const txt = formatAxisTime(timeSec);
+    if (!txt) return;
+    if (px < -40 || px > chartRect.width + 40) return;
+    const useTimeAxis = timeAxisRect.width > 0 && timeAxisRect.height > 0;
+    const targetCtx = useTimeAxis ? timeAxisCtx : ctx;
+    const maxW = useTimeAxis ? timeAxisRect.width : chartRect.width;
+    targetCtx.save();
+    targetCtx.globalAlpha = 1;
+    targetCtx.setLineDash([]);
+    targetCtx.font = `600 11px ${ANNOTATION_TEXT_FONT}`;
+    const w = Math.ceil(targetCtx.measureText(txt).width) + 12;
+    const h = useTimeAxis ? Math.max(18, Math.min(22, timeAxisRect.height - 2)) : 18;
+    const x = Math.max(2, Math.min(maxW - w - 2, Math.round(px - w / 2)));
+    const y = useTimeAxis ? Math.max(1, Math.round((timeAxisRect.height - h) / 2)) : chartRect.height - h;
+    targetCtx.fillStyle = bg;
+    targetCtx.beginPath();
+    targetCtx.roundRect(x, y, w, h, 3);
+    targetCtx.fill();
+    targetCtx.fillStyle = "#ffffff";
+    targetCtx.textBaseline = "middle";
+    targetCtx.textAlign = "center";
+    targetCtx.fillText(txt, x + w / 2, y + h / 2 + 0.5);
+    targetCtx.restore();
+  }
+
+  function drawSelectionTimeAxisRef(shape, pts) {
+    if (!shape || shape.tool === "hline" || !pts || !pts.length || !Array.isArray(shape.pts)) return;
+    const indices = (shape.tool === "brush" || shape.tool === "highlighter")
+      ? (pts.length > 1 ? [0, pts.length - 1] : [0])
+      : pts.map((_, i) => i);
+    const anchors = [];
+    for (const i of indices) {
+      const sp = pts[i];
+      const cp = shape.pts[i];
+      if (!sp || !cp || !Number.isFinite(sp.x) || !Number.isFinite(cp.time)) continue;
+      anchors.push({ x: sp.x, time: cp.time });
+    }
+    if (!anchors.length) return;
+    const useTimeAxis = timeAxisRect.width > 0 && timeAxisRect.height > 0;
+    const targetCtx = useTimeAxis ? timeAxisCtx : ctx;
+    const maxW = useTimeAxis ? timeAxisRect.width : chartRect.width;
+    const bandY = useTimeAxis ? 0 : chartRect.height - 18;
+    const bandH = useTimeAxis ? timeAxisRect.height : 18;
+    if (anchors.length >= 2) {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      for (const a of anchors) {
+        if (a.x < minX) minX = a.x;
+        if (a.x > maxX) maxX = a.x;
+      }
+      const x1 = Math.max(0, Math.min(maxW, Math.round(minX)));
+      const x2 = Math.max(0, Math.min(maxW, Math.round(maxX)));
+      if (x2 > x1) {
+        targetCtx.save();
+        targetCtx.globalAlpha = 1;
+        targetCtx.fillStyle = "rgba(41, 98, 255, 0.25)";
+        targetCtx.fillRect(x1, bandY, x2 - x1, bandH);
+        targetCtx.restore();
+      }
+    }
+    const seen = new Set();
+    for (const a of anchors) {
+      const key = `${Math.round(a.x)}:${Math.round(a.time)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      drawAxisTimeTag(a.x, a.time, "#2962ff");
+    }
   }
 
   function measureAnnotationText(shape, defaultSize, defaultColor, placeholder = "Add text") {
@@ -183,12 +302,13 @@
       ctx.stroke();
       ctx.restore();
     }
+    const oneCol = shape.fibOneColorVal || col;
     if (shape.showFill !== false && fillOp > 0 && lvls.length >= 2) {
       for (let i = 0; i < lvls.length - 1; i++) {
         const l0 = lvls[i], l1 = lvls[i + 1];
         const ya = yStart + l0 * (yEnd - yStart);
         const yb = yStart + l1 * (yEnd - yStart);
-        const bCol = (!shape.fibOneColor && shape.fibColors && shape.fibColors[String(l0)]) ? shape.fibColors[String(l0)] : fillCol;
+        const bCol = shape.fibOneColor ? oneCol : ((shape.fibColors && shape.fibColors[String(l0)]) || fillCol);
         ctx.fillStyle = bCol;
         ctx.globalAlpha = fillOp;
         ctx.fillRect(x1, Math.min(ya, yb), x2 - x1, Math.abs(yb - ya));
@@ -197,19 +317,44 @@
     ctx.globalAlpha = lineOp;
     ctx.lineWidth = shape.lineWidth || 1;
     setLineDash(shape.lineStyle || "solid");
-    ctx.font = `11px ${UI_FONT_STACK}`;
+    const fSize = shape.fontSize || 11;
+    ctx.font = `${fSize}px ${UI_FONT_STACK}`;
     const pStart = shape.fibReverse ? shape.pts[0]?.price : shape.pts[1]?.price;
     const pEnd = shape.fibReverse ? shape.pts[1]?.price : shape.pts[0]?.price;
     const lblAlign = shape.fibLabelAlign || "left";
-    ctx.textAlign = lblAlign;
+    const lblVAlign = shape.fibLabelVAlign || "top";
+    const outsideLeft = lblVAlign === "middle" && lblAlign === "left" && !shape.extendLeft;
+    const outsideRight = lblVAlign === "middle" && lblAlign === "right" && !shape.extendRight;
+    shape._fibLevelTextRects = [];
     for (const l of lvls) {
       const y = yStart + l * (yEnd - yStart);
-      const lCol = (!shape.fibOneColor && shape.fibColors && shape.fibColors[String(l)]) ? shape.fibColors[String(l)] : col;
+      const lCol = shape.fibOneColor ? oneCol : ((shape.fibColors && shape.fibColors[String(l)]) || col);
+      const lvlKey = String(l);
+      const customText = (shape.fibLevelTexts && shape.fibLevelTexts[lvlKey]) || "";
+      const showFibText = shape.showFibText !== false;
+      const showHint = showFibText && !customText && ((rc.isSelected && rc.isHovered && state.hoverFibLevel === lvlKey) || shape._editingFibLevel === lvlKey) && !rc.isDrafting && Math.abs(x2 - x1) >= 48;
+      const hasMidText = showFibText && (customText || showHint) && (shape.fibTextVAlign || "top") === "middle";
+      const tAlign = shape.fibTextAlign || "center";
+      const tVAlign = shape.fibTextVAlign || "top";
+      const tx = tAlign === "right" ? x2 - 6 : tAlign === "left" ? x1 + 6 : (x1 + x2) / 2;
+      const display = customText || "+ Add text";
+      const tw = hasMidText ? Math.max(ctx.measureText(display).width, 4) : 0;
+      const lh = Math.ceil(fSize * 1.25);
+      ctx.save();
+      if (hasMidText) {
+        const padX = 4, padY = 3;
+        const gx = tAlign === "right" ? tx - tw - padX : tAlign === "left" ? tx - padX : tx - tw / 2 - padX;
+        ctx.beginPath();
+        ctx.rect(-5000, -5000, 10000 + chartRect.width, 10000 + chartRect.height);
+        ctx.rect(gx, y - lh / 2 - padY, tw + padX * 2, lh + padY * 2);
+        ctx.clip("evenodd");
+      }
       ctx.strokeStyle = lCol;
       ctx.beginPath();
       ctx.moveTo(x1, y);
       ctx.lineTo(x2, y);
       ctx.stroke();
+      ctx.restore();
       if (shape.showFibLevels !== false || shape.showFibPrices !== false) {
         const parts = [];
         if (shape.showFibLevels !== false) {
@@ -217,14 +362,56 @@
         }
         if (shape.showFibPrices !== false && pStart != null && pEnd != null) {
           const pLvl = pStart + l * (pEnd - pStart);
-          parts.push(`(${pLvl.toFixed(2)})`);
+          parts.push(`(${formatAnnotationPrice(pLvl)})`);
         }
         ctx.fillStyle = lCol;
-        const lx = lblAlign === "right" ? x2 - 4 : lblAlign === "center" ? (x1 + x2) / 2 : x1 + 4;
-        ctx.fillText(parts.join(" "), lx, y - 4);
+        if (outsideLeft) {
+          ctx.textAlign = "right";
+          ctx.textBaseline = "middle";
+          ctx.fillText(parts.join(" "), x1 - 6, y);
+        } else if (outsideRight) {
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(parts.join(" "), x2 + 6, y);
+        } else {
+          ctx.textAlign = lblAlign;
+          ctx.textBaseline = lblVAlign === "bottom" ? "top" : lblVAlign === "middle" ? "middle" : "bottom";
+          const lx = lblAlign === "right" ? x2 - 4 : lblAlign === "center" ? (x1 + x2) / 2 : x1 + 4;
+          const ly = lblVAlign === "bottom" ? y + 3 : lblVAlign === "middle" ? y : y - 3;
+          ctx.fillText(parts.join(" "), lx, ly);
+        }
+      }
+      if (showFibText && (customText || showHint)) {
+        const ty = y;
+        const hitW = Math.max(ctx.measureText(display).width, 48);
+        const rx = tAlign === "right" ? tx - hitW - 6 : tAlign === "left" ? tx - 6 : tx - hitW / 2 - 6;
+        const ry = tVAlign === "bottom" ? ty + 4 : tVAlign === "middle" ? ty - lh / 2 - 4 : ty - lh - 8;
+        shape._fibLevelTextRects.push({
+          lvl: lvlKey,
+          x: rx,
+          y: ry,
+          w: hitW + 12,
+          h: lh + 8,
+          tx,
+          ty,
+          align: tAlign,
+          vAlign: tVAlign,
+          color: lCol,
+        });
+        if (shape._editingFibLevel !== lvlKey) {
+          ctx.save();
+          ctx.globalAlpha = customText ? 1 : 0.55;
+          ctx.fillStyle = lCol;
+          ctx.textAlign = tAlign;
+          ctx.textBaseline = tVAlign === "bottom" ? "top" : tVAlign === "middle" ? "middle" : "bottom";
+          const drawY = tVAlign === "bottom" ? ty + 6 : tVAlign === "middle" ? ty : ty - 6;
+          ctx.fillText(display, tx, drawY);
+          ctx.restore();
+        }
       }
     }
     ctx.textAlign = "start";
+    ctx.textBaseline = "alphabetic";
   }
 
   function drawLongShortShape(shape, rc) {

@@ -1,60 +1,65 @@
   function renderLevelGrid(ctx, s, opts) {
     const { levelsKey, colorsKey, poolKey, defaultPool, defaultActive, oneColorFlag, margin } = opts;
     const pool = (s[poolKey] ? s[poolKey].slice() : defaultPool.slice());
-    const active = s[levelsKey] || defaultActive || pool;
+    const active = (s[levelsKey] || defaultActive || pool).slice();
     for (const lv of active) {
       if (!pool.includes(lv)) pool.push(lv);
     }
+    const slots = pool.map((lvl) => ({ val: lvl, checked: active.includes(lvl) }));
     s[poolKey] = pool;
+    const syncLevels = () => {
+      s[poolKey] = slots.map((sl) => sl.val);
+      const activeSet = new Set();
+      for (const sl of slots) {
+        if (sl.checked && Number.isFinite(sl.val)) activeSet.add(sl.val);
+      }
+      s[levelsKey] = Array.from(activeSet).sort((x, y) => x - y);
+    };
     const grid = document.createElement("div");
     grid.style.cssText = `display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 14px;margin:${margin};width:100%;`;
-    pool.forEach((lvl, idx) => {
-      let curLvl = lvl;
+    slots.forEach((slot) => {
       const cell = document.createElement("div");
-      const isChecked = active.includes(curLvl);
-      cell.style.cssText = `display:flex;align-items:center;gap:8px;font-size:12px;width:100%;min-width:0;opacity:${isChecked ? "1" : "0.45"};transition:opacity 0.12s;`;
+      cell.style.cssText = `display:flex;align-items:center;gap:8px;font-size:12px;width:100%;min-width:0;opacity:${slot.checked ? "1" : "0.45"};transition:opacity 0.12s;`;
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.className = "tvd-checkbox";
-      cb.checked = isChecked;
+      cb.checked = slot.checked;
       cb.onchange = () => {
-        cell.style.opacity = cb.checked ? "1" : "0.45";
-        const cur = new Set(s[levelsKey] || active);
-        if (cb.checked) cur.add(curLvl);
-        else cur.delete(curLvl);
-        s[levelsKey] = Array.from(cur).sort((x, y) => x - y);
+        slot.checked = cb.checked;
+        cell.style.opacity = slot.checked ? "1" : "0.45";
+        syncLevels();
       };
       const box = document.createElement("input");
       box.type = "number";
       box.step = "any";
       box.className = "tvd-input";
       box.style.cssText = "flex:1;min-width:0;width:0;padding:0 8px;";
-      box.value = String(curLvl);
-      box.onchange = () => {
-        const nv = parseFloat(box.value);
-        if (!Number.isFinite(nv) || nv === curLvl) {
-          box.value = String(curLvl);
+      box.value = String(slot.val);
+      const applyBoxValue = (restoreInvalid) => {
+        const raw = box.value.trim();
+        const nv = raw === "" ? NaN : parseFloat(raw);
+        if (!Number.isFinite(nv)) {
+          if (restoreInvalid) box.value = String(slot.val);
           return;
         }
-        pool[idx] = nv;
-        s[poolKey] = pool.slice();
-        const cur = new Set(s[levelsKey] || active);
-        const wasOn = cur.has(curLvl);
-        cur.delete(curLvl);
-        if (wasOn) cur.add(nv);
-        s[levelsKey] = Array.from(cur).sort((x, y) => x - y);
-        if (s[colorsKey] && s[colorsKey][String(curLvl)]) {
-          s[colorsKey][String(nv)] = s[colorsKey][String(curLvl)];
-          delete s[colorsKey][String(curLvl)];
+        if (nv === slot.val) return;
+        const prev = slot.val;
+        slot.val = nv;
+        if (s[colorsKey] && s[colorsKey][String(prev)]) {
+          if (!s[colorsKey][String(nv)]) s[colorsKey][String(nv)] = s[colorsKey][String(prev)];
+          const stillUsed = slots.some((sl) => sl.val === prev);
+          if (!stillUsed) delete s[colorsKey][String(prev)];
         }
-        curLvl = nv;
+        syncLevels();
       };
-      const lCol = (s[colorsKey] && s[colorsKey][String(curLvl)]) || s.color || state.config.color;
+      box.oninput = () => applyBoxValue(false);
+      box.onchange = () => applyBoxValue(true);
+      const lCol = (s[colorsKey] && s[colorsKey][String(slot.val)]) || s.color || state.config.color;
       cell.appendChild(cb);
       cell.appendChild(box);
       ctx.addColorInput(cell, lCol, undefined, (c) => {
         if (!s[colorsKey]) s[colorsKey] = {};
-        s[colorsKey][String(curLvl)] = c;
+        s[colorsKey][String(slot.val)] = c;
         s[oneColorFlag] = false;
       });
       grid.appendChild(cell);
@@ -81,8 +86,8 @@
       ctx.addExtendRow();
     } else {
       ctx.addBorderOrLineRow(false);
+      ctx.addBackgroundRow();
     }
-    ctx.addBackgroundRow();
 
     if (s.tool === "fibo" || s.tool === "fibext") {
       const basePool = s.tool === "fibext"
@@ -99,8 +104,50 @@
         margin: "6px 0",
       });
 
-      ctx.addCheckRow(tr("useOneColor"), !!s.fibOneColor, (v) => { s.fibOneColor = v; });
+      ctx.addRow(tr("useOneColor"), (ctrl) => {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "tvd-checkbox";
+        cb.checked = !!s.fibOneColor;
+        cb.onchange = () => { s.fibOneColor = cb.checked; };
+        ctrl.appendChild(cb);
+        ctx.addColorInput(ctrl, s.fibOneColorVal || s.color || state.config.color, undefined, (c) => {
+          s.fibOneColorVal = c;
+          s.fibOneColor = true;
+          cb.checked = true;
+        });
+      });
+
+      ctx.addRow(tr("backgroundLabel"), (ctrl) => {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "tvd-checkbox";
+        cb.checked = s.showFill !== false && (s.fillOpacity ?? state.config.fillOpacity) > 0;
+        cb.onchange = () => {
+          s.showFill = cb.checked;
+          if (cb.checked && (s.fillOpacity ?? 0) === 0) {
+            s.fillOpacity = 0.12;
+            rng.value = "0.12";
+          }
+        };
+        const rng = document.createElement("input");
+        rng.type = "range";
+        rng.className = "tvd-alpha-slider";
+        rng.min = "0";
+        rng.max = "1";
+        rng.step = "0.02";
+        rng.value = String(s.showFill === false ? 0 : (s.fillOpacity ?? state.config.fillOpacity ?? 0.12));
+        rng.oninput = () => {
+          s.fillOpacity = Number(rng.value);
+          s.showFill = Number(rng.value) > 0;
+          cb.checked = s.showFill;
+        };
+        ctrl.appendChild(cb);
+        ctrl.appendChild(rng);
+      });
+
       ctx.addCheckRow(tr("reverseLabel"), !!s.fibReverse, (v) => { s.fibReverse = v; });
+      ctx.addCheckRow(tr("pricesLabel"), s.showFibPrices !== false, (v) => { s.showFibPrices = v; });
 
       ctx.addRow(tr("levelsLabel"), (ctrl) => {
         const cb = document.createElement("input");
@@ -130,14 +177,65 @@
           (v) => { s.fibLabelAlign = v; },
           "flex:1;"
         );
+        ctx.addCustomSelect(
+          ctrl,
+          [
+            { value: "top", label: tr("alignTop") },
+            { value: "middle", label: tr("alignMiddle") },
+            { value: "bottom", label: tr("alignBottom") },
+          ],
+          s.fibLabelVAlign || "top",
+          (v) => { s.fibLabelVAlign = v; },
+          "flex:1;"
+        );
       });
-    }
 
-    if (s.tool !== "fibo" && s.tool !== "fibext" && TOOL_LEVEL_DEFAULTS[s.tool]) {
-      renderToolLevels(ctx, s);
-    }
+      ctx.addRow(tr("tabText"), (ctrl) => {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "tvd-checkbox";
+        cb.checked = s.showFibText !== false;
+        cb.onchange = () => { s.showFibText = cb.checked; };
+        ctrl.appendChild(cb);
+        ctx.addCustomSelect(
+          ctrl,
+          [
+            { value: "left", label: tr("alignLeft") },
+            { value: "center", label: tr("alignCenter") },
+            { value: "right", label: tr("alignRight") },
+          ],
+          s.fibTextAlign || "center",
+          (v) => { s.fibTextAlign = v; },
+          "flex:1;"
+        );
+        ctx.addCustomSelect(
+          ctrl,
+          [
+            { value: "top", label: tr("alignTop") },
+            { value: "middle", label: tr("alignMiddle") },
+            { value: "bottom", label: tr("alignBottom") },
+          ],
+          s.fibTextVAlign || "top",
+          (v) => { s.fibTextVAlign = v; },
+          "flex:1;"
+        );
+      });
 
-    ctx.addCheckRow(tr("pricesLabel"), s.showFibPrices !== false, (v) => { s.showFibPrices = v; });
+      ctx.addRow(tr("fontSizeLabel"), (ctrl) => {
+        ctx.addCustomSelect(
+          ctrl,
+          [10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 40].map((sz) => ({ value: String(sz), label: String(sz) })),
+          String(s.fontSize || 11),
+          (v) => { s.fontSize = Number(v); },
+          "width:88px;"
+        );
+      });
+    } else {
+      if (TOOL_LEVEL_DEFAULTS[s.tool]) {
+        renderToolLevels(ctx, s);
+      }
+      ctx.addCheckRow(tr("pricesLabel"), s.showFibPrices !== false, (v) => { s.showFibPrices = v; });
+    }
   }
 
   function toolLevelPool(tool) {
@@ -267,6 +365,22 @@
   for (const t of ["fibo", "fibext", "fibchannel", "fibfan", "fibarcs", "fibcircles", "fibwedge", "fibtimeext", "pitchfan"]) {
     SHAPE_STYLE_PANELS[t] = renderFibPanel;
   }
+  SHAPE_STYLE_PANELS.fibtime = (ctx, s) => {
+    ctx.addBorderOrLineRow(false);
+    const defaultPool = [0, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144];
+    const defaultActive = [0, 1, 2, 3, 5, 8, 13, 21];
+    renderLevelGrid(ctx, s, {
+      levelsKey: "fibTimeLevels",
+      colorsKey: "fibTimeColors",
+      poolKey: "fibTimePool",
+      defaultPool,
+      defaultActive,
+      oneColorFlag: "fibTimeOneColor",
+      margin: "6px 0",
+    });
+    ctx.addCheckRow(tr("useOneColor"), !!s.fibTimeOneColor, (v) => { s.fibTimeOneColor = v; });
+    ctx.addCheckRow(tr("levelsLabel"), s.showFibLevels !== false, (v) => { s.showFibLevels = v; });
+  };
   SHAPE_STYLE_PANELS.fibspiral = (ctx, s) => {
     ctx.addBorderOrLineRow(false);
     ctx.addCheckRow(tr("counterclockwiseLabel"), !!s.counterclockwise, (v) => { s.counterclockwise = v; });

@@ -60,6 +60,12 @@ pub struct FeatureFlags {
     pub background_prices: bool,
     /// Remember the last settings of each drawing tool and use them for the next drawing.
     pub remember_style: bool,
+    /// Beta: pre-trade checklist on Long/Short drawings.
+    pub beta_checklist: bool,
+    /// Beta: colour new drawings by the chart's timeframe.
+    pub beta_tf_colors: bool,
+    /// Beta: line style / width keys and copy price under the cursor.
+    pub beta_quick_keys: bool,
 }
 
 impl FeatureFlags {
@@ -110,10 +116,16 @@ pub fn generate_install_id() -> String {
 }
 
 pub fn app_data_dir() -> PathBuf {
-    let base = dirs::data_dir().unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
-    let dir = base.join("NoLineLimit");
-    let _ = std::fs::create_dir_all(&dir);
-    dir
+    static APP_DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    APP_DATA_DIR
+        .get_or_init(|| {
+            let base = dirs::data_dir()
+                .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+            let dir = base.join("NoLineLimit");
+            let _ = std::fs::create_dir_all(&dir);
+            dir
+        })
+        .clone()
 }
 
 pub fn storage_path() -> PathBuf {
@@ -151,9 +163,17 @@ pub fn load_launcher_config() -> LauncherConfig {
     cfg
 }
 
+static CONFIG_SAVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn save_launcher_config(cfg: &LauncherConfig) {
+    let _guard = CONFIG_SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if let Ok(txt) = serde_json::to_string_pretty(cfg) {
-        let _ = std::fs::write(config_path(), txt);
+        let path = config_path();
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, &txt).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+            let _ = std::fs::write(&path, &txt);
+            let _ = std::fs::remove_file(&tmp);
+        }
     }
 }
 
@@ -180,5 +200,16 @@ mod tests {
         assert_eq!(v["propRisk"], true);
         assert_eq!(v["countdown"], false);
         assert_eq!(v["rememberStyle"], false);
+    }
+
+    #[test]
+    fn beta_features_default_off_and_use_camel_case() {
+        let cfg: LauncherConfig = serde_json::from_str(r#"{"features":{"countdown":true}}"#).unwrap();
+        assert!(!cfg.features.beta_checklist && !cfg.features.beta_tf_colors && !cfg.features.beta_quick_keys);
+        let f = FeatureFlags { beta_checklist: true, beta_tf_colors: true, beta_quick_keys: true, ..Default::default() };
+        let v: serde_json::Value = serde_json::from_str(&f.to_json()).unwrap();
+        assert_eq!(v["betaChecklist"], true);
+        assert_eq!(v["betaTfColors"], true);
+        assert_eq!(v["betaQuickKeys"], true);
     }
 }

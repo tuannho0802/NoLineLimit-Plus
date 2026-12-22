@@ -15,8 +15,12 @@ pub fn set_os_autostart(enabled: bool) -> Result<(), String> {
             if let Some(parent) = plist.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
+            let safe_exe = exe_str
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
             let body = format!(
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>com.nolinelimit.app</string><key>ProgramArguments</key><array><string>{exe_str}</string><string>--background</string></array><key>RunAtLoad</key><true/></dict></plist>"
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>com.nolinelimit.app</string><key>ProgramArguments</key><array><string>{safe_exe}</string><string>--background</string></array><key>RunAtLoad</key><true/></dict></plist>"
             );
             std::fs::write(&plist, body).map_err(|e| e.to_string())?;
         } else {
@@ -28,14 +32,15 @@ pub fn set_os_autostart(enabled: bool) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
         let desktop = dirs::config_dir()
-            .unwrap_or_else(|| PathBuf::from("~/.config"))
+            .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join(".config"))
             .join("autostart/nolinelimit.desktop");
         if enabled {
             if let Some(parent) = desktop.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
+            let safe_exe = exe_str.replace('\\', "\\\\").replace('"', "\\\"");
             let body = format!(
-                "[Desktop Entry]\nType=Application\nName=NoLineLimit\nExec=\"{exe_str}\" --background\nX-GNOME-Autostart-enabled=true\n"
+                "[Desktop Entry]\nType=Application\nName=NoLineLimit\nExec=\"{safe_exe}\" --background\nX-GNOME-Autostart-enabled=true\n"
             );
             std::fs::write(&desktop, body).map_err(|e| e.to_string())?;
         } else {
@@ -50,7 +55,13 @@ pub fn set_os_autostart(enabled: bool) -> Result<(), String> {
 
 pub fn trim_working_set() {}
 
-pub struct SingleInstanceGuard;
+pub struct SingleInstanceGuard(std::path::PathBuf);
+
+impl Drop for SingleInstanceGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
 
 pub fn acquire_single_instance(_restore_if_exists: bool) -> Option<SingleInstanceGuard> {
     let lock_path = crate::config::app_data_dir().join("nolinelimit.pid");
@@ -67,14 +78,14 @@ pub fn acquire_single_instance(_restore_if_exists: bool) -> Option<SingleInstanc
         }
     }
     let _ = std::fs::write(&lock_path, std::process::id().to_string());
-    Some(SingleInstanceGuard)
+    Some(SingleInstanceGuard(lock_path))
 }
 
 pub fn show_notification(title: &str, body: &str) {
     #[cfg(target_os = "macos")]
     {
-        let safe_title = title.replace('"', "\\\"");
-        let safe_body = body.replace('"', "\\\"");
+        let safe_title = title.replace('\\', "\\\\").replace('"', "\\\"");
+        let safe_body = body.replace('\\', "\\\\").replace('"', "\\\"");
         let script = format!("display notification \"{safe_body}\" with title \"{safe_title}\"");
         let _ = Command::new("osascript").args(["-e", &script]).spawn();
     }
@@ -92,7 +103,12 @@ pub fn apply_binary_update(cur_exe: &std::path::Path, new_exe: &std::path::Path)
     let mut perms = std::fs::metadata(new_exe).map_err(|e| e.to_string())?.permissions();
     perms.set_mode(0o755);
     std::fs::set_permissions(new_exe, perms).map_err(|e| e.to_string())?;
-    std::fs::rename(new_exe, cur_exe).map_err(|e| e.to_string())?;
+    if std::fs::rename(new_exe, cur_exe).is_err() {
+        std::fs::copy(new_exe, cur_exe).map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_file(new_exe);
+    }
+    let lock_path = crate::config::app_data_dir().join("nolinelimit.pid");
+    let _ = std::fs::remove_file(&lock_path);
     Command::new(cur_exe).spawn().map_err(|e| e.to_string())?;
     std::process::exit(0);
 }
@@ -145,11 +161,17 @@ pub fn is_tradingview_process_running() -> bool {
     }
     #[cfg(target_os = "linux")]
     {
-        return Command::new("pgrep")
-            .args(["-f", "tradingview"])
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false);
+        for name in ["tradingview", "TradingView"] {
+            if Command::new("pgrep")
+                .args(["-x", name])
+                .output()
+                .map(|o| o.status.success())
+                .unwrap_or(false)
+            {
+                return true;
+            }
+        }
+        return false;
     }
     #[allow(unreachable_code)]
     false
@@ -198,7 +220,9 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
     #[cfg(target_os = "linux")]
     {
         if restart {
-            let _ = Command::new("pkill").args(["-f", "tradingview"]).output();
+            for name in ["tradingview", "TradingView"] {
+                let _ = Command::new("pkill").args(["-x", name]).output();
+            }
             std::thread::sleep(Duration::from_millis(600));
         }
         if !custom.is_empty() && Command::new(custom).args(flags).spawn().is_ok() {
@@ -225,12 +249,51 @@ pub fn launch_tradingview_debug(port: u16, restart: bool, custom_tv_path: &str) 
     Ok(())
 }
 
-pub fn open_tradingview_web(url: &str, _web_port: u16) -> Result<String, String> {
-    #[cfg(target_os = "macos")]
-    let res = Command::new("open").arg(url).spawn();
-    #[cfg(target_os = "linux")]
-    let res = Command::new("xdg-open").arg(url).spawn();
+pub fn open_tradingview_web(url: &str, web_port: u16) -> Result<String, String> {
+    let port_flag = format!("--remote-debugging-port={web_port}");
+    let profile_dir = crate::config::app_data_dir().join("web_cdp_profile");
+    let _ = std::fs::create_dir_all(&profile_dir);
+    let profile_flag = format!("--user-data-dir={}", profile_dir.to_string_lossy());
+    let bg_flags = [
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+    ];
 
-    res.map(|_| "Opened TradingView Web in default browser".to_string())
-        .map_err(|e| format!("Failed to open browser: {e}"))
+    #[cfg(target_os = "macos")]
+    {
+        for app in ["Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium"] {
+            let mut args = vec!["-na", app, "--args", &port_flag, &profile_flag];
+            args.extend_from_slice(&bg_flags);
+            args.push(url);
+            if Command::new("open").args(&args).spawn().is_ok() {
+                return Ok(format!("Launched {app} with CDP on port {web_port}"));
+            }
+        }
+        return Command::new("open")
+            .arg(url)
+            .spawn()
+            .map(|_| "Opened TradingView Web in default browser".to_string())
+            .map_err(|e| format!("Failed to open browser: {e}"));
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        for bin in ["google-chrome", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"] {
+            let mut args = vec![port_flag.as_str(), profile_flag.as_str()];
+            args.extend_from_slice(&bg_flags);
+            args.push(url);
+            if Command::new(bin).args(&args).spawn().is_ok() {
+                return Ok(format!("Launched {bin} with CDP on port {web_port}"));
+            }
+        }
+        return Command::new("xdg-open")
+            .arg(url)
+            .spawn()
+            .map(|_| "Opened TradingView Web in default browser".to_string())
+            .map_err(|e| format!("Failed to open browser: {e}"));
+    }
+
+    #[allow(unreachable_code)]
+    Err("Unsupported platform".to_string())
 }

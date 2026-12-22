@@ -541,7 +541,7 @@
     }
     if (origFetch) {
       window.fetch = function (input, init) {
-        const reqUrl = typeof input === "string" ? input : (input && /** @type {any} */ (input).url) || "";
+        const reqUrl = typeof input === "string" ? input : (input instanceof URL ? input.href : (input && input.url) || "");
         const method = ((init && init.method) || (typeof Request !== "undefined" && input instanceof Request && input.method) || "GET").toUpperCase();
         captureStorageParams(reqUrl);
         const auth =

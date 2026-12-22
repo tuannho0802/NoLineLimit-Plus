@@ -127,18 +127,42 @@ pub fn debug_log_path() -> PathBuf {
     app_data_dir().join("debug.log")
 }
 
-fn append_log_to_file(entry: &LogEntry) {
-    let path = debug_log_path();
-    if let Ok(meta) = std::fs::metadata(&path) {
-        if meta.len() > MAX_LOG_FILE_BYTES {
-            let old = path.with_extension("log.old");
-            let _ = std::fs::remove_file(&old);
-            let _ = std::fs::rename(&path, &old);
-        }
-    }
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = writeln!(file, "{}", entry.format_line());
-    }
+fn enqueue_log_file_write(line: String) {
+    static LOG_TX: std::sync::OnceLock<std::sync::mpsc::SyncSender<String>> = std::sync::OnceLock::new();
+    let tx = LOG_TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<String>(512);
+        std::thread::spawn(move || {
+            let path = debug_log_path();
+            let open_writer = |p: &std::path::Path| -> Option<(std::io::BufWriter<std::fs::File>, u64)> {
+                let file = std::fs::OpenOptions::new().create(true).append(true).open(p).ok()?;
+                let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+                Some((std::io::BufWriter::new(file), len))
+            };
+            let mut state = open_writer(&path);
+            for line in rx {
+                if let Some((ref mut writer, ref mut len)) = state {
+                    if *len > MAX_LOG_FILE_BYTES {
+                        let _ = writer.flush();
+                        drop(state.take());
+                        let old = path.with_extension("log.old");
+                        let _ = std::fs::remove_file(&old);
+                        let _ = std::fs::rename(&path, &old);
+                        state = open_writer(&path);
+                    }
+                } else {
+                    state = open_writer(&path);
+                }
+                if let Some((ref mut writer, ref mut len)) = state {
+                    if writeln!(writer, "{line}").is_ok() {
+                        *len += (line.len() + 1) as u64;
+                        let _ = writer.flush();
+                    }
+                }
+            }
+        });
+        tx
+    });
+    let _ = tx.try_send(line);
 }
 
 #[derive(Default)]
@@ -147,6 +171,7 @@ pub struct SharedState {
     pub cdp_reachable: bool,
     pub connected_count: usize,
     pub logs: Vec<LogEntry>,
+    pub log_version: u64,
     pub launching: bool,
     pub update_checking: bool,
     pub update_downloading: bool,
@@ -215,12 +240,19 @@ impl SharedState {
     }
 
     pub fn push_entry(&mut self, entry: LogEntry) {
-        append_log_to_file(&entry);
+        enqueue_log_file_write(entry.format_line());
         self.logs.push(entry);
         if self.logs.len() > MAX_IN_MEMORY_LOGS {
             let excess = self.logs.len() - MAX_IN_MEMORY_LOGS;
             self.logs.drain(0..excess);
         }
+        self.log_version = self.log_version.wrapping_add(1);
+        self.wake_ui();
+    }
+
+    pub fn clear_logs(&mut self) {
+        self.logs.clear();
+        self.log_version = self.log_version.wrapping_add(1);
         self.wake_ui();
     }
 

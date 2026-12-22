@@ -47,7 +47,16 @@ https://github.com/user-attachments/assets/0ef28c39-309e-409c-8c5a-af0e3975793a
   - **Shapes, Harmonic & Elliott Waves**: Geometric shapes, Sector, Path/Brush/Highlighter, XABCD/Cypher/ABCD/Head & Shoulders/Three Drives, and Elliott Wave impulse/correction/combo tools.
   - **Trading, Volume & Measurers**: Long/Short R:R, Position Forecast, Anchored VWAP (with standard deviation bands), Fixed Range & Anchored Volume Profile, Bars Pattern, Ghost Feed, and price/date range measurers.
 - **Precision & Desktop Integration**: Weak and Strong Magnet snapping, `Shift` angle and 1-candle horizontal snapping, real-time inline text editing, background tray mode with OS autostart, and an in-app GitHub Releases updater.
-- **Live Chart Sync**: Tracks TradingView's price scale and time axis smoothly across zoom, pan, resize, and timeframe changes.
+- **Local PineScript & Indicator Engine**: Run unlimited local indicators powered by `PineTS`, including built-in (**Trend**, **Volatility**, **Volume**) and community scripts (**Smart Money Concepts / SMC**, **Price Action**, **Community Trend**).
+- **QR Share & 2-Way Sync**: Share and synchronize drawings across devices using QR codes backed by Cloudflare Workers + D1/KV.
+- **Chart Screenshot Capture**: Export clean chart screenshots with header, watermark, and DOM overlays accurately aligned.
+- **Live Chart Sync**: Tracks TradingView's price scale and time axis smoothly across zoom, pan, resize, and timeframe changes (including HTF OHLC anchoring).
+
+## Beta Add-ons (experimental)
+Switch them on in the launcher: **Add-ons tab → Beta (experimental)**. All are off by default, and each one opens its settings from the blue **Add-ons** button in the overlay's status bar.
+- **Pre-trade checklist**: after you place a Long/Short, a checklist opens for that trade and a `☑ done/total` badge shows on the chart (green complete, amber incomplete, red when a required item is unticked). Trades are tagged `checklist-ok` / `checklist-miss`, so *Trade journal statistics* can compare win rate and average R with and without the checklist. Idea from the TradeDesk journal extension.
+- **Timeframe colours**: new drawings take a colour by the chart timeframe (≤5m grey, ≤15m blue, ≤1h green, ≤4h orange, ≤1D red, above purple). Rules, fill and skipped tools are editable. Idea from TradingviewPlus "Auto Timeframe Colors".
+- **Quick style keys & copy price**: with drawings selected, `Alt+Shift+L` cycles solid/dashed/dotted and `Alt+Shift+↑/↓` changes the width; `Alt+Shift+C` copies the price under the cursor (rounded to the symbol's tick). Keys can be changed and appear in the Shortcut cheat sheet with its conflict check. Ideas from TradingviewPlus and TV Enhance.
 
 ## Download & Run
 ### Option 1: Prebuilt Binary (Recommended)

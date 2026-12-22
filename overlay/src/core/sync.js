@@ -35,7 +35,9 @@
   function setSyncNickname(name) {
     try {
       localStorage.setItem(SYNC_NICK_KEY, String(name || "").trim().slice(0, 24));
-    } catch {}
+    } catch {} finally {
+      syncPollInFlight = false;
+    }
   }
 
   function getSyncDeviceLabel() {
@@ -86,6 +88,11 @@
   let syncPushTimer = null;
   let syncApplyingRemote = false;
   let onSyncStateChange = null;
+  let syncPollDelayMs = 5000;
+  let syncIdlePolls = 0;
+  const SYNC_POLL_MIN_MS = 5000;
+  const SYNC_POLL_MAX_MS = 60000;
+  const SYNC_POLL_SOLO_HOST_MS = 30000;
 
   function loadSyncState() {
     try {
@@ -173,7 +180,7 @@
 
   function stopSyncPolling() {
     if (syncPollTimer) {
-      clearInterval(syncPollTimer);
+      clearTimeout(syncPollTimer);
       syncPollTimer = null;
     }
     if (syncPushTimer) {
@@ -182,19 +189,49 @@
     }
   }
 
+  function isSoloHost() {
+    return syncState.myRole === "host" && !syncState.peerConnected && (!Array.isArray(syncState.peers) || syncState.peers.length <= 1);
+  }
+
+  function scheduleNextPoll(delayMs) {
+    if (syncPollTimer) {
+      clearTimeout(syncPollTimer);
+      syncPollTimer = null;
+    }
+    if (!syncState.active || syncState.mode !== "live" || !syncState.id) return;
+    const wait = Math.max(SYNC_POLL_MIN_MS, Math.min(SYNC_POLL_MAX_MS, delayMs));
+    syncPollTimer = setTimeout(async () => {
+      syncPollTimer = null;
+      if (!syncState.active || syncState.mode !== "live" || !syncState.id) return;
+      if ((typeof document !== "undefined" && document.hidden) || (syncState.ticker && state.ticker && !sameTicker(state.ticker, syncState.ticker))) {
+        scheduleNextPoll(SYNC_POLL_MAX_MS);
+        return;
+      }
+      await pollSyncRoom();
+      if (syncState.active && syncState.mode === "live" && syncState.id) {
+        scheduleNextPoll(syncPollDelayMs);
+      }
+    }, wait);
+  }
+
   function startSyncPolling() {
     stopSyncPolling();
     if (!syncState.active || syncState.mode !== "live" || !syncState.id) return;
-    syncPollTimer = setInterval(() => {
-      if (typeof document !== "undefined" && document.hidden) return;
-      pollSyncRoom();
-    }, 5000);
+    syncIdlePolls = 0;
+    syncPollDelayMs = isSoloHost() ? SYNC_POLL_SOLO_HOST_MS : SYNC_POLL_MIN_MS;
+    scheduleNextPoll(syncPollDelayMs);
   }
 
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden && syncState.active && syncState.mode === "live" && syncState.id) {
-        pollSyncRoom();
+        syncIdlePolls = 0;
+        syncPollDelayMs = isSoloHost() ? SYNC_POLL_SOLO_HOST_MS : SYNC_POLL_MIN_MS;
+        pollSyncRoom().then(() => {
+          if (syncState.active && syncState.mode === "live" && syncState.id) {
+            scheduleNextPoll(syncPollDelayMs);
+          }
+        });
       }
     });
   }
@@ -215,24 +252,32 @@
     return [...keptOld, ...(Array.isArray(remoteShapes) ? remoteShapes : [])];
   }
 
+  let syncPollInFlight = false;
+
   async function pollSyncRoom() {
-    if (!syncState.active || syncState.mode !== "live" || !syncState.id) return;
+    if (syncPollInFlight || !syncState.active || syncState.mode !== "live" || !syncState.id) return;
+    const reqRoomId = syncState.id;
+    syncPollInFlight = true;
     try {
+      const headers = syncState.hostToken ? { "X-Host-Token": syncState.hostToken } : {};
       const res = await fetch(
-        `${getSyncServer()}/sync/${encodeURIComponent(syncState.id)}?format=json&cid=${encodeURIComponent(syncClientId)}&clabel=${encodeURIComponent(getSyncClientLabel())}`,
-        { cache: "no-store" }
+        `${getSyncServer()}/sync/${encodeURIComponent(reqRoomId)}?format=json&cid=${encodeURIComponent(syncClientId)}&clabel=${encodeURIComponent(getSyncClientLabel())}`,
+        { cache: "no-store", headers }
       );
-      if (res.status === 403) {
+      if (!syncState.active || syncState.id !== reqRoomId) return;
+      if (res.status === 403 || res.status === 404) {
         const errData = await res.json().catch(() => ({}));
+        if (!syncState.active || syncState.id !== reqRoomId) return;
         stopSyncPolling();
         syncState.active = false;
-        syncState.status = "error";
-        syncState.error = errData.error || "Access denied";
+        syncState.status = res.status === 404 ? "idle" : "error";
+        syncState.error = errData.error || (res.status === 404 ? "Room expired" : "Access denied");
         saveSyncState();
         return;
       }
       if (!res.ok) return;
       const data = await res.json();
+      if (!syncState.active || syncState.id !== reqRoomId) return;
       if (!data || !data.ok || !Array.isArray(data.shapes)) return;
       const peerNow = !!data.peerConnected;
       const peersNow = Array.isArray(data.peers) ? data.peers : syncState.peers;
@@ -268,6 +313,8 @@
           if (typeof refreshStatus === "function") refreshStatus();
           if (typeof refreshPropBar === "function") refreshPropBar();
           saveSyncState();
+          syncIdlePolls = 0;
+          syncPollDelayMs = SYNC_POLL_MIN_MS;
         } finally {
           syncApplyingRemote = false;
         }
@@ -278,8 +325,18 @@
         syncState.joinRole = joinRoleNow;
         syncState.locked = lockedNow;
         saveSyncState();
+        syncIdlePolls = 0;
+        syncPollDelayMs = isSoloHost() ? SYNC_POLL_SOLO_HOST_MS : SYNC_POLL_MIN_MS;
+      } else {
+        syncIdlePolls += 1;
+        const baseMin = isSoloHost() ? SYNC_POLL_SOLO_HOST_MS : SYNC_POLL_MIN_MS;
+        const steps = [baseMin, 10000, 20000, 30000, SYNC_POLL_MAX_MS];
+        const idx = Math.min(syncIdlePolls, steps.length - 1);
+        syncPollDelayMs = Math.max(baseMin, steps[idx]);
       }
-    } catch {}
+    } catch {} finally {
+      syncPollInFlight = false;
+    }
   }
 
   async function createSyncShare(mode = "live", joinRole = "view", shareScope = "all") {
@@ -446,15 +503,18 @@
           : (Array.isArray(state.db[syncState.ticker]) ? state.db[syncState.ticker] : []);
         if (syncState.ticker !== state.ticker) state.db[syncState.ticker] = rawShapes;
         const shapesToPush = filterSessionShapes(rawShapes);
+        const putHeaders = { "Content-Type": "application/json" };
+        if (syncState.hostToken) putHeaders["X-Host-Token"] = syncState.hostToken;
         const res = await fetch(`${getSyncServer()}/sync/${encodeURIComponent(syncState.id)}`, {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: putHeaders,
           body: JSON.stringify({
             ticker: syncState.ticker,
             shapes: shapesToPush,
             mode: "live",
             clientId: syncClientId,
             clientLabel: getSyncClientLabel(),
+            expectedVersion: syncState.version,
           }),
         });
         const data = await res.json();
@@ -467,12 +527,24 @@
           syncState.status = "synced";
           syncState.error = "";
           saveSyncState();
+          syncIdlePolls = 0;
+          syncPollDelayMs = isSoloHost() ? SYNC_POLL_SOLO_HOST_MS : SYNC_POLL_MIN_MS;
+          scheduleNextPoll(syncPollDelayMs);
+        } else if (res.status === 409) {
+          pollSyncRoom();
         } else if (res.status === 403) {
           syncState.myRole = "view";
           syncState.status = "synced";
           saveSyncState();
+        } else {
+          syncState.status = "error";
+          syncState.error = (data && data.error) || `HTTP ${res.status}`;
+          if (typeof onSyncStateChange === "function") onSyncStateChange();
         }
-      } catch {}
+      } catch {
+        syncState.status = "error";
+        if (typeof onSyncStateChange === "function") onSyncStateChange();
+      }
     }, 1000);
   }
 

@@ -148,6 +148,33 @@ fn groups() -> Vec<(&'static str, &'static str, Vec<Item>)> {
                 },
             ],
         ),
+        (
+            "Beta (experimental)",
+            "Beta (thử nghiệm)",
+            vec![
+                Item {
+                    en: "Pre-trade checklist (Beta)",
+                    vi: "Checklist trước lệnh (Beta)",
+                    hint_en: "Opens after each new Long/Short; the score shows on the chart. Add-ons → Pre-trade checklist. Results need Trade journal statistics.",
+                    hint_vi: "Tự mở sau mỗi Long/Short mới; điểm hiện ngay trên chart. Mở rộng → Checklist trước lệnh. Phần kết quả cần bật Thống kê nhật ký lệnh.",
+                    get: |f| &mut f.beta_checklist,
+                },
+                Item {
+                    en: "Timeframe colours (Beta)",
+                    vi: "Màu theo khung thời gian (Beta)",
+                    hint_en: "New drawings take the colour of the chart's timeframe. Add-ons → Timeframe colours to edit the rules.",
+                    hint_vi: "Hình vẽ mới lấy màu theo khung thời gian của chart. Mở rộng → Màu theo khung để sửa quy tắc.",
+                    get: |f| &mut f.beta_tf_colors,
+                },
+                Item {
+                    en: "Quick style keys & copy price (Beta)",
+                    vi: "Phím tắt kiểu nét & copy giá (Beta)",
+                    hint_en: "Selected drawing: Alt+Shift+L line style, Alt+Shift+↑/↓ width. Alt+Shift+C copies the price under the cursor. Add-ons → Quick style keys.",
+                    hint_vi: "Hình đang chọn: Alt+Shift+L đổi kiểu nét, Alt+Shift+↑/↓ đổi độ dày. Alt+Shift+C copy giá tại con trỏ. Mở rộng → Phím tắt kiểu nét.",
+                    get: |f| &mut f.beta_quick_keys,
+                },
+            ],
+        ),
     ]
 }
 

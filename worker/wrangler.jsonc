@@ -5,10 +5,20 @@
 	"name": "nolinelimit-plus",
 	"main": "src/index.js",
 	"compatibility_date": "2026-01-01",
+	// Optional D1 storage (see DEPLOY.md, "Optional: D1 instead of KV"). Without it the worker uses KV.
+	// "d1_databases": [
+	// 	{ "binding": "DB", "database_name": "nolinelimit-db", "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID" }
+	// ],
 	"kv_namespaces": [
 		{
 			"binding": "DOWNLOADS_KV",
 			"id": "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
 		}
-	]
+	],
+	"observability": {
+		"enabled": true
+	},
+	"triggers": {
+		"crons": ["0 */6 * * *"]
+	}
 }

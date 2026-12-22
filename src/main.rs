@@ -36,6 +36,7 @@ fn main() -> eframe::Result<()> {
         cdp_reachable: false,
         connected_count: 0,
         logs: Vec::new(),
+        log_version: 0,
         launching: false,
         update_checking: false,
         update_downloading: false,
@@ -70,12 +71,14 @@ fn main() -> eframe::Result<()> {
     spawn_check_updates(Arc::clone(&shared), false);
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([464.0, 748.0])
-        .with_min_inner_size([430.0, 620.0])
+        .with_inner_size([480.0, 820.0])
+        .with_min_inner_size([440.0, 680.0])
         .with_visible(!start_hidden)
         .with_title("NoLineLimit");
-    if let Ok(icon) = eframe::icon_data::from_png_bytes(&include_bytes!("../assets/app.ico")[22..]) {
-        viewport = viewport.with_icon(Arc::new(icon));
+    if let Some(png_bytes) = include_bytes!("../assets/app.ico").get(22..) {
+        if let Ok(icon) = eframe::icon_data::from_png_bytes(png_bytes) {
+            viewport = viewport.with_icon(Arc::new(icon));
+        }
     }
 
     let options = eframe::NativeOptions {

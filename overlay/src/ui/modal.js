@@ -77,6 +77,7 @@
     modalBackdrop.style.display = "none";
     refreshStatus();
     refreshPropBar();
+    if (typeof renderOverlayNow === "function") renderOverlayNow(true);
   }
 
   function lineStyleIconSvg(styleId) {
@@ -182,7 +183,14 @@
     btn.style.cssText = extraCss || "flex:1;min-width:90px;";
     const renderLbl = () => {
       const found = opts.find((o) => String(o.value) === String(cur)) || opts[0];
-      btn.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${found ? found.label : ""}</span><span style="opacity:0.65;font-size:10px;flex-shrink:0;">▾</span>`;
+      btn.textContent = "";
+      const lblSpan = document.createElement("span");
+      lblSpan.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+      lblSpan.textContent = found ? String(found.label) : "";
+      const arrowSpan = document.createElement("span");
+      arrowSpan.style.cssText = "opacity:0.65;font-size:10px;flex-shrink:0;";
+      arrowSpan.textContent = "▾";
+      btn.append(lblSpan, arrowSpan);
     };
     renderLbl();
     btn.onclick = (ev) => {

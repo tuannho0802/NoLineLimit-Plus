@@ -1,9 +1,13 @@
-use crate::platform::{launch_tradingview_debug, open_tradingview_web, open_url_in_default_browser};
+use crate::platform::{is_tradingview_process_running, launch_tradingview_debug, open_tradingview_web, open_url_in_default_browser};
 use crate::state::{LogLevel, SharedState};
 use std::sync::{Arc, Mutex as StdMutex};
 
 pub fn web_cdp_port(app_port: u16) -> u16 {
-    app_port.wrapping_add(1)
+    if app_port == u16::MAX {
+        9223
+    } else {
+        app_port + 1
+    }
 }
 
 pub fn spawn_launch_tradingview(shared: Arc<StdMutex<SharedState>>, port: u16, restart: bool, log_prefix: &'static str) {
@@ -36,18 +40,26 @@ pub fn spawn_launch_tradingview(shared: Arc<StdMutex<SharedState>>, port: u16, r
         custom_path
     };
     std::thread::spawn(move || {
-        let res = launch_tradingview_debug(port, restart, &custom_tv_path);
+        let do_restart = restart || is_tradingview_process_running();
+        let res = launch_tradingview_debug(port, do_restart, &custom_tv_path);
         if let Ok(mut st) = shared.lock() {
             st.launching = false;
             match res {
-                Ok(()) => st.log(LogLevel::Success, "TV", format!("{log_prefix} TradingView (Debug Mode)")),
+                Ok(()) => {
+                    let prefix = if do_restart && log_prefix == "Launched" {
+                        "Restarted"
+                    } else {
+                        log_prefix
+                    };
+                    st.log(LogLevel::Success, "TV", format!("{prefix} TradingView (Debug Mode)"));
+                }
                 Err(e) => st.log(LogLevel::Error, "TV", format!("Launch failed: {e}")),
             }
         }
     });
 }
 
-pub fn spawn_open_tradingview_web(shared: Arc<StdMutex<SharedState>>, port: u16, _cdp_ok: bool) {
+pub fn spawn_open_tradingview_web(shared: Arc<StdMutex<SharedState>>, port: u16) {
     let web_port = web_cdp_port(port);
     let own = shared.lock().map(|st| st.config.web_mode == "own").unwrap_or(false);
     if let Ok(mut st) = shared.lock() {

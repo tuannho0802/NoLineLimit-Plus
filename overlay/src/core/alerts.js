@@ -161,6 +161,7 @@
   const alertRuntime = new Map();
   let lastAlertEvalMs = 0;
   let lastAlertBarIdx = null;
+  let lastAlertContextKey = "";
 
   function checkAlertCondition(cond, bounds, price, prevPrice, prevInside) {
     if (!bounds) return { matched: false, inside: false };
@@ -266,7 +267,19 @@
       return;
     }
     if (!curBar || !Number.isFinite(curBar[4])) return;
+    const contextKey = `${state.ticker || ""}|${state.timeframe || ""}`;
+    if (contextKey !== lastAlertContextKey) {
+      lastAlertContextKey = contextKey;
+      lastAlertBarIdx = null;
+      alertRuntime.clear();
+    }
     const shapes = getShapes();
+    if (alertRuntime.size > shapes.length) {
+      const activeIds = new Set(shapes.map((s) => s && s.id));
+      for (const id of alertRuntime.keys()) {
+        if (!activeIds.has(id)) alertRuntime.delete(id);
+      }
+    }
     const hasClosedBar = lastAlertBarIdx !== null && lastIdx > lastAlertBarIdx;
     const prevBar = hasClosedBar ? bars.valueAt(lastIdx - 1) : null;
     lastAlertBarIdx = lastIdx;

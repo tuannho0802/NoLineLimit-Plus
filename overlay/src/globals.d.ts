@@ -23,6 +23,8 @@ interface Window {
   __nllRestoreDb: any;
   __nllBgPrices: any;
   __nllReportResult: any;
+  tvDrawRunPine: any;
+  __TV_DRAW_PINE_RESOLVE__: any;
 }
 
 interface HTMLCanvasElement {
@@ -37,3 +39,6 @@ declare const NLL_BUILD: string;
 
 declare const NLL_VERSION: string;
 interface HTMLCanvasElement { __nllComposited?: boolean }
+interface MouseEvent {
+  getCoalescedEvents?: () => PointerEvent[];
+}

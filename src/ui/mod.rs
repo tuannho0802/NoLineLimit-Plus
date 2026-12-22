@@ -112,7 +112,13 @@ impl NoLineLimitApp {
 
 impl eframe::App for NoLineLimitApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if self.tray.is_some() && ctx.input(|i| i.viewport().close_requested()) {
+        // Closing the window hides it to the tray, unless "Quit" was picked in the tray menu.
+        let allow_close = self
+            .tray
+            .as_ref()
+            .map(|t| t.quit_requested.load(std::sync::atomic::Ordering::SeqCst))
+            .unwrap_or(true);
+        if !allow_close && ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             #[cfg(target_os = "windows")]

@@ -69,6 +69,42 @@
     return null;
   }
 
+  function hitTestFibLevelText(shape, sx, sy) {
+    if (shape.tool !== "fibo" || !shape._fibLevelTextRects) return null;
+    for (const r of shape._fibLevelTextRects) {
+      if (sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  function hitTestFibLevelLine(shape, sx, sy) {
+    if (shape.tool !== "fibo") return null;
+    const textHit = hitTestFibLevelText(shape, sx, sy);
+    if (textHit) return String(textHit.lvl);
+    const pts = toShapeScreenPts(shape);
+    if (pts.length < 2) return null;
+    const a = pts[0], b = pts[1];
+    const x1 = shape.extendLeft ? 0 : Math.min(a.x, b.x);
+    const x2 = shape.extendRight ? chartRect.width : Math.max(a.x, b.x);
+    if (sx < x1 - 6 || sx > x2 + 6) return null;
+    const yStart = shape.fibReverse ? a.y : b.y;
+    const yEnd = shape.fibReverse ? b.y : a.y;
+    const lvls = shape.fibLevels || state.config.fibLevels;
+    let bestLvl = null;
+    let bestDist = 8;
+    for (const l of lvls) {
+      const y = yStart + l * (yEnd - yStart);
+      const d = Math.abs(sy - y);
+      if (d <= bestDist) {
+        bestDist = d;
+        bestLvl = String(l);
+      }
+    }
+    return bestLvl;
+  }
+
   const SINGLE_PT_MOVE_TOOLS = new Set(["text", "note", "comment", "pricelabel", "signpost", "flag", "table", "sessions", "autolevels", "autofvg"]);
 
   const BOX_BOUNDS_TOOLS = new Set(["box", "ellipse", "measure", "daterange", "datepricerange", "gannbox", "gannfixed", "gannsquare"]);
@@ -564,6 +600,21 @@
       const minY = Math.min(a.y, b.y) - 6;
       const maxY = Math.max(a.y, b.y) + 6;
       return sx >= minX && sx <= maxX && sy >= minY && sy <= maxY;
+    }
+    if (shape.tool === "fibo") {
+      if (distToSegment(sx, sy, a.x, a.y, b.x, b.y) < 8) return true;
+      const x1 = shape.extendLeft ? 0 : Math.min(a.x, b.x);
+      const x2 = shape.extendRight ? chartRect.width : Math.max(a.x, b.x);
+      if (sx >= x1 - 6 && sx <= x2 + 6) {
+        const yStart = shape.fibReverse ? a.y : b.y;
+        const yEnd = shape.fibReverse ? b.y : a.y;
+        const lvls = shape.fibLevels || state.config.fibLevels;
+        for (const l of lvls) {
+          const y = yStart + l * (yEnd - yStart);
+          if (Math.abs(sy - y) <= 6) return true;
+        }
+      }
+      return false;
     }
     if (shape.tool === "long" || shape.tool === "short") {
       const ls = getLongShortBounds(a, b, shape.rrRatio, shape.tool === "long");

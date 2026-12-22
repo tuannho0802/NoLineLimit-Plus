@@ -1,7 +1,9 @@
-import { syncJsonResponse } from "./http.js";
+import { readJsonLimited, syncJsonResponse, timingSafeEqualStr } from "./http.js";
+import { getStore } from "./store.js";
 
 const SYNC_TTL_SEC = 604800;
 const SYNC_MAX_BYTES = 524288;
+const MANAGE_MAX_BYTES = 4096;
 
 function isValidRoomId(id) {
   return typeof id === "string" && /^[a-zA-Z0-9_-]{4,32}$/.test(id);
@@ -25,15 +27,27 @@ function resolveRole(record, cid) {
   return record.joinRole === "edit" ? "edit" : "view";
 }
 
-function publicPeers(record, selfCid) {
+function publicPeers(record, selfCid, isHostView = false) {
   const peers = Array.isArray(record?.peers) ? record.peers : [];
-  return peers.map((p) => ({
-    cid: p.cid,
-    label: p.label || "Device",
-    lastSeen: Number(p.lastSeen) || 0,
-    role: resolveRole(record, p.cid),
-    isSelf: !!selfCid && p.cid === selfCid,
-  }));
+  return peers.map((p, idx) => {
+    const isCreator = !!record.creatorCid && p.cid === record.creatorCid;
+    const isSelf = !!selfCid && p.cid === selfCid;
+    let visibleCid = p.cid;
+    if (!isHostView) {
+      if (isCreator) {
+        visibleCid = "host";
+      } else if (!isSelf) {
+        visibleCid = `peer-${idx}`;
+      }
+    }
+    return {
+      cid: visibleCid,
+      label: p.label || "Device",
+      lastSeen: Number(p.lastSeen) || 0,
+      role: resolveRole(record, p.cid),
+      isSelf,
+    };
+  });
 }
 
 function escapeHtml(s) {
@@ -86,7 +100,7 @@ h1{margin:0 0 6px;font-size:18px;color:#f0f3fa}
 }
 
 async function readRoom(env, key) {
-  const raw = await env.DOWNLOADS_KV.get(key);
+  const raw = await getStore(env).get(key);
   if (!raw) {
     return { error: syncJsonResponse({ error: "Room not found" }, 404) };
   }
@@ -98,22 +112,17 @@ async function readRoom(env, key) {
 }
 
 async function writeRoom(env, key, record) {
-  await env.DOWNLOADS_KV.put(key, JSON.stringify(record), {
+  await getStore(env).put(key, JSON.stringify(record), {
     expirationTtl: SYNC_TTL_SEC,
   });
 }
 
 async function handleCreateRoom(request, env, url) {
-  const rawText = await request.text();
-  if (rawText.length > SYNC_MAX_BYTES) {
-    return syncJsonResponse({ error: "Payload too large" }, 413);
+  const parsed = await readJsonLimited(request, SYNC_MAX_BYTES);
+  if (parsed.error) {
+    return syncJsonResponse({ error: parsed.error }, parsed.status);
   }
-  let body;
-  try {
-    body = JSON.parse(rawText);
-  } catch {
-    return syncJsonResponse({ error: "Invalid JSON" }, 400);
-  }
+  const body = parsed.body;
   const ticker = typeof body?.ticker === "string" ? body.ticker.trim() : "";
   if (!ticker || ticker.length > 64 || !Array.isArray(body?.shapes)) {
     return syncJsonResponse({ error: "Invalid ticker or shapes" }, 400);
@@ -121,6 +130,10 @@ async function handleCreateRoom(request, env, url) {
   const mode = body.mode === "snapshot" ? "snapshot" : "live";
   const joinRole = body.joinRole === "edit" ? "edit" : "view";
   const id = isValidRoomId(body.id) ? body.id : crypto.randomUUID().replace(/-/g, "").slice(0, 10);
+  const key = `sync:${id}`;
+  if ((await getStore(env).get(key)) !== null) {
+    return syncJsonResponse({ error: "Room already exists" }, 409);
+  }
   const creatorCid = typeof body.clientId === "string" ? body.clientId.slice(0, 64) : "";
   const hostToken = crypto.randomUUID().replace(/-/g, "");
   const peers = upsertPeer([], creatorCid, body.clientLabel);
@@ -140,7 +153,7 @@ async function handleCreateRoom(request, env, url) {
     peerConnected: false,
     peers,
   };
-  await writeRoom(env, `sync:${id}`, record);
+  await writeRoom(env, key, record);
   return syncJsonResponse({
     ok: true,
     id,
@@ -153,7 +166,7 @@ async function handleCreateRoom(request, env, url) {
     version: record.version,
     updatedAt: record.updatedAt,
     peerConnected: false,
-    peers: publicPeers(record, creatorCid),
+    peers: publicPeers(record, creatorCid, true),
     url: `${url.origin}/sync/${id}`,
   });
 }
@@ -163,15 +176,14 @@ async function handleManageRoom(request, env, key, id) {
   if (error) return error;
 
   const token = request.headers.get("X-Host-Token") || "";
-  if (!existing.hostToken || token !== existing.hostToken) {
+  if (!existing.hostToken || !timingSafeEqualStr(token, existing.hostToken)) {
     return syncJsonResponse({ error: "Host authorization required" }, 403);
   }
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return syncJsonResponse({ error: "Invalid JSON" }, 400);
+  const parsed = await readJsonLimited(request, MANAGE_MAX_BYTES);
+  if (parsed.error) {
+    return syncJsonResponse({ error: parsed.error }, parsed.status);
   }
+  const body = parsed.body;
   existing.roles = existing.roles && typeof existing.roles === "object" ? existing.roles : {};
   existing.bannedCids = Array.isArray(existing.bannedCids) ? existing.bannedCids : [];
   existing.peers = Array.isArray(existing.peers) ? existing.peers : [];
@@ -201,7 +213,7 @@ async function handleManageRoom(request, env, key, id) {
     id,
     joinRole: existing.joinRole || "view",
     locked: !!existing.locked,
-    peers: publicPeers(existing, existing.creatorCid),
+    peers: publicPeers(existing, existing.creatorCid, true),
   });
 }
 
@@ -217,11 +229,12 @@ async function handleGetRoom(request, env, url, key) {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   }
-  const cid = url.searchParams.get("cid") || "";
-  const clabel = url.searchParams.get("clabel") || "";
+  const cid = (url.searchParams.get("cid") || "").slice(0, 64);
+  const clabel = (url.searchParams.get("clabel") || "").slice(0, 64);
   const banned = Array.isArray(record.bannedCids) ? record.bannedCids : [];
   if (cid && banned.includes(cid)) {
     return syncJsonResponse({ error: "You were removed from this room" }, 403);
@@ -245,6 +258,8 @@ async function handleGetRoom(request, env, url, key) {
   if (dirty) {
     await writeRoom(env, key, record);
   }
+  const hostToken = request.headers.get("X-Host-Token") || "";
+  const isAuthedHost = !!record.hostToken && timingSafeEqualStr(hostToken, record.hostToken);
   return syncJsonResponse({
     ok: true,
     id: record.id,
@@ -257,7 +272,7 @@ async function handleGetRoom(request, env, url, key) {
     version: record.version,
     updatedAt: record.updatedAt,
     peerConnected: !!record.peerConnected,
-    peers: publicPeers(record, cid),
+    peers: publicPeers(record, cid, isAuthedHost),
   });
 }
 
@@ -268,16 +283,11 @@ async function handleUpdateRoom(request, env, key, id) {
   if (existing.mode === "snapshot") {
     return syncJsonResponse({ error: "Snapshot is read-only" }, 403);
   }
-  const rawText = await request.text();
-  if (rawText.length > SYNC_MAX_BYTES) {
-    return syncJsonResponse({ error: "Payload too large" }, 413);
+  const parsed = await readJsonLimited(request, SYNC_MAX_BYTES);
+  if (parsed.error) {
+    return syncJsonResponse({ error: parsed.error }, parsed.status);
   }
-  let body;
-  try {
-    body = JSON.parse(rawText);
-  } catch {
-    return syncJsonResponse({ error: "Invalid JSON" }, 400);
-  }
+  const body = parsed.body;
   if (!Array.isArray(body?.shapes)) {
     return syncJsonResponse({ error: "Invalid shapes" }, 400);
   }
@@ -286,9 +296,20 @@ async function handleUpdateRoom(request, env, key, id) {
   if (cid && banned.includes(cid)) {
     return syncJsonResponse({ error: "You were removed from this room" }, 403);
   }
-  const role = resolveRole(existing, cid);
+  const hostToken = request.headers.get("X-Host-Token") || "";
+  const isAuthedHost = !!existing.hostToken && timingSafeEqualStr(hostToken, existing.hostToken);
+  const role = isAuthedHost ? "host" : resolveRole(existing, cid);
+  if (role === "host" && existing.hostToken && !isAuthedHost) {
+    return syncJsonResponse({ error: "Host authorization required" }, 403);
+  }
   if (role !== "host" && role !== "edit") {
     return syncJsonResponse({ error: "Read-only permission" }, 403);
+  }
+  if (body.expectedVersion !== undefined && Number(body.expectedVersion) !== (Number(existing.version) || 1)) {
+    return syncJsonResponse(
+      { error: "Version conflict", version: Number(existing.version) || 1 },
+      409
+    );
   }
   const ticker = typeof body.ticker === "string" && body.ticker.trim() && body.ticker.trim().length <= 64
     ? body.ticker.trim()
@@ -323,7 +344,7 @@ async function handleUpdateRoom(request, env, key, id) {
     version: record.version,
     updatedAt: record.updatedAt,
     peerConnected: record.peerConnected,
-    peers: publicPeers(record, cid),
+    peers: publicPeers(record, cid, isAuthedHost),
   });
 }
 

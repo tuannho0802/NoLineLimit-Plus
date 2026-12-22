@@ -192,7 +192,14 @@ function refreshStatus() {
   const toolLabel = state.nativeTvMode ? "TradingView" : trTool(state.tool);
   const count = getShapes().length;
   const activeCol = state.nativeTvMode ? "#ff9800" : state.tool === "cursor" ? "#e0e3eb" : "#5b9cf6";
-  pillText.innerHTML = `<span style="color:${activeCol}">${toolLabel}</span> <span class="tvd-pill-sub">(${count})</span>`;
+  pillText.textContent = "";
+  const toolSpan = document.createElement("span");
+  toolSpan.style.color = activeCol;
+  toolSpan.textContent = toolLabel;
+  const countSpan = document.createElement("span");
+  countSpan.className = "tvd-pill-sub";
+  countSpan.textContent = ` (${count})`;
+  pillText.append(toolSpan, countSpan);
   pillText.title = `${state.ticker} · ${count} ${tr("drawingsCountUnit")}`;
   modeSwitchBtn.textContent = state.nativeTvMode ? "TV" : "Overlay";
   modeSwitchBtn.style.background = state.nativeTvMode ? "rgba(255, 152, 0, 0.18)" : "rgba(41, 98, 255, 0.2)";
@@ -476,7 +483,7 @@ function tryStartHandleOrPointDrag(shape, rawX, rawY, shapes, selectOnHit) {
   }
   const isParallelChannel = (shape.tool === "channel" || shape.tool === "fibchannel") && shape.pts.length >= 3;
   const isDisjoint = shape.tool === "disjointchannel" && shape.pts.length >= 3;
-  if (["p2a", "p2b", "m1", "m2"].includes(ptIdx) || (isParallelChannel && (ptIdx === 0 || ptIdx === 1)) || (isDisjoint && ptIdx === 0)) {
+  if ((typeof ptIdx === "string" && ["p2a", "p2b", "m1", "m2"].includes(ptIdx)) || (isParallelChannel && (ptIdx === 0 || ptIdx === 1)) || (isDisjoint && ptIdx === 0)) {
     if (selectOnHit) {
       setSingleSelection(shape.id);
       refreshPropBar();
@@ -671,10 +678,11 @@ window.addEventListener(
   "mousedown",
   (e) => {
     if (state.draggingUiBar) return;
-    if (popover.style.display === "block" && !popover.contains(/** @type {Node} */ (e.target))) {
+    const tgtNode = /** @type {Node | null} */ (e.target);
+    if (popover.style.display === "block" && !popover.contains(tgtNode)) {
       closePopover();
     }
-    if (ctxMenu.style.display === "block" && !ctxMenu.contains(/** @type {Node} */ (e.target)) && !ctxSubmenu.contains(/** @type {Node} */ (e.target))) {
+    if (ctxMenu.style.display === "block" && !ctxMenu.contains(tgtNode) && !ctxSubmenu.contains(tgtNode)) {
       closeShapeContextMenu();
     }
     if (!state.nativeTvMode && state.tool !== "cursor" && !isUiTarget(e.target) && !isInsideChart(e.clientX, e.clientY) && !mapTvControl(e.target, e.clientX)) {
@@ -756,6 +764,18 @@ window.addEventListener(
         openInlineShapeTextEditor(hit, e.clientX, e.clientY);
         return;
       }
+      const fibTextHit =
+        !hit.locked &&
+        !state.config.lockAll &&
+        hit.tool === "fibo" &&
+        state.selectedIds.has(hit.id) &&
+        hitTestFibLevelText(hit, rawX, rawY);
+      if (fibTextHit) {
+        e.stopPropagation();
+        e.preventDefault();
+        openInlineShapeTextEditor(hit, e.clientX, e.clientY, { fibLevel: fibTextHit.lvl });
+        return;
+      }
       if (hitTest(hit, rawX, rawY)) {
         e.stopPropagation();
         e.preventDefault();
@@ -813,7 +833,8 @@ window.addEventListener(
     for (let i = shapes.length - 1; i >= 0; i--) {
       const sh = shapes[i];
       const textHit = ["trend", "infoline", "box", "circle", "ellipse", "triangle", "channel", "flatchannel", "disjointchannel", "hline", "hray", "vline", "text", "textnote", "pricenote", "note", "callout", "comment", "signpost"].includes(sh.tool) && hitTestShapeText(sh, rawX, rawY);
-      if (hitTest(sh, x, y) || textHit) {
+      const fibTextHit = sh.tool === "fibo" ? hitTestFibLevelText(sh, rawX, rawY) : null;
+      if (hitTest(sh, x, y) || textHit || fibTextHit) {
         e.stopPropagation();
         e.preventDefault();
         const hit = sh;
@@ -823,6 +844,8 @@ window.addEventListener(
           const cell = hitTestTableCell(hit, rawX, rawY) || { r: 0, c: 0 };
           hit._activeCell = cell;
           openInlineShapeTextEditor(hit, e.clientX, e.clientY, { row: cell.r, col: cell.c });
+        } else if (fibTextHit) {
+          openInlineShapeTextEditor(hit, e.clientX, e.clientY, { fibLevel: fibTextHit.lvl });
         } else if (textHit) {
           openInlineShapeTextEditor(hit, e.clientX, e.clientY);
         } else {
@@ -882,14 +905,25 @@ function resolveHoverState(shapes, sx, sy) {
       if (ptIdx !== -1) return { hoverId: sh.id, cursor: getPointCursor(sh, ptIdx) };
     }
     const isShapeTextVisible = sh.text || (state.selectedIds.has(sh.id) && state.hoverId === sh.id);
+    if (sh.tool === "fibo") {
+      const ft = hitTestFibLevelText(sh, sx, sy);
+      if (ft && (state.selectedIds.has(sh.id) || (sh.fibLevelTexts && sh.fibLevelTexts[ft.lvl]))) {
+        return { hoverId: sh.id, hoverFibLevel: ft.lvl, cursor: sh.locked || state.config.lockAll ? "default" : "text" };
+      }
+      if (hitTest(sh, sx, sy)) {
+        const fl = state.selectedIds.has(sh.id) ? hitTestFibLevelLine(sh, sx, sy) : null;
+        return { hoverId: sh.id, hoverFibLevel: fl, cursor: sh.locked || state.config.lockAll ? "pointer" : "grab" };
+      }
+      continue;
+    }
     if (isShapeTextVisible && typeof hitTestShapeText === "function" && hitTestShapeText(sh, sx, sy) && !["text", "textnote", "pricenote", "note", "callout", "comment", "signpost"].includes(sh.tool)) {
-      return { hoverId: sh.id, cursor: sh.locked || state.config.lockAll ? "default" : "text" };
+      return { hoverId: sh.id, hoverFibLevel: null, cursor: sh.locked || state.config.lockAll ? "default" : "text" };
     }
     if (hitTest(sh, sx, sy)) {
-      return { hoverId: sh.id, cursor: sh.locked || state.config.lockAll ? "pointer" : "grab" };
+      return { hoverId: sh.id, hoverFibLevel: null, cursor: sh.locked || state.config.lockAll ? "pointer" : "grab" };
     }
   }
-  return { hoverId: null, cursor: "" };
+  return { hoverId: null, hoverFibLevel: null, cursor: "" };
 }
 
 window.addEventListener(
@@ -897,6 +931,7 @@ window.addEventListener(
   (e) => {
     if (state.draggingUiBar) {
       state.hoverId = null;
+      state.hoverFibLevel = null;
       state.magnetSnap = null;
       setChartCursor("");
       return;
@@ -1209,9 +1244,11 @@ window.addEventListener(
     if (!state.nativeTvMode && state.tool === "cursor" && state.visible && !state.drawingsHidden && isInsideChart(e.clientX, e.clientY) && !isUiTarget(e.target)) {
       const hover = resolveHoverState(getShapes(), rawX, rawY);
       state.hoverId = hover.hoverId;
+      state.hoverFibLevel = hover.hoverFibLevel ?? null;
       setChartCursor(hover.cursor);
     } else {
       state.hoverId = null;
+      state.hoverFibLevel = null;
       setChartCursor("");
     }
   },
@@ -1305,7 +1342,8 @@ window.addEventListener(
       if (typeof closeObjectTreeModal === "function" && objectTreeOpen) closeObjectTreeModal();
       if (typeof closeAlertModal === "function" && alertModalOpen) closeAlertModal();
     }
-    if (e.target && (/** @type {HTMLElement} */ (e.target).tagName === "INPUT" || /** @type {HTMLElement} */ (e.target).tagName === "TEXTAREA" || /** @type {HTMLElement} */ (e.target).isContentEditable)) {
+    const keyTarget = /** @type {HTMLElement | null} */ (e.target);
+    if (keyTarget && (keyTarget.tagName === "INPUT" || keyTarget.tagName === "TEXTAREA" || keyTarget.isContentEditable)) {
       if (e.key === "Escape" && modalCtx) closeSettingsModal(false);
       return;
     }
@@ -1494,7 +1532,7 @@ window.addEventListener(
   document.addEventListener(
     "pointerdown",
     (e) => {
-      const target = /** @type {any} */ (e.target);
+      const target = /** @type {Element | null} */ (e.target);
       if (!target || !target.closest) return;
       if (target.closest('[data-name="take-a-snapshot"], [aria-label*="snapshot" i]')) {
         snapshotMenuOpenUntil = Date.now() + 10000;
@@ -1838,28 +1876,6 @@ function dismissTvPopupsAndAds(force) {
     if (!isPromoAttr && !hasPromoLink && !hasAdIframe && !isEmptyAdToast && !isPromoText) continue;
     hideTvAdElement(el);
   }
-  try {
-    const snap = document.evaluate(
-      './/text()[normalize-space(.)="AD" or normalize-space(.)="Ad" or normalize-space(.)="ad" or normalize-space(.)="Sponsored"]',
-      document.body,
-      null,
-      XPathResult.UNORDERED_NODE_SNAPSHOT_TYPE,
-      null
-    );
-    for (let i = 0; i < snap.snapshotLength; i++) {
-      let cur = snap.snapshotItem(i).parentElement;
-      let card = null;
-      for (let depth = 0; cur && depth < 10; depth++) {
-        if (cur === document.body || cur.id === "tvd-root" || cur.classList.contains("layout__area--center")) break;
-        const r = cur.getBoundingClientRect();
-        if (r.width >= 160 && r.width <= 680 && r.height >= 50 && r.height <= 360 && cur.querySelector("button, a[href]")) {
-          card = cur;
-        }
-        cur = cur.parentElement;
-      }
-      if (card) hideTvAdElement(card);
-    }
-  } catch {}
 }
 
 function applyTvAdBlocker() {
@@ -1909,15 +1925,23 @@ refreshStatus();
 
 if (typeof MutationObserver !== "undefined" && document.body) {
   let adCheckQueued = false;
-  const adObs = new MutationObserver(() => {
+  const adObs = new MutationObserver((mutations) => {
     if (state.config.blockTvAds === false || document.hidden || adCheckQueued) return;
+    let hasElementAdded = false;
+    for (const m of mutations) {
+      if (m.addedNodes && m.addedNodes.length > 0) {
+        hasElementAdded = true;
+        break;
+      }
+    }
+    if (!hasElementAdded) return;
     adCheckQueued = true;
     setTimeout(() => {
       adCheckQueued = false;
       dismissTvPopupsAndAds();
     }, 500);
   });
-  adObs.observe(document.body, { childList: true, subtree: true });
+  adObs.observe(document.body, { childList: true });
 }
 
 window.addEventListener("focus", () => {
@@ -1925,9 +1949,8 @@ window.addEventListener("focus", () => {
 });
 
 setInterval(() => {
-  if (document.hidden) return;
+  if (document.hidden || !state.visible) return;
   if (!legacyMigrated) legacyMigrated = migrateLegacyShapes();
-  dismissTvPopupsAndAds();
   const t = detectTicker();
   if (t !== state.ticker) {
     const prevTicker = state.ticker;
@@ -2034,13 +2057,46 @@ function drawReplayMask() {
 }
 
 let wasOverlayCleared = false;
+let lastRenderSig = "";
+let lastRenderAt = 0;
+let lastFrameRes = "";
+let lastResChangeAt = 0;
 
-function renderOverlayNow() {
-  if (!state.visible || state.drawingsHidden) {
+function computeViewportSig(tv, shapes, frameRes) {
+  let timeStr = "";
+  let priceStr = "";
+  if (tv) {
+    try {
+      const x0 = tv.ts.indexToCoordinate(0);
+      const spacing = tv.ts.barSpacing();
+      const bars = tv.series.bars();
+      const firstIdx = bars ? bars.firstIndex() : "";
+      const lastIdx = bars ? bars.lastIndex() : "";
+      const firstT = typeof firstIdx === "number" ? timeAtIndex(tv, firstIdx) : "";
+      const lastT = typeof lastIdx === "number" ? timeAtIndex(tv, lastIdx) : "";
+      const xLast = typeof lastIdx === "number" ? tv.ts.indexToCoordinate(lastIdx) : NaN;
+      timeStr = `${Number.isFinite(x0) ? x0.toFixed(2) : ""}|${Number.isFinite(xLast) ? xLast.toFixed(2) : ""}|${Number.isFinite(spacing) ? spacing.toFixed(3) : ""}|${firstIdx}|${lastIdx}|${firstT ?? ""}|${lastT ?? ""}`;
+    } catch {}
+    try {
+      const h = chartRect.height || 500;
+      const pTop = tv.ps.coordinateToPrice ? tv.ps.coordinateToPrice(0, tv.fv) : tv.ps.priceToCoordinate(tv.fv, tv.fv);
+      const pBot = tv.ps.coordinateToPrice ? tv.ps.coordinateToPrice(h, tv.fv) : tv.ps.priceToCoordinate(tv.fv * 1.01 + 1, tv.fv);
+      priceStr = `${tv.fv}|${Number.isFinite(pTop) ? pTop.toFixed(6) : ""},${Number.isFinite(pBot) ? pBot.toFixed(6) : ""}`;
+    } catch {}
+  }
+  return `${chartRect.left}|${chartRect.top}|${chartRect.width}|${chartRect.height}|${timeStr}|${priceStr}|${frameRes}|${state.ticker}|${shapes.length}|${state.db.__updatedAt || 0}|${state.selectedId || ""}|${state.selectedIds.size}|${state.hoverId || ""}|${state.hoverFibLevel || ""}|${state.replay.active ? 1 : 0}|${state.replay.cutTime || 0}|${indVersion}|${state.drawingsHidden ? 1 : 0}`;
+}
+
+function renderOverlayNow(force) {
+  if (!state.visible) {
     if (!wasOverlayCleared) {
       ctx.clearRect(0, 0, chartRect.width, chartRect.height);
+      indCtx.clearRect(0, 0, chartRect.width, chartRect.height);
       if (axisRect.width > 0) axisCtx.clearRect(0, 0, axisRect.width, axisRect.height);
+      if (timeAxisRect.height > 0) timeAxisCtx.clearRect(0, 0, timeAxisRect.width, timeAxisRect.height);
+      if (typeof syncIndicatorLegendPosition === "function") syncIndicatorLegendPosition();
       wasOverlayCleared = true;
+      lastRenderSig = "";
     }
     return;
   }
@@ -2050,19 +2106,41 @@ function renderOverlayNow() {
     try { evaluateShapeAlerts(frameTv); } catch {}
   }
   if (!legacyMigrated && frameTv) legacyMigrated = migrateLegacyShapes();
-  syncOverlayBounds();
+  syncOverlayBounds(force);
+  const shapes = getShapes();
+  const frameRes = frameTv && frameTv.c && frameTv.c.resolution ? String(frameTv.c.resolution() || "").toUpperCase() : "";
+  const interactive = !!(state.drag || state.draft || state.pathDraft || state.selectBox || state.magnetSnap || state.replay.picking || modalCtx);
+  const now = performance.now();
+  if (frameRes && frameRes !== lastFrameRes) {
+    lastFrameRes = frameRes;
+    lastResChangeAt = now;
+  }
+  const settlingRes = now - lastResChangeAt < 2500;
+  const sig = computeViewportSig(frameTv, shapes, frameRes);
+  if (!force && !interactive && !settlingRes && sig === lastRenderSig) {
+    frameTv = null;
+    return;
+  }
+  lastRenderSig = sig;
+  lastRenderAt = now;
   ctx.clearRect(0, 0, chartRect.width, chartRect.height);
   if (axisRect.width > 0) axisCtx.clearRect(0, 0, axisRect.width, axisRect.height);
+  if (timeAxisRect.height > 0) timeAxisCtx.clearRect(0, 0, timeAxisRect.width, timeAxisRect.height);
+  if (typeof renderIndicators === "function") {
+    try { renderIndicators(frameTv); } catch {}
+  }
+  if (typeof syncIndicatorLegendPosition === "function") syncIndicatorLegendPosition();
   try { drawReplayMask(); } catch {}
-  const frameRes = frameTv && frameTv.c && frameTv.c.resolution ? String(frameTv.c.resolution() || "").toUpperCase() : "";
-  for (const s of getShapes()) {
-    if (!isShapeVisible(s, frameRes)) continue;
-    // One broken drawing must never stop the others (or the whole render loop).
-    try {
-      drawShapeClearOfCandles(s, s.id === state.selectedId || state.selectedIds.has(s.id), s.id === state.hoverId);
-    } catch (e) {
-      try { ctx.restore(); } catch {}
-      reportRenderError(`shape ${s.tool}`, e);
+  if (!state.drawingsHidden) {
+    for (const s of shapes) {
+      if (!isShapeVisible(s, frameRes)) continue;
+      // One broken drawing must never stop the others (or the whole render loop).
+      try {
+        drawShapeClearOfCandles(s, s.id === state.selectedId || state.selectedIds.has(s.id), s.id === state.hoverId);
+      } catch (e) {
+        try { ctx.restore(); } catch {}
+        reportRenderError(`shape ${s.tool}`, e);
+      }
     }
   }
   try { runFeatureFrame(frameTv); } catch (e) { reportRenderError("add-ons", e); }
@@ -2106,7 +2184,20 @@ function reportRenderError(where, e) {
   try { overlayLog("error", "RENDER", msg + (e && e.stack ? ` | ${String(e.stack).split("\n").slice(1, 3).join(" ").trim()}` : "")); } catch {}
 }
 let lastFrameAt = 0;
+// The loop stops while the overlay is hidden (Alt+H) and restarts from toggle() via ensureRafLoop().
+let rafRunning = false;
 function frame() {
+  if (!state.visible) {
+    rafRunning = false;
+    try {
+      renderOverlayNow();
+    } catch (e) {
+      frameTv = null;
+      reportRenderError("frame", e);
+    }
+    lastFrameAt = Date.now();
+    return;
+  }
   if (!document.hidden) {
     try {
       renderOverlayNow();
@@ -2118,7 +2209,14 @@ function frame() {
   lastFrameAt = Date.now();
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+function ensureRafLoop() {
+  if (!rafRunning) {
+    rafRunning = true;
+    requestAnimationFrame(frame);
+  }
+}
+ensureRafLoop();
+if (typeof refreshIndicatorLegend === "function") refreshIndicatorLegend();
 
 window.__TV_DRAW_PRO__ = {
   build: typeof NLL_BUILD !== "undefined" ? NLL_BUILD : "",
@@ -2131,7 +2229,8 @@ window.__TV_DRAW_PRO__ = {
       build: typeof NLL_BUILD !== "undefined" ? NLL_BUILD : "",
       chart,
       shapes: (() => { try { return getShapes().length; } catch { return -1; } })(),
-      frameAgoMs: lastFrameAt ? Date.now() - lastFrameAt : -1,
+      // -1 while the overlay is hidden on purpose, so the launcher does not report a stalled loop.
+      frameAgoMs: rafRunning && lastFrameAt ? Date.now() - lastFrameAt : -1,
       hidden: !!document.hidden,
       renderErrors: renderErrors.count,
       lastError: renderErrors.last,
@@ -2141,12 +2240,16 @@ window.__TV_DRAW_PRO__ = {
     state.visible = !state.visible;
     statusPill.style.display = state.visible && !window.__TV_DRAW_MOBILE__ ? "flex" : "none";
     overlay.style.display = state.visible ? "block" : "none";
+    indOverlay.style.display = state.visible ? "block" : "none";
     axisOverlay.style.display = state.visible && axisRect.width > 0 ? "block" : "none";
+    timeAxisOverlay.style.display = state.visible && timeAxisRect.height > 0 ? "block" : "none";
+    if (typeof syncIndicatorLegendPosition === "function") syncIndicatorLegendPosition();
     if (!state.visible) {
       propBar.style.display = "none";
       closePopover();
     } else {
       refreshPropBar();
+      ensureRafLoop();
     }
     refreshStatus();
   },
@@ -2191,6 +2294,14 @@ window.__TV_DRAW_PRO__ = {
   journalSnapshot: () => {
     takeJournalSnapshot();
   },
+  openIndicators: () => {
+    if (typeof openIndicatorsModal === "function") openIndicatorsModal();
+  },
+  addIndicator: (type, overrides) => (typeof addIndicator === "function" ? addIndicator(type, overrides) : null),
+  removeIndicator: (id) => {
+    if (typeof removeIndicator === "function") removeIndicator(id);
+  },
+  getIndicators: () => (Array.isArray(indicators) ? indicators.slice() : []),
   openQrShare: () => {
     if (typeof openQrShareModal === "function") openQrShareModal();
   },
