@@ -17,6 +17,7 @@
     modeOverlay: "Overlay (Tùy chỉnh)",
     modeTv: "TradingView gốc",
     stayMode: "Giữ công cụ khi vẽ liên tiếp",
+    drawGuardHint: "Hình đang vẽ dở. Đặt nốt các điểm còn lại, hoặc bấm Esc (hay chuột phải) để huỷ, rồi mới đổi công cụ.",
     priceLabels: "Hiện nhãn giá trên trục phải",
     lineLabel: "Đường nét",
     borderLabel: "Viền",

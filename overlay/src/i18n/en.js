@@ -17,6 +17,7 @@
     modeOverlay: "Overlay (Custom)",
     modeTv: "TradingView Native",
     stayMode: "Stay in drawing mode",
+    drawGuardHint: "The drawing is not finished. Place the remaining points, or press Esc (or right-click) to cancel, before switching tools.",
     priceLabels: "Show price labels on axis",
     lineLabel: "Line",
     borderLabel: "Border",

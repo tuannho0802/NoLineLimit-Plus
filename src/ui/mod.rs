@@ -25,6 +25,10 @@ struct UiSnapshot {
     pub upd_progress: Option<f32>,
     pub upd_info: Option<ReleaseInfo>,
     pub upd_err: Option<String>,
+    /// Update downloaded in the background, waiting to be installed.
+    pub upd_ready: Option<crate::state::StagedUpdate>,
+    /// Local dev run (cargo / run.bat): updates are never installed.
+    pub dev_run: bool,
     pub cfg: LauncherConfig,
     pub logs: Vec<LogEntry>,
     pub tv_running: bool,
@@ -41,7 +45,6 @@ pub struct NoLineLimitApp {
     tray: Option<TrayState>,
     copied_until: Option<std::time::Instant>,
     show_changelog: bool,
-    expand_main_notes: bool,
     expand_push_notes: bool,
     dark_titlebar_applied: bool,
     show_debug_logs: bool,
@@ -89,8 +92,7 @@ impl NoLineLimitApp {
             tray,
             copied_until: None,
             show_changelog: false,
-            expand_main_notes: true,
-            expand_push_notes: true,
+            expand_push_notes: false,
             dark_titlebar_applied: false,
             show_debug_logs: false,
             log_only_issues: false,
@@ -123,6 +125,9 @@ impl eframe::App for NoLineLimitApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             #[cfg(target_os = "windows")]
             crate::platform::hide_main_window();
+            if let Ok(mut st) = self.shared.lock() {
+                st.window_hidden = true;
+            }
             ctx.request_repaint();
             trim_working_set();
             return;
@@ -136,7 +141,12 @@ impl eframe::App for NoLineLimitApp {
             self.dark_titlebar_applied = crate::platform::set_dark_titlebar();
         }
         let mut snap = {
-            let st = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            let mut st = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            // Back on screen once the user focuses or points at it (a frame alone can be drawn while
+            // hidden). Hidden = a downloaded update may be installed by the scheduler.
+            if st.window_hidden && ctx.input(|i| i.viewport().focused == Some(true) || i.pointer.has_pointer()) {
+                st.window_hidden = false;
+            }
             UiSnapshot {
                 vi: st.config.language == "vi",
                 cdp_ok: st.cdp_reachable,
@@ -147,6 +157,8 @@ impl eframe::App for NoLineLimitApp {
                 upd_progress: st.update_progress,
                 upd_info: st.update_info.clone(),
                 upd_err: st.update_error.clone(),
+                upd_ready: st.update_ready.clone(),
+                dev_run: crate::build_env::is_dev(),
                 cfg: st.config.clone(),
                 logs: st.logs.clone(),
                 tv_running: st.tv_running,
@@ -255,6 +267,9 @@ impl eframe::App for NoLineLimitApp {
                 }
                 if st.config.auto_launch_tv_on_os_boot != cfg.auto_launch_tv_on_os_boot {
                     st.log(LogLevel::Info, "CFG", format!("Auto-launch TV on boot: {}", cfg.auto_launch_tv_on_os_boot));
+                }
+                if st.config.auto_update != cfg.auto_update {
+                    st.log(LogLevel::Info, "CFG", format!("Automatic updates: {}", cfg.auto_update));
                 }
                 if st.config.language != cfg.language {
                     st.log(LogLevel::Info, "CFG", format!("Language changed: {}", cfg.language));

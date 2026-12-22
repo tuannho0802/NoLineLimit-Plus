@@ -16,6 +16,10 @@ pub struct LauncherConfig {
     pub language: String,
     pub custom_tv_path: String,
     pub last_release_stamp: String,
+    /// Download and install new releases by itself (packaged builds only; a dev run never installs).
+    pub auto_update: bool,
+    /// Hours between background update checks (1..=168).
+    pub update_check_hours: u32,
     pub install_id: String,
     pub install_reported: bool,
     /// Optional add-on features. All OFF by default; enabled only from the launcher window.
@@ -85,6 +89,8 @@ impl Default for LauncherConfig {
             language: "vi".to_string(),
             custom_tv_path: String::new(),
             last_release_stamp: String::new(),
+            auto_update: true,
+            update_check_hours: 6,
             install_id: String::new(),
             install_reported: false,
             features: FeatureFlags::default(),
@@ -190,6 +196,9 @@ mod tests {
         let cfg: LauncherConfig = serde_json::from_str(old).unwrap();
         assert_eq!(cfg.features, FeatureFlags::default());
         assert_eq!(cfg.backup_keep, 20);
+        // Automatic updates are on for configs written before the setting existed.
+        assert!(cfg.auto_update);
+        assert_eq!(cfg.update_check_hours, 6);
     }
 
     #[test]

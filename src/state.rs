@@ -10,6 +10,23 @@ pub struct PushCommitInfo {
     pub date: String,
 }
 
+/// Release notes of one GitHub release (the body the maintainer wrote for that tag).
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct ReleaseNote {
+    pub tag: String,
+    pub name: String,
+    pub date: String,
+    pub body: String,
+}
+
+/// An update downloaded in the background, waiting to be installed.
+#[derive(Clone, Default, Debug)]
+pub struct StagedUpdate {
+    pub tag: String,
+    pub path: std::path::PathBuf,
+    pub stamp: String,
+}
+
 #[derive(Clone, Default)]
 pub struct ReleaseInfo {
     pub tag_name: String,
@@ -18,11 +35,17 @@ pub struct ReleaseInfo {
     pub published_at: String,
     pub asset_url: String,
     pub asset_stamp: String,
+    /// Size GitHub reports for the asset (0 = unknown); the download must match it.
+    pub asset_size: u64,
     pub release_sha: String,
     pub building_sha: Option<String>,
     pub update_available: bool,
     pub is_push_update: bool,
     pub push_changes: Vec<PushCommitInfo>,
+    /// Notes of every release newer than the running version, newest first.
+    pub newer_notes: Vec<ReleaseNote>,
+    /// Notes of the release that matches the running version, if GitHub has one.
+    pub current_notes: Option<ReleaseNote>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,6 +201,12 @@ pub struct SharedState {
     pub update_progress: Option<f32>,
     pub update_info: Option<ReleaseInfo>,
     pub update_error: Option<String>,
+    /// Downloaded in the background and waiting to be installed (packaged builds only).
+    pub update_ready: Option<StagedUpdate>,
+    /// When the last update check started (drives the periodic check).
+    pub last_update_check: Option<std::time::Instant>,
+    /// True while the launcher window is hidden in the tray (a staged update is installed then).
+    pub window_hidden: bool,
     pub egui_ctx: Option<egui::Context>,
     /// Bumped when the user restores a backup; each CDP connection pushes it once.
     pub restore_seq: u64,

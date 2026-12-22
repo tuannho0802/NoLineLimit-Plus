@@ -2,6 +2,7 @@
 
 mod actions;
 mod backup;
+mod build_env;
 mod own_browser;
 mod cdp;
 mod config;
@@ -20,13 +21,16 @@ use platform::acquire_single_instance;
 use state::{LogLevel, SharedState};
 use std::sync::{Arc, Mutex as StdMutex};
 use ui::NoLineLimitApp;
-use updater::{spawn_check_updates, spawn_report_install};
+use updater::{spawn_report_install, spawn_update_scheduler};
 
 fn main() -> eframe::Result<()> {
     let start_hidden = std::env::args().any(|a| a == "--background");
     let Some(_instance_guard) = acquire_single_instance(!start_hidden) else {
         return Ok(());
     };
+    // An update downloaded by an earlier run is installed before the window opens
+    // (packaged builds with automatic updates only; this call restarts the app if it installs).
+    updater::apply_staged_update_on_start(start_hidden);
     let cfg = load_launcher_config();
     let init_port = cfg.cdp_port;
     let init_auto_inject = cfg.auto_inject;
@@ -43,6 +47,8 @@ fn main() -> eframe::Result<()> {
         update_progress: None,
         update_info: None,
         update_error: None,
+        update_ready: updater::load_staged_update(),
+        window_hidden: start_hidden,
         egui_ctx: None,
         restore_seq: 0,
         drawings_write_seq: 0,
@@ -64,11 +70,20 @@ fn main() -> eframe::Result<()> {
             init_auto_launch
         ),
     );
+    let run_env = build_env::run_env_info();
+    initial_state.log(
+        LogLevel::Info,
+        "UPD",
+        match run_env.env {
+            build_env::RunEnv::Packaged => format!("Release build ({}): updates are checked on GitHub Releases and installed when automatic updates are on", run_env.reason),
+            build_env::RunEnv::Dev => format!("Dev run ({}): updates are checked for release notes only, never installed", run_env.reason),
+        },
+    );
     let shared = Arc::new(StdMutex::new(initial_state));
     start_cdp_watcher(Arc::clone(&shared), start_hidden);
     spawn_report_install(Arc::clone(&shared));
     backup::spawn_auto_backup(Arc::clone(&shared));
-    spawn_check_updates(Arc::clone(&shared), false);
+    spawn_update_scheduler(Arc::clone(&shared));
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([480.0, 820.0])

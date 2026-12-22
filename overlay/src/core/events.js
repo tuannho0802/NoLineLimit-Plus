@@ -157,6 +157,61 @@ function handleTvToolbarEvent(e) {
   }
 }
 
+/** True while a shape is still being placed point by point (a multi-point draft or a Path). */
+function isDrawingInProgress() {
+  return !!(state.draft || state.pathDraft);
+}
+
+/** Toolbar actions that do not end a drawing, so they stay usable while one is in progress. */
+const DRAW_GUARD_ALLOWED_ACTIONS = ["magnet", "magnetWeak", "magnetStrong", "stay"];
+
+/** Whether a mapped TradingView toolbar control would end (or clash with) the drawing in progress. */
+function blocksWhileDrawing(mapped) {
+  if (!mapped) return false;
+  if (mapped.action) return !DRAW_GUARD_ALLOWED_ACTIONS.includes(mapped.action);
+  return !!mapped.tool;
+}
+
+let drawGuardHintAt = 0;
+/**
+ * While a drawing is in progress, a click on a favourite (the overlay's favourites bar, or
+ * TradingView's favourites / drawing toolbar) used to switch tools: the half-drawn shape was left
+ * behind and the click could start a new drawing as its point 1. Such clicks are swallowed until
+ * the drawing is finished or cancelled (Esc / right-click).
+ */
+function drawGuardShouldBlock(e) {
+  if (state.nativeTvMode || !isDrawingInProgress()) return false;
+  const t = /** @type {any} */ (e.target);
+  if (!t || typeof t.closest !== "function") return false;
+  if (favBar.contains(t)) return !!t.closest("button[data-tid]");
+  if (isUiTarget(t)) return false;
+  if (t !== overlay && t !== axisOverlay) return blocksWhileDrawing(mapTvControl(t, e.clientX));
+  // The overlay canvas can sit on top of a floating TradingView toolbar: look underneath it.
+  if (typeof e.clientX !== "number" || typeof document.elementsFromPoint !== "function") return false;
+  for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+    if (!el || el === overlay || el === axisOverlay) continue;
+    if (!el.closest || !el.closest('[data-name="favorite-drawings-toolbar"], [class*="floating-toolbar" i], [data-name="left-toolbar"], .layout__area--left, [class*="drawingToolbar"]')) return false;
+    return blocksWhileDrawing(mapTvControl(el, e.clientX));
+  }
+  return false;
+}
+
+function drawGuardEvent(e) {
+  if (!drawGuardShouldBlock(e)) return;
+  e.stopImmediatePropagation();
+  e.preventDefault();
+  if ((e.type === "pointerdown" || e.type === "mousedown") && Date.now() - drawGuardHintAt > 1500) {
+    drawGuardHintAt = Date.now();
+    if (typeof showNotice === "function") showNotice(tr("drawGuardHint"), false);
+    nllLog("Toolbar click ignored: drawing not finished");
+  }
+}
+
+// Registered before the toolbar handler below, so it runs first in the capture phase.
+for (const evtName of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+  window.addEventListener(evtName, drawGuardEvent, true);
+}
+
 for (const evtName of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
   window.addEventListener(evtName, handleTvToolbarEvent, true);
 }
@@ -164,6 +219,16 @@ for (const evtName of ["pointerdown", "mousedown", "pointerup", "mouseup", "clic
 function selectTool(id) {
   if (!isToolEnabled(id)) id = "cursor";
   if (state.tool !== id) nllLog(`Tool: ${id}`);
+  // Switching tools mid-drawing (keyboard shortcut, mode switch...) must not leave a half-drawn
+  // shape behind: drop an unfinished draft; a Path keeps the points already placed.
+  if (state.draft) {
+    removeDraftShape();
+    saveDb();
+  }
+  if (state.pathDraft) {
+    finishPathDraft();
+    saveDb();
+  }
   state.tool = id;
   if (id !== "ruler") state.ruler = null;
   state.activeVariant = null;

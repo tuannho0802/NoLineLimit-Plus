@@ -6,6 +6,19 @@ use eframe::egui;
 use std::sync::Arc;
 
 impl NoLineLimitApp {
+    /// Inline markdown GitHub notes use: **bold**, `code`, [text](link) -> plain text.
+    fn md_inline(text: &str) -> String {
+        let mut out = text.replace("**", "").replace("__", "").replace('`', "");
+        // [label](url) -> label
+        while let Some(open) = out.find('[') {
+            let Some(mid) = out[open..].find("](").map(|i| open + i) else { break };
+            let Some(close) = out[mid..].find(')').map(|i| mid + i) else { break };
+            let label = out[open + 1..mid].to_string();
+            out.replace_range(open..=close, &label);
+        }
+        out
+    }
+
     fn render_release_markdown(ui: &mut egui::Ui, body: &str, empty_fallback: &str, max_w: f32) {
         let trimmed = body.trim();
         if trimmed.is_empty() {
@@ -13,28 +26,91 @@ impl NoLineLimitApp {
             return;
         }
         for raw_line in trimmed.lines() {
+            let indent = raw_line.len() - raw_line.trim_start().len();
             let line = raw_line.trim();
             if line.is_empty() {
                 ui.add_space(4.0);
                 continue;
             }
+            let numbered = line
+                .split_once(". ")
+                .filter(|(n, _)| !n.is_empty() && n.len() <= 3 && n.chars().all(|c| c.is_ascii_digit()));
             if let Some(heading) = line.strip_prefix("### ").or_else(|| line.strip_prefix("## ")).or_else(|| line.strip_prefix("# ")) {
                 ui.add_space(3.0);
-                ui.add(egui::Label::new(egui::RichText::new(heading.trim()).size(12.0).strong().color(egui::Color32::from_rgb(226, 232, 240))).wrap());
+                ui.add(egui::Label::new(egui::RichText::new(Self::md_inline(heading.trim())).size(12.0).strong().color(egui::Color32::from_rgb(226, 232, 240))).wrap());
                 ui.add_space(2.0);
-            } else if let Some(bullet) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
+            } else if let Some((marker, item)) = line
+                .strip_prefix("- ")
+                .or_else(|| line.strip_prefix("* "))
+                .or_else(|| line.strip_prefix("+ "))
+                .map(|b| ("•".to_string(), b))
+                .or_else(|| numbered.map(|(n, rest)| (format!("{n}."), rest)))
+            {
+                let nest = (indent.min(8) as f32) * 4.0;
                 ui.horizontal_top(|ui| {
-                    ui.add_space(2.0);
-                    ui.label(egui::RichText::new("•").size(11.5).color(theme::ACCENT_LIGHT));
+                    ui.add_space(2.0 + nest);
+                    ui.label(egui::RichText::new(marker).size(11.5).color(theme::ACCENT_LIGHT));
                     ui.vertical(|ui| {
-                        ui.set_max_width((max_w - 22.0).max(120.0));
-                        ui.add(egui::Label::new(egui::RichText::new(bullet.trim()).size(11.5).color(theme::TEXT_SECONDARY)).wrap());
+                        ui.set_max_width((max_w - 22.0 - nest).max(120.0));
+                        ui.add(egui::Label::new(egui::RichText::new(Self::md_inline(item.trim())).size(11.5).color(theme::TEXT_SECONDARY)).wrap());
                     });
                 });
             } else {
-                ui.add(egui::Label::new(egui::RichText::new(line).size(11.5).color(egui::Color32::from_rgb(186, 198, 214))).wrap());
+                let is_bold_line = line.starts_with("**") && line.ends_with("**") && line.len() > 4;
+                let mut rt = egui::RichText::new(Self::md_inline(line)).size(11.5).color(egui::Color32::from_rgb(186, 198, 214));
+                if is_bold_line {
+                    rt = rt.strong().color(egui::Color32::from_rgb(226, 232, 240));
+                }
+                ui.add(egui::Label::new(rt).wrap());
             }
         }
+    }
+
+    /// One release's notes in a card: tag, date and badge on top, the notes below.
+    #[allow(clippy::too_many_arguments)]
+    fn render_note_card(
+        ui: &mut egui::Ui,
+        vi: bool,
+        badge: &str,
+        badge_fg: egui::Color32,
+        badge_bg: egui::Color32,
+        border: egui::Color32,
+        note: &crate::state::ReleaseNote,
+        width: f32,
+    ) {
+        egui::Frame::none()
+            .fill(egui::Color32::from_rgb(23, 29, 43))
+            .stroke(egui::Stroke::new(1.0_f32, border))
+            .rounding(10.0)
+            .inner_margin(12.0)
+            .show(ui, |ui| {
+                ui.set_width(width);
+                ui.set_max_width(width);
+                ui.horizontal(|ui| {
+                    egui::Frame::none()
+                        .fill(badge_bg)
+                        .rounding(5.0)
+                        .inner_margin(egui::Margin { left: 7.0, right: 7.0, top: 2.0, bottom: 2.0 })
+                        .show(ui, |ui| {
+                            ui.label(egui::RichText::new(badge).size(10.0).strong().color(badge_fg));
+                        });
+                    ui.add_space(6.0);
+                    let title = if note.name.is_empty() { note.tag.as_str() } else { note.name.as_str() };
+                    ui.add(egui::Label::new(egui::RichText::new(title).size(12.5).strong().color(theme::TEXT_PRIMARY)).wrap());
+                    if !note.date.is_empty() {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(egui::RichText::new(&note.date).size(10.5).color(theme::TEXT_DIM));
+                        });
+                    }
+                });
+                ui.add_space(8.0);
+                Self::render_release_markdown(
+                    ui,
+                    &note.body,
+                    tr(vi, "No release notes were written for this version.", "Phiên bản này chưa có ghi chú phát hành."),
+                    width,
+                );
+            });
     }
 
     pub(super) fn render_changelog_window(&mut self, ctx: &egui::Context, snap: &UiSnapshot) {
@@ -171,46 +247,56 @@ impl NoLineLimitApp {
                                 });
                             ui.add_space(8.0);
                         }
-                        let main_active = info.update_available && !info.is_push_update;
-                        egui::Frame::none()
-                            .fill(egui::Color32::from_rgb(23, 29, 43))
-                            .stroke(egui::Stroke::new(
-                                1.0_f32,
-                                if main_active { theme::ACCENT } else { egui::Color32::from_rgb(40, 50, 71) },
-                            ))
-                            .rounding(10.0)
-                            .inner_margin(12.0)
-                            .show(ui, |ui| {
-                                ui.set_width(card_inner_w);
-                                ui.set_max_width(card_inner_w);
-                                ui.horizontal(|ui| {
-                                    egui::Frame::none()
-                                        .fill(egui::Color32::from_rgb(20, 36, 68))
-                                        .rounding(5.0)
-                                        .inner_margin(egui::Margin { left: 7.0, right: 7.0, top: 2.0, bottom: 2.0 })
-                                        .show(ui, |ui| {
-                                            ui.label(egui::RichText::new(tr(vi, "MAIN RELEASE", "PHIÊN BẢN CHÍNH")).size(10.0).strong().color(theme::ACCENT_LIGHT));
-                                        });
-                                    ui.add_space(6.0);
-                                    let title = if info.release_name.is_empty() { info.tag_name.as_str() } else { info.release_name.as_str() };
-                                    ui.add(egui::Label::new(egui::RichText::new(title).size(12.5).strong().color(theme::TEXT_PRIMARY)).wrap());
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if draw_chevron_button(ui, self.expand_main_notes) {
-                                            self.expand_main_notes = !self.expand_main_notes;
-                                        }
-                                    });
-                                });
-                                if self.expand_main_notes {
+                        // What's new: the release notes of every version newer than this one.
+                        if !info.newer_notes.is_empty() {
+                            ui.label(egui::RichText::new(tr(vi, "What's new", "Có gì mới")).size(12.0).strong().color(theme::TEXT_SECONDARY));
+                            ui.add_space(6.0);
+                            for (i, note) in info.newer_notes.iter().enumerate() {
+                                if i > 0 {
                                     ui.add_space(8.0);
-                                    Self::render_release_markdown(
-                                        ui,
-                                        &info.body,
-                                        tr(vi, "No main release notes provided.", "Không có ghi chú cho phiên bản chính."),
-                                        card_inner_w,
-                                    );
                                 }
-                            });
-
+                                Self::render_note_card(
+                                    ui,
+                                    vi,
+                                    if i == 0 { tr(vi, "LATEST", "MỚI NHẤT") } else { tr(vi, "NEWER", "MỚI HƠN") },
+                                    theme::ACCENT_LIGHT,
+                                    egui::Color32::from_rgb(20, 36, 68),
+                                    if i == 0 { theme::ACCENT } else { egui::Color32::from_rgb(40, 50, 71) },
+                                    note,
+                                    card_inner_w,
+                                );
+                            }
+                            ui.add_space(12.0);
+                        }
+                        // The version that is running, with the notes of its own release.
+                        let current_tag = concat!("v", env!("CARGO_PKG_VERSION"));
+                        let current_note = info.current_notes.clone().or_else(|| {
+                            // GitHub API unavailable: show the latest release's notes if it is this version.
+                            (crate::updater::parse_semver(&info.tag_name) == crate::updater::parse_semver(current_tag) && !info.body.is_empty()).then(|| {
+                                crate::state::ReleaseNote {
+                                    tag: info.tag_name.clone(),
+                                    name: info.release_name.clone(),
+                                    date: info.published_at.clone(),
+                                    body: info.body.clone(),
+                                }
+                            })
+                        });
+                        let current_note = current_note.unwrap_or_else(|| crate::state::ReleaseNote {
+                            tag: current_tag.to_string(),
+                            name: current_tag.to_string(),
+                            ..Default::default()
+                        });
+                        let in_use = if snap.dev_run { tr(vi, "IN USE (DEV)", "ĐANG DÙNG (DEV)") } else { tr(vi, "IN USE", "ĐANG DÙNG") };
+                        Self::render_note_card(
+                            ui,
+                            vi,
+                            in_use,
+                            egui::Color32::from_rgb(52, 211, 153),
+                            egui::Color32::from_rgb(11, 41, 32),
+                            if info.update_available { egui::Color32::from_rgb(40, 50, 71) } else { theme::ACCENT },
+                            &current_note,
+                            card_inner_w,
+                        );
                         ui.add_space(10.0);
 
                         egui::Frame::none()
@@ -298,7 +384,13 @@ impl NoLineLimitApp {
                         spawn_check_updates(Arc::clone(&self.shared), true);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if let Some(ref info) = upd_info {
+                        if snap.dev_run {
+                            ui.label(
+                                egui::RichText::new(tr(vi, "Dev run: not installed here", "Bản dev: không cài ở đây"))
+                                    .size(11.0)
+                                    .color(theme::TEXT_DIM),
+                            );
+                        } else if let Some(ref info) = upd_info {
                             if info.update_available && !info.asset_url.is_empty() {
                                 let upd_btn = egui::Button::new(
                                     egui::RichText::new(if upd_downloading {

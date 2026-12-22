@@ -212,11 +212,20 @@ pub fn show_notification(title: &str, body: &str) {
         .spawn();
 }
 
-pub fn apply_binary_update(cur_exe: &std::path::Path, new_exe: &std::path::Path) -> Result<(), String> {
+/// Replaces `cur_exe` with `new_exe` once this process has exited, then starts it again with
+/// `args` (for example `--background` when the update was installed while the app sat in the tray).
+pub fn apply_binary_update(cur_exe: &std::path::Path, new_exe: &std::path::Path, args: &[&str]) -> Result<(), String> {
     let cur_s = cur_exe.to_string_lossy().trim_start_matches(r"\\?\").to_string().replace('\'', "''");
     let new_s = new_exe.to_string_lossy().trim_start_matches(r"\\?\").to_string().replace('\'', "''");
+    let start = if args.is_empty() {
+        format!("Start-Process '{cur_s}'")
+    } else {
+        let list = args.iter().map(|a| format!("'{}'", a.replace('\'', "''"))).collect::<Vec<_>>().join(",");
+        format!("Start-Process '{cur_s}' -ArgumentList {list}")
+    };
+    // 40 x 250 ms: the move fails while this process still holds the old .exe open.
     let ps_script = format!(
-        "for ($i=0; $i -lt 20; $i++) {{ try {{ Move-Item -Force '{new_s}' '{cur_s}' -ErrorAction Stop; Start-Process '{cur_s}'; break }} catch {{ Start-Sleep -Milliseconds 250 }} }}"
+        "for ($i=0; $i -lt 40; $i++) {{ try {{ Move-Item -Force '{new_s}' '{cur_s}' -ErrorAction Stop; {start}; break }} catch {{ Start-Sleep -Milliseconds 250 }} }}"
     );
     hidden_cmd("powershell")
         .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_script])

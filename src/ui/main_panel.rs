@@ -131,9 +131,13 @@ impl NoLineLimitApp {
         if !info.update_available {
             return;
         }
+        let ready = snap
+            .upd_ready
+            .as_ref()
+            .is_some_and(|r| r.tag == info.tag_name && r.stamp == info.asset_stamp);
         egui::Frame::none()
             .fill(egui::Color32::from_rgb(20, 33, 61))
-            .stroke(egui::Stroke::new(1.0_f32, theme::ACCENT))
+            .stroke(egui::Stroke::new(1.0_f32, if snap.dev_run { theme::BORDER } else { theme::ACCENT }))
             .rounding(11.0)
             .inner_margin(11.0)
             .show(ui, |ui| {
@@ -144,7 +148,11 @@ impl NoLineLimitApp {
                         } else {
                             format!(" · #{}", info.release_sha)
                         };
-                        let banner_title = if info.is_push_update {
+                        let banner_title = if snap.dev_run {
+                            format!("{} {}", tr(vi, "Newer release:", "Đã có bản phát hành mới:"), info.tag_name)
+                        } else if ready {
+                            format!("{} {}", tr(vi, "Downloaded:", "Đã tải xong:"), info.tag_name)
+                        } else if info.is_push_update {
                             format!("{} ({}{})", tr(vi, "Push update ready:", "Có bản cập nhật mới (Push):"), info.tag_name, sha_suffix)
                         } else {
                             format!("{} {}{}", tr(vi, "Update ready:", "Có bản cập nhật mới:"), info.tag_name, sha_suffix)
@@ -155,6 +163,18 @@ impl NoLineLimitApp {
                                 .strong()
                                 .color(if info.is_push_update { egui::Color32::from_rgb(125, 211, 252) } else { egui::Color32::from_rgb(147, 197, 253) }),
                         );
+                        let sub = if snap.dev_run {
+                            Some(tr(vi, "Dev run: nothing is installed here.", "Bản chạy từ mã nguồn: không tự cài ở đây."))
+                        } else if ready {
+                            Some(tr(vi, "Installs by itself while in the tray, or now.", "Tự cài khi chạy nền, hoặc cài ngay."))
+                        } else if upd_downloading && snap.cfg.auto_update {
+                            Some(tr(vi, "Downloading in the background...", "Đang tải nền..."))
+                        } else {
+                            None
+                        };
+                        if let Some(sub) = sub {
+                            ui.label(egui::RichText::new(sub).size(10.5).color(theme::TEXT_MUTED));
+                        }
                         if let Some(ref bsha) = info.building_sha {
                             ui.label(
                                 egui::RichText::new(format!(
@@ -171,21 +191,25 @@ impl NoLineLimitApp {
                         }
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let upd_label = if upd_downloading {
-                            let pct = upd_progress.map(|p| (p * 100.0).round() as u32).unwrap_or(0);
-                            if info.release_sha.is_empty() {
-                                format!("{} {}%", tr(vi, "Updating", "Đang tải"), pct)
+                        if !snap.dev_run {
+                            let upd_label = if upd_downloading {
+                                let pct = upd_progress.map(|p| (p * 100.0).round() as u32).unwrap_or(0);
+                                if info.release_sha.is_empty() {
+                                    format!("{} {}%", tr(vi, "Updating", "Đang tải"), pct)
+                                } else {
+                                    format!("{} #{} ({}%)", tr(vi, "Updating", "Đang tải"), info.release_sha, pct)
+                                }
+                            } else if ready {
+                                tr(vi, "Install now", "Cài ngay").to_string()
                             } else {
-                                format!("{} #{} ({}%)", tr(vi, "Updating", "Đang tải"), info.release_sha, pct)
+                                tr(vi, "Update & Restart", "Cập nhật ngay").to_string()
+                            };
+                            let upd_btn = egui::Button::new(egui::RichText::new(upd_label).size(11.5).color(egui::Color32::WHITE).strong())
+                                .fill(theme::ACCENT)
+                                .rounding(7.0);
+                            if ui.add_enabled(!upd_downloading && !info.asset_url.is_empty(), upd_btn).clicked() {
+                                spawn_apply_update(Arc::clone(&self.shared), info.asset_url.clone(), info.asset_stamp.clone());
                             }
-                        } else {
-                            tr(vi, "Update & Restart", "Cập nhật ngay").to_string()
-                        };
-                        let upd_btn = egui::Button::new(egui::RichText::new(upd_label).size(11.5).color(egui::Color32::WHITE).strong())
-                            .fill(theme::ACCENT)
-                            .rounding(7.0);
-                        if ui.add_enabled(!upd_downloading && !info.asset_url.is_empty(), upd_btn).clicked() {
-                            spawn_apply_update(Arc::clone(&self.shared), info.asset_url.clone(), info.asset_stamp.clone());
                         }
                         let see_btn = egui::Button::new(
                             egui::RichText::new(tr(vi, "Changelog", "Xem thay đổi"))
@@ -199,7 +223,7 @@ impl NoLineLimitApp {
                         }
                     });
                 });
-                if upd_downloading {
+                if upd_downloading && !snap.dev_run {
                     ui.add_space(7.0);
                     let pct = upd_progress.unwrap_or(0.0).clamp(0.0, 1.0);
                     ui.add(
@@ -363,6 +387,30 @@ impl NoLineLimitApp {
                 }
                 *cfg_changed = true;
             }
+            ui.add_space(7.0);
+            if toggle_row(
+                ui,
+                &mut cfg.auto_update,
+                tr(vi, "Update automatically from GitHub Releases", "Tự động cập nhật từ GitHub Releases"),
+            ) {
+                *cfg_changed = true;
+            }
+            let upd_note = if crate::build_env::is_dev() {
+                tr(
+                    vi,
+                    "Running from source (cargo / run.bat): new releases are only shown, never installed.",
+                    "Đang chạy từ mã nguồn (cargo / run.bat): chỉ hiện bản mới, không bao giờ tự cài.",
+                )
+            } else if cfg.auto_update {
+                tr(
+                    vi,
+                    "Checks every few hours, downloads in the background and installs while NoLineLimit runs in the tray.",
+                    "Kiểm tra vài giờ một lần, tải nền và tự cài khi NoLineLimit chạy nền.",
+                )
+            } else {
+                tr(vi, "You get a notification and install from the banner.", "Bạn nhận thông báo và tự bấm cập nhật trên thanh báo.")
+            };
+            ui.add(egui::Label::new(egui::RichText::new(upd_note).size(10.5).color(theme::TEXT_DIM)).wrap());
             ui.add_space(10.0);
             ui.separator();
             ui.add_space(8.0);

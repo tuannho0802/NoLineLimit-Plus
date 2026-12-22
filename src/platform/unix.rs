@@ -98,18 +98,25 @@ pub fn show_notification(title: &str, body: &str) {
     }
 }
 
-pub fn apply_binary_update(cur_exe: &std::path::Path, new_exe: &std::path::Path) -> Result<(), String> {
+/// Replaces `cur_exe` with `new_exe` and starts it again with `args` (for example `--background`
+/// when the update was installed while the app sat in the tray).
+pub fn apply_binary_update(cur_exe: &std::path::Path, new_exe: &std::path::Path, args: &[&str]) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     let mut perms = std::fs::metadata(new_exe).map_err(|e| e.to_string())?.permissions();
     perms.set_mode(0o755);
     std::fs::set_permissions(new_exe, perms).map_err(|e| e.to_string())?;
     if std::fs::rename(new_exe, cur_exe).is_err() {
-        std::fs::copy(new_exe, cur_exe).map_err(|e| e.to_string())?;
+        // Different file systems (update staged in the data folder): copy next to the running
+        // file, then swap by rename (copying over a running binary fails with "text file busy").
+        let tmp = cur_exe.with_extension("nll-new");
+        std::fs::copy(new_exe, &tmp).map_err(|e| e.to_string())?;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, cur_exe).map_err(|e| e.to_string())?;
         let _ = std::fs::remove_file(new_exe);
     }
     let lock_path = crate::config::app_data_dir().join("nolinelimit.pid");
     let _ = std::fs::remove_file(&lock_path);
-    Command::new(cur_exe).spawn().map_err(|e| e.to_string())?;
+    Command::new(cur_exe).args(args).spawn().map_err(|e| e.to_string())?;
     std::process::exit(0);
 }
 

@@ -82,6 +82,11 @@ Switch them on in the launcher: **Add-ons tab → Beta (experimental)**. All are
    & "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --user-data-dir="$env:LOCALAPPDATA\NoLineLimit_Chrome" "https://www.tradingview.com/chart/"
    ```
 
+### Updates
+- The released binary checks this repo's GitHub Releases a few seconds after start and then every few hours, downloads a newer release in the background and installs it while NoLineLimit runs in the tray (or the next time it starts). Turn this off with **Update automatically from GitHub Releases** in Settings.
+- The launcher's version notes come from each release's notes on GitHub: what is new since your version, and the notes of the version you run.
+- Running from source (`cargo run`, `run.bat`, or a binary still inside `target/`) never installs updates, so local changes are not replaced. To test the updater with a local build, copy the built file out of `target/` and run the copy; set `NLL_DEV=1` to treat any binary as a dev run.
+
 ---
 
 *Disclaimer: Unofficial local client-side canvas overlay tool, not affiliated with TradingView. Sends a single anonymous random install ID ping on first launch to count unique installs (no personal data collected).*
