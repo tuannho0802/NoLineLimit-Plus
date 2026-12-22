@@ -361,7 +361,7 @@ pub fn pick_releases(items: &[Value], current: (u64, u64, u64)) -> (Option<Value
             (ver != (0, 0, 0)).then_some((v, ver))
         })
         .collect();
-    published.sort_by(|a, b| b.1.cmp(&a.1));
+    published.sort_by_key(|p| std::cmp::Reverse(p.1));
     let latest = published.first().map(|(v, _)| (*v).clone());
     let newer = published
         .iter()
