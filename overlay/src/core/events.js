@@ -1782,9 +1782,9 @@ function dismissTvPopupsAndAds(force) {
     const rawTxt = (el.textContent || "").trim();
     const restoreBtn = findRestoreConnectionBtn(el);
     if (restoreBtn || /closed this connection|exceeded your plan.?s limits|khôi phục kết nối/i.test(rawTxt)) {
-      el.style.setProperty("display", "none", "important");
+      if (el instanceof HTMLElement) el.style.setProperty("display", "none", "important");
       const wrap = el.closest('[data-name="overlap-manager-root"] > *, #overlap-manager-root > *');
-      if (wrap && !wrap.querySelector(".layout__area--center, .chart-container, canvas")) {
+      if (wrap instanceof HTMLElement && !wrap.querySelector(".layout__area--center, .chart-container, canvas")) {
         wrap.style.setProperty("display", "none", "important");
       }
       if (restoreBtn && document.hasFocus() && now - lastConnRestoreAt > 3000) {
