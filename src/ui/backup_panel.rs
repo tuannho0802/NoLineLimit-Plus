@@ -206,8 +206,8 @@ impl NoLineLimitApp {
                 egui::Label::new(
                     egui::RichText::new(tr(
                         vi,
-                        "Restore first saves the current drawings (\"Before restore\"), then replaces them in every open TradingView window.",
-                        "Khôi phục sẽ lưu hình vẽ hiện tại trước (\"Trước khôi phục\"), rồi thay hình vẽ trong mọi cửa sổ TradingView đang mở.",
+                        "Restore first saves the current drawings (\"Before restore\"), then replaces them in every TradingView window: the app and every browser or Chrome profile, also ones opened later. Symbols the backup does not have are removed (they stay in \"Before restore\").",
+                        "Khôi phục sẽ lưu hình vẽ hiện tại trước (\"Trước khôi phục\"), rồi thay hình vẽ trong mọi cửa sổ TradingView: app và mọi trình duyệt hoặc hồ sơ Chrome, kể cả cửa sổ mở sau. Mã không có trong bản sao lưu sẽ bị xoá (vẫn còn trong \"Trước khôi phục\").",
                     ))
                     .size(10.5)
                     .color(theme::TEXT_DIM),
@@ -296,23 +296,27 @@ impl NoLineLimitApp {
     fn restore_backup(&mut self, path: &std::path::Path, keep: usize, keep_days: u32) {
         let path: PathBuf = path.to_path_buf();
         let safety = backup::backup_now(keep + 1, keep_days, Kind::BeforeRestore);
-        let res = backup::read_backup(&path);
+        // Stamped as the newest version of every symbol (and symbols the backup lacks as
+        // deleted), so windows and profiles that were closed during the restore take it when
+        // they open instead of bringing the replaced drawings back.
+        let res = backup::read_backup(&path).and_then(|txt| crate::drawings_store::restore_backup_text(&crate::config::storage_path(), &txt));
         if let Ok(mut st) = self.shared.lock() {
             match res {
                 Ok(txt) => {
-                    if let Err(e) = std::fs::write(crate::config::storage_path(), &txt) {
-                        st.log(LogLevel::Error, "BACKUP", format!("Restore failed: {e}"));
-                        return;
-                    }
-                    st.restore_payload = Some(Arc::new(txt));
+                    let txt = Arc::new(txt);
+                    st.restore_payload = Some(Arc::clone(&txt));
                     st.restore_seq += 1;
+                    // Also the seed for reloads, and pushed to overlays that miss the restore call.
+                    st.drawings_latest = Some(txt);
+                    st.drawings_latest_writer = (String::new(), true);
+                    st.drawings_write_seq += 1;
                     let note = match safety {
                         Ok(Some(_)) => " (current drawings backed up first)",
                         _ => "",
                     };
                     st.log(LogLevel::Success, "BACKUP", format!("Restored {}{note}", path.display()));
                 }
-                Err(e) => st.log(LogLevel::Error, "BACKUP", e),
+                Err(e) => st.log(LogLevel::Error, "BACKUP", format!("Restore failed: {e}")),
             }
         }
         self.reload_backups();

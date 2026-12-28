@@ -501,8 +501,14 @@ function removeDraftShape() {
   state.draft = null;
 }
 
+/** View-only member of a live sync room, on the room's symbol: drawings there can't be changed. */
+function syncEditBlocked() {
+  return typeof syncBlocksEdit === "function" && syncBlocksEdit();
+}
+
 function tryStartHandleOrPointDrag(shape, rawX, rawY, shapes, selectOnHit) {
   if (shape.locked || state.config.lockAll) return false;
+  if (syncEditBlocked()) return false;
   const bh = hitTestBoxHandle(shape, rawX, rawY);
   if (bh) {
     if (selectOnHit) {
@@ -594,6 +600,12 @@ overlay.addEventListener("mousedown", (e) => {
   }
   if (e.button !== 0) return;
   closePopover();
+  if (syncEditBlocked() && state.tool !== "ruler" && !state.draft && !state.pathDraft) {
+    // A viewer's drawing would never reach the room and would vanish on its next update.
+    if (typeof syncViewOnlyNotice === "function") syncViewOnlyNotice();
+    selectTool("cursor");
+    return;
+  }
   const { x: rawX, y: rawY } = localXY(e);
   const mag = applyMagnet(rawX, rawY, e.ctrlKey || e.metaKey);
   const { x, y } = mag;
@@ -861,7 +873,8 @@ window.addEventListener(
           state.selectedId = hit.id;
         }
         refreshPropBar();
-        const movingShapes = getSelectedShapes().filter((sh) => !sh.locked && !state.config.lockAll);
+        const movingShapes = syncEditBlocked() ? [] : getSelectedShapes().filter((sh) => !sh.locked && !state.config.lockAll);
+        if (syncEditBlocked() && typeof syncViewOnlyNotice === "function") syncViewOnlyNotice();
         if (movingShapes.length) {
           setChartCursor("grabbing");
           state.drag = {

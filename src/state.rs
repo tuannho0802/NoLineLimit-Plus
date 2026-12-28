@@ -212,6 +212,11 @@ pub struct SharedState {
     pub restore_seq: u64,
     /// Bumped after every successful write of drawings.json (used by "back up after every change").
     pub drawings_write_seq: u64,
+    /// drawings.json as merged by the last write (or restore); every page's loop pushes it to its
+    /// overlay and uses it as the seed for that page's next reload.
+    pub drawings_latest: Option<std::sync::Arc<String>>,
+    /// Page that made the last write, and whether the merge kept drawings that page lacks.
+    pub drawings_latest_writer: (String, bool),
     /// Bumped when a background backup is written, so the Backup tab refreshes its list.
     pub backup_list_seq: u64,
     /// "own browser" connection state for the UI: "", "off", "asking:<name>", "connected:<name>".

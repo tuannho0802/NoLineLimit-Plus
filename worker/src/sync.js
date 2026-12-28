@@ -117,6 +117,59 @@ async function writeRoom(env, key, record) {
   });
 }
 
+// Who is in the room is kept apart from the drawings (`<key>:presence`): a GET used to write the
+// WHOLE room back to record a new peer, which could undo a push saved a moment earlier (the room's
+// version went backwards and that client could never sync again).
+function presenceKey(key) {
+  return `${key}:presence`;
+}
+
+async function readPresence(env, key) {
+  try {
+    const raw = await getStore(env).get(presenceKey(key));
+    const p = raw ? JSON.parse(raw) : null;
+    return {
+      peers: p && Array.isArray(p.peers) ? p.peers : [],
+      peerConnected: !!(p && p.peerConnected),
+    };
+  } catch {
+    return { peers: [], peerConnected: false };
+  }
+}
+
+async function writePresence(env, key, presence) {
+  await getStore(env).put(presenceKey(key), JSON.stringify(presence), { expirationTtl: SYNC_TTL_SEC });
+}
+
+/** The room's peers: those recorded by pushes and those recorded by reads, newest entry per client. */
+function mergePeers(a, b, banned) {
+  const byCid = new Map();
+  for (const p of [...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])]) {
+    if (!p || !p.cid) continue;
+    if (Array.isArray(banned) && banned.includes(p.cid)) continue;
+    const prev = byCid.get(p.cid);
+    if (!prev || (Number(p.lastSeen) || 0) >= (Number(prev.lastSeen) || 0)) byCid.set(p.cid, p);
+  }
+  return Array.from(byCid.values())
+    .sort((x, y) => (Number(x.lastSeen) || 0) - (Number(y.lastSeen) || 0))
+    .slice(-24);
+}
+
+/** Saves a pushed room only if nobody saved it since it was read (atomic on D1; best effort on KV). */
+async function writeRoomIfVersion(env, key, record, expectedVersion) {
+  const store = getStore(env);
+  if (typeof store.putIfVersion === "function") {
+    return store.putIfVersion(key, JSON.stringify(record), { expirationTtl: SYNC_TTL_SEC }, expectedVersion);
+  }
+  const raw = await store.get(key);
+  try {
+    const cur = raw ? JSON.parse(raw) : null;
+    if (cur && (Number(cur.version) || 1) !== (Number(expectedVersion) || 1)) return false;
+  } catch {}
+  await writeRoom(env, key, record);
+  return true;
+}
+
 async function handleCreateRoom(request, env, url) {
   const parsed = await readJsonLimited(request, SYNC_MAX_BYTES);
   if (parsed.error) {
@@ -186,7 +239,8 @@ async function handleManageRoom(request, env, key, id) {
   const body = parsed.body;
   existing.roles = existing.roles && typeof existing.roles === "object" ? existing.roles : {};
   existing.bannedCids = Array.isArray(existing.bannedCids) ? existing.bannedCids : [];
-  existing.peers = Array.isArray(existing.peers) ? existing.peers : [];
+  const presence = await readPresence(env, key);
+  existing.peers = mergePeers(existing.peers, presence.peers, existing.bannedCids);
 
   if (body?.action === "setJoinRole") {
     existing.joinRole = body.joinRole === "edit" ? "edit" : "view";
@@ -207,7 +261,15 @@ async function handleManageRoom(request, env, key, id) {
   } else {
     return syncJsonResponse({ error: "Invalid manage action" }, 400);
   }
-  await writeRoom(env, key, existing);
+  if (!(await writeRoomIfVersion(env, key, existing, existing.version))) {
+    return syncJsonResponse({ error: "Room changed, try again" }, 409);
+  }
+  if (body?.action === "kick") {
+    await writePresence(env, key, {
+      peers: mergePeers(presence.peers, [], existing.bannedCids),
+      peerConnected: presence.peerConnected,
+    });
+  }
   return syncJsonResponse({
     ok: true,
     id,
@@ -239,7 +301,10 @@ async function handleGetRoom(request, env, url, key) {
   if (cid && banned.includes(cid)) {
     return syncJsonResponse({ error: "You were removed from this room" }, 403);
   }
-  const alreadyIn = cid && Array.isArray(record.peers) && record.peers.some((p) => p && p.cid === cid);
+  const presence = await readPresence(env, key);
+  record.peers = mergePeers(record.peers, presence.peers, banned);
+  record.peerConnected = !!record.peerConnected || presence.peerConnected;
+  const alreadyIn = cid && record.peers.some((p) => p && p.cid === cid);
   if (record.locked && cid !== record.creatorCid && !alreadyIn) {
     return syncJsonResponse({ error: "Room is locked by host" }, 403);
   }
@@ -249,14 +314,15 @@ async function handleGetRoom(request, env, url, key) {
     dirty = true;
   }
   if (cid) {
-    const prev = Array.isArray(record.peers) ? record.peers.find((p) => p.cid === cid) : null;
+    const prev = record.peers.find((p) => p.cid === cid);
     if (!prev || (clabel && prev.label !== clabel)) {
       record.peers = upsertPeer(record.peers, cid, clabel);
       dirty = true;
     }
   }
   if (dirty) {
-    await writeRoom(env, key, record);
+    // Only the presence key is written: the drawings are never written back by a read.
+    await writePresence(env, key, { peers: record.peers, peerConnected: !!record.peerConnected });
   }
   const hostToken = request.headers.get("X-Host-Token") || "";
   const isAuthedHost = !!record.hostToken && timingSafeEqualStr(hostToken, record.hostToken);
@@ -314,8 +380,9 @@ async function handleUpdateRoom(request, env, key, id) {
   const ticker = typeof body.ticker === "string" && body.ticker.trim() && body.ticker.trim().length <= 64
     ? body.ticker.trim()
     : existing.ticker;
-  const peerConnected = !!existing.peerConnected || (!!cid && !!existing.creatorCid && cid !== existing.creatorCid);
-  const peers = upsertPeer(existing.peers, cid, body.clientLabel);
+  const presence = await readPresence(env, key);
+  const peerConnected = !!existing.peerConnected || presence.peerConnected || (!!cid && !!existing.creatorCid && cid !== existing.creatorCid);
+  const peers = upsertPeer(mergePeers(existing.peers, presence.peers, banned), cid, body.clientLabel);
   const record = {
     id,
     ticker,
@@ -332,7 +399,13 @@ async function handleUpdateRoom(request, env, key, id) {
     peerConnected,
     peers,
   };
-  await writeRoom(env, key, record);
+  if (!(await writeRoomIfVersion(env, key, record, existing.version))) {
+    const { record: now } = await readRoom(env, key);
+    return syncJsonResponse(
+      { error: "Version conflict", version: Number(now && now.version) || (Number(existing.version) || 1) + 1 },
+      409
+    );
+  }
   return syncJsonResponse({
     ok: true,
     id,

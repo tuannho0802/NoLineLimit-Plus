@@ -21,6 +21,7 @@ interface Window {
   __NLL_FEATURES__: any;
   __nllSetFeatures: any;
   __nllRestoreDb: any;
+  __nllApplyDiskDb: any;
   __nllBgPrices: any;
   __nllReportResult: any;
   tvDrawRunPine: any;

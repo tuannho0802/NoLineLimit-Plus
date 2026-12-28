@@ -8,6 +8,9 @@ mod unix;
 #[cfg(not(target_os = "windows"))]
 pub use unix::*;
 
+mod shortcuts;
+pub use shortcuts::{ShortcutKind, ShortcutStatus};
+
 use std::process::Command;
 
 pub fn open_data_folder() {
@@ -60,6 +63,8 @@ pub fn uninstall_self(delete_data: bool) -> Result<String, String> {
     if !delete_exe && !data_ok {
         return Ok("Start with OS turned off (local build: program file kept)".to_string());
     }
+    // Shortcuts would point at a deleted file; a local build keeps its file, so they stay.
+    let removed_shortcuts = if delete_exe { remove_all_shortcuts() } else { Vec::new() };
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -85,10 +90,21 @@ pub fn uninstall_self(delete_data: bool) -> Result<String, String> {
         Command::new("sh").arg("-c").arg(&script).spawn().map_err(|e| e.to_string())?;
     }
     Ok(format!(
-        "Uninstalling: {}{}",
+        "Uninstalling: {}{}{}",
         if delete_exe { exe.display().to_string() } else { "program file kept (local build)".to_string() },
-        if data_ok { format!(" + data {}", data.display()) } else { String::new() }
+        if data_ok { format!(" + data {}", data.display()) } else { String::new() },
+        if removed_shortcuts.is_empty() { String::new() } else { format!(" + shortcuts ({})", removed_shortcuts.join(", ")) }
     ))
+}
+
+/// Removes the Desktop and menu shortcuts NoLineLimit made. Returns which ones were removed.
+/// A taskbar / Dock pin is the user's own and is not touched.
+pub fn remove_all_shortcuts() -> Vec<String> {
+    [ShortcutKind::Desktop, ShortcutKind::Menu]
+        .into_iter()
+        .filter(|k| matches!(remove_shortcut(*k), Ok(true)))
+        .map(|k| k.label().to_string())
+        .collect()
 }
 
 pub fn hidden_cmd(program: &str) -> Command {

@@ -261,7 +261,7 @@
     const buildIntervalSubmenu = (sub) => {
       sub.innerHTML = "";
       const curRes = getCurrentResolution();
-      const allVis = selected.every((s) => s.visAllTimeframes !== false);
+      const allVis = selected.every((s) => s.visAllTimeframes !== false && !s.visRanges);
       addCtxItem(sub, {
         checkable: true,
         checked: allVis,
@@ -271,6 +271,7 @@
           for (const s of selected) {
             s.visAllTimeframes = true;
             delete s.visIntervals;
+            delete s.visRanges;
           }
           saveDb();
           closeShapeContextMenu();
@@ -286,6 +287,7 @@
             for (const s of selected) {
               s.visAllTimeframes = false;
               s.visIntervals = [curRes];
+              delete s.visRanges;
             }
             saveDb();
             closeShapeContextMenu();
@@ -315,6 +317,7 @@
               if (idx >= 0) cur.splice(idx, 1);
               else cur.push(resCode);
               s.visIntervals = cur;
+              delete s.visRanges;
             }
             saveDb();
             buildIntervalSubmenu(sub);

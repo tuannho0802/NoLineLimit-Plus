@@ -38,6 +38,179 @@
     });
   }
 
+  const VIS_UNIT_LABELS = {
+    ticks: "visTicks", seconds: "visSeconds", minutes: "visMinutes", hours: "visHours",
+    days: "visDays", weeks: "visWeeks", months: "visMonths", ranges: "visRanges",
+  };
+
+  /**
+   * The timeframe part of the Visibility tab (like TradingView's): a row per unit with a tick box
+   * and, for units with a size, a from-to range (number boxes and a two-handle slider). Writes
+   * `s.visRanges` straight away (Cancel restores the drawing); an all-on, full-range setting is
+   * stored as no rule at all.
+   */
+  function renderVisRangesSection(body, s) {
+    const hdr = document.createElement("div");
+    hdr.className = "tvd-vis-head";
+    hdr.textContent = tr("visTimeframes");
+    body.appendChild(hdr);
+
+    let cur = normalizeVisRanges(s.visRanges);
+    const legacy = s.visAllTimeframes === false && Array.isArray(s.visIntervals);
+    if (legacy) {
+      const note = document.createElement("div");
+      note.className = "tvd-vis-note";
+      note.textContent = tr("visLegacyList").replace("{list}", s.visIntervals.map((r) => (typeof formatResLabel === "function" ? formatResLabel(r) : r)).join(", ") || "-");
+      body.appendChild(note);
+    }
+    const commit = () => {
+      if (visRangesIsDefault(cur)) delete s.visRanges;
+      else s.visRanges = JSON.parse(JSON.stringify(cur));
+      // The range rule replaces the older right-click list of intervals.
+      delete s.visIntervals;
+      s.visAllTimeframes = true;
+      if (typeof renderOverlayNow === "function") renderOverlayNow(true);
+    };
+    const rows = [];
+    for (const u of VIS_UNITS) {
+      const row = document.createElement("div");
+      row.className = "tvd-vis-row";
+      const lbl = document.createElement("label");
+      lbl.className = "tvd-vis-label";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "tvd-checkbox";
+      cb.checked = !!cur[u.key].on;
+      const name = document.createElement("span");
+      name.textContent = tr(VIS_UNIT_LABELS[u.key]);
+      lbl.appendChild(cb);
+      lbl.appendChild(name);
+      row.appendChild(lbl);
+      const parts = { cb };
+      if (u.max > 0) {
+        const mk = (val) => {
+          const i = document.createElement("input");
+          i.type = "number";
+          i.min = "1";
+          i.max = String(u.max);
+          i.step = "1";
+          i.className = "tvd-input tvd-vis-num";
+          i.value = String(val);
+          return i;
+        };
+        const minI = mk(cur[u.key].min);
+        const maxI = mk(cur[u.key].max);
+        const slider = document.createElement("div");
+        slider.className = "tvd-vis-slider";
+        const track = document.createElement("div");
+        track.className = "tvd-vis-track";
+        const fill = document.createElement("div");
+        fill.className = "tvd-vis-fill";
+        track.appendChild(fill);
+        const mkR = (val) => {
+          const r = document.createElement("input");
+          r.type = "range";
+          r.min = "1";
+          r.max = String(u.max);
+          r.step = "1";
+          r.value = String(val);
+          r.className = "tvd-vis-range";
+          return r;
+        };
+        const lo = mkR(cur[u.key].min);
+        const hi = mkR(cur[u.key].max);
+        slider.appendChild(track);
+        slider.appendChild(lo);
+        slider.appendChild(hi);
+        const paint = () => {
+          const a = ((cur[u.key].min - 1) / Math.max(1, u.max - 1)) * 100;
+          const b = ((cur[u.key].max - 1) / Math.max(1, u.max - 1)) * 100;
+          fill.style.left = a + "%";
+          fill.style.width = Math.max(0, b - a) + "%";
+          minI.value = String(cur[u.key].min);
+          maxI.value = String(cur[u.key].max);
+          lo.value = String(cur[u.key].min);
+          hi.value = String(cur[u.key].max);
+        };
+        const setRange = (min, max, moved) => {
+          let a = Math.round(Number(min));
+          let b = Math.round(Number(max));
+          if (!Number.isFinite(a)) a = cur[u.key].min;
+          if (!Number.isFinite(b)) b = cur[u.key].max;
+          a = Math.max(1, Math.min(u.max, a));
+          b = Math.max(1, Math.min(u.max, b));
+          if (a > b) {
+            if (moved === "max") a = b;
+            else b = a;
+          }
+          cur[u.key].min = a;
+          cur[u.key].max = b;
+          paint();
+          commit();
+        };
+        lo.oninput = () => setRange(lo.value, cur[u.key].max, "min");
+        hi.oninput = () => setRange(cur[u.key].min, hi.value, "max");
+        minI.onchange = () => setRange(minI.value, cur[u.key].max, "min");
+        maxI.onchange = () => setRange(cur[u.key].min, maxI.value, "max");
+        row.appendChild(minI);
+        row.appendChild(slider);
+        row.appendChild(maxI);
+        Object.assign(parts, { minI, maxI, lo, hi, paint });
+        paint();
+      }
+      const setEnabled = () => {
+        const on = !!cur[u.key].on;
+        row.classList.toggle("tvd-vis-off", !on);
+        for (const el of [parts.minI, parts.maxI, parts.lo, parts.hi]) if (el) el.disabled = !on;
+      };
+      cb.onchange = () => {
+        cur[u.key].on = cb.checked;
+        setEnabled();
+        commit();
+      };
+      setEnabled();
+      rows.push({ u, parts, setEnabled });
+      body.appendChild(row);
+    }
+
+    // Quick picks: everywhere, or only the timeframe on screen now.
+    const quick = document.createElement("div");
+    quick.className = "tvd-vis-quick";
+    const mkBtn = (label, fn) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "tvd-seg-btn";
+      b.textContent = label;
+      b.onclick = (ev) => {
+        ev.preventDefault();
+        fn();
+        renderSettingsModal();
+      };
+      quick.appendChild(b);
+    };
+    mkBtn(tr("visAllOn"), () => {
+      cur = normalizeVisRanges(null);
+      commit();
+    });
+    const res = getCurrentResolution();
+    const p = parseResolution(res);
+    if (p) {
+      mkBtn(tr("visOnlyCurrent").replace("{tf}", typeof formatResLabel === "function" ? formatResLabel(res) : res), () => {
+        const next = normalizeVisRanges(null);
+        for (const u of VIS_UNITS) next[u.key].on = u.key === p.unit;
+        const def = VIS_UNITS.find((u) => u.key === p.unit);
+        if (def && def.max > 0) {
+          const v = Math.max(1, Math.min(def.max, p.value));
+          next[p.unit].min = v;
+          next[p.unit].max = v;
+        }
+        cur = next;
+        commit();
+      });
+    }
+    body.appendChild(quick);
+  }
+
   function openSettingsModal(shape) {
     closePopover();
     modal.style.width = "";
@@ -60,7 +233,13 @@
   function closeSettingsModal(commit) {
     if (!modalCtx) return;
     if (!commit) {
-      if (modalCtx.shape && modalCtx.backupShape) Object.assign(modalCtx.shape, modalCtx.backupShape);
+      if (modalCtx.shape && modalCtx.backupShape) {
+        // Fields added while the dialog was open (e.g. the timeframe visibility) go too.
+        for (const k of Object.keys(modalCtx.shape)) {
+          if (!k.startsWith("_") && !(k in modalCtx.backupShape)) delete modalCtx.shape[k];
+        }
+        Object.assign(modalCtx.shape, modalCtx.backupShape);
+      }
       state.config = modalCtx.backupConfig;
     } else {
       if (modalCtx.shape) {
@@ -1241,7 +1420,7 @@
     } else {
       addCheckRow(tr("visShowOnChart"), !s.hidden, (v) => { s.hidden = !v; });
       addCheckRow(tr("visLockShape"), !!s.locked, (v) => { s.locked = v; });
-      addCheckRow(tr("visAllTimeframes"), s.visAllTimeframes !== false, (v) => { s.visAllTimeframes = v; });
+      renderVisRangesSection(body, s);
     }
 
     modal.appendChild(body);

@@ -463,6 +463,10 @@ impl NoLineLimitApp {
                     }
                 });
             });
+            ui.add_space(10.0);
+            ui.separator();
+            ui.add_space(8.0);
+            self.render_shortcut_settings(ctx, ui, vi);
         });
     }
 

@@ -282,6 +282,8 @@ pub fn backup_file_into(src: &Path, dir: &Path, keep: usize, keep_days: u32, kin
 }
 
 pub fn backup_now(keep: usize, keep_days: u32, kind: Kind) -> Result<Option<PathBuf>, String> {
+    // Not in the middle of a page's save or a restore.
+    let _disk = crate::drawings_store::lock();
     backup_file_into(&storage_path(), &backup_dir(), keep, keep_days, kind, SystemTime::now())
 }
 
@@ -308,7 +310,8 @@ pub fn delete_backup(path: &Path) -> Result<(), String> {
     std::fs::remove_file(path).map_err(|e| format!("delete: {e}"))
 }
 
-/// Validates a backup and returns its JSON text (caller pushes it to the overlay and to disk).
+/// Validates a backup and returns its JSON text (the caller restores it with
+/// `drawings_store::restore_backup_text` and pushes the result to the overlays).
 pub fn read_backup(path: &Path) -> Result<String, String> {
     let txt = std::fs::read_to_string(path).map_err(|e| format!("read backup: {e}"))?;
     serde_json::from_str::<serde_json::Value>(&txt).map_err(|e| format!("backup is not valid JSON: {e}"))?;

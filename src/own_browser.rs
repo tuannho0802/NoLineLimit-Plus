@@ -120,44 +120,111 @@ fn log(shared: &Arc<StdMutex<SharedState>>, level: LogLevel, msg: impl Into<Stri
     }
 }
 
-/// Background task: while "own browser" mode is on, keeps one connection to the user's browser
-/// and injects the overlay into every TradingView tab. Connecting makes Chrome show an "Allow"
-/// prompt, so it reconnects only when asked (button) or when the browser restarted (new port file).
+/// State of each browser connection ("asking" / "connected"), by browser name. Several browsers
+/// (Chrome and Edge, or two Chrome installs) can be served at the same time.
+fn browser_states() -> &'static StdMutex<std::collections::BTreeMap<String, &'static str>> {
+    static S: std::sync::OnceLock<StdMutex<std::collections::BTreeMap<String, &'static str>>> = std::sync::OnceLock::new();
+    S.get_or_init(|| StdMutex::new(std::collections::BTreeMap::new()))
+}
+
+/// Status line for the Web panel from every browser's state: waiting for "Allow" wins, then the
+/// connected browsers joined ("connected:Chrome, Edge"), else "off".
+pub fn summarize_states(states: &std::collections::BTreeMap<String, &'static str>) -> String {
+    if let Some((n, _)) = states.iter().find(|(_, s)| **s == "asking") {
+        return format!("asking:{n}");
+    }
+    let connected: Vec<&str> = states.iter().filter(|(_, s)| **s == "connected").map(|(n, _)| n.as_str()).collect();
+    if connected.is_empty() {
+        "off".to_string()
+    } else {
+        format!("connected:{}", connected.join(", "))
+    }
+}
+
+fn set_browser_state(shared: &Arc<StdMutex<SharedState>>, name: &str, state: Option<&'static str>) {
+    let line = match browser_states().lock() {
+        Ok(mut m) => {
+            match state {
+                Some(s) => {
+                    m.insert(name.to_string(), s);
+                }
+                None => {
+                    m.remove(name);
+                }
+            }
+            summarize_states(&m)
+        }
+        Err(_) => return,
+    };
+    status(shared, line);
+}
+
+/// Background task: while "own browser" mode is on, keeps one connection to EACH of the user's
+/// browsers whose remote-debugging switch is on (Chrome and Edge at the same time, for example)
+/// and injects the overlay into every TradingView tab. Connecting makes the browser show an
+/// "Allow" prompt, so a browser is reconnected only when asked (button) or when it restarted
+/// (new port file).
 pub async fn run(shared: Arc<StdMutex<SharedState>>, active_ids: Arc<Mutex<HashSet<String>>>) {
-    let mut last_url = String::new();
+    // Browser name -> the WebSocket url being served (a connection task is running).
+    let serving: Arc<StdMutex<HashMap<String, String>>> = Arc::new(StdMutex::new(HashMap::new()));
+    let mut last_url: HashMap<String, String> = HashMap::new();
+    let mut last_attempt: HashMap<String, Instant> = HashMap::new();
     let mut last_request: u64 = 0;
-    let mut last_attempt: Option<Instant> = None;
     loop {
         tokio::time::sleep(Duration::from_secs(2)).await;
         let (mode_own, custom, request, auto_inject) = match shared.lock() {
             Ok(st) => (st.config.web_mode == "own", st.config.own_browser_dir.clone(), st.own_connect_request, st.config.auto_inject),
             Err(_) => continue,
         };
+        let any_serving = serving.lock().map(|m| !m.is_empty()).unwrap_or(false);
         if !mode_own || !auto_inject {
-            status(&shared, "");
+            if !any_serving {
+                status(&shared, "");
+            }
             continue;
         }
         let endpoints = find_endpoints(&custom);
-        let Some((name, url)) = endpoints.into_iter().next() else {
+        if endpoints.is_empty() && !any_serving {
             status(&shared, "off");
             continue;
-        };
+        }
         let asked = request != last_request;
-        let new_browser_session = url != last_url;
-        let cooled = last_attempt.is_none_or(|t| t.elapsed() > Duration::from_secs(20));
-        if !(asked || (new_browser_session && cooled)) {
-            continue;
-        }
         last_request = request;
-        last_url = url.clone();
-        last_attempt = Some(Instant::now());
-        status(&shared, format!("asking:{name}"));
-        log(&shared, LogLevel::Info, format!("Connecting to {name} — click \"Allow\" in the browser if it asks"));
-        match serve_browser(&name, &url, Arc::clone(&shared), Arc::clone(&active_ids)).await {
-            Ok(()) => log(&shared, LogLevel::Warn, format!("{name} connection closed")),
-            Err(e) => log(&shared, LogLevel::Error, format!("{name}: {e}")),
+        let mut seen_urls: HashSet<String> = HashSet::new();
+        for (name, url) in endpoints {
+            // The same browser can be found twice (custom folder = a known one): one connection.
+            if !seen_urls.insert(url.clone()) {
+                continue;
+            }
+            if serving.lock().map(|m| m.get(&name) == Some(&url) || m.values().any(|u| u == &url)).unwrap_or(true) {
+                continue;
+            }
+            let new_browser_session = last_url.get(&name) != Some(&url);
+            let cooled = last_attempt.get(&name).is_none_or(|t| t.elapsed() > Duration::from_secs(20));
+            if !(asked || (new_browser_session && cooled)) {
+                continue;
+            }
+            last_url.insert(name.clone(), url.clone());
+            last_attempt.insert(name.clone(), Instant::now());
+            if let Ok(mut m) = serving.lock() {
+                m.insert(name.clone(), url.clone());
+            }
+            set_browser_state(&shared, &name, Some("asking"));
+            log(&shared, LogLevel::Info, format!("Connecting to {name} — click \"Allow\" in the browser if it asks"));
+            let (shared2, active2, serving2) = (Arc::clone(&shared), Arc::clone(&active_ids), Arc::clone(&serving));
+            tokio::spawn(async move {
+                match serve_browser(&name, &url, Arc::clone(&shared2), active2).await {
+                    Ok(()) => log(&shared2, LogLevel::Warn, format!("{name} connection closed")),
+                    Err(e) => log(&shared2, LogLevel::Error, format!("{name}: {e}")),
+                }
+                if let Ok(mut m) = serving2.lock() {
+                    if m.get(&name) == Some(&url) {
+                        m.remove(&name);
+                    }
+                }
+                set_browser_state(&shared2, &name, None);
+            });
         }
-        status(&shared, "off");
     }
 }
 
@@ -180,22 +247,22 @@ async fn serve_browser(name: &str, url: &str, shared: Arc<StdMutex<SharedState>>
             }
         }
     });
-    status(&shared, format!("connected:{name}"));
+    set_browser_state(&shared, name, Some("connected"));
     log(&shared, LogLevel::Success, format!("Connected to {name} (your own profile)"));
 
     // Browser-level command ids stay below 1000; page sessions use ids from 1000 up (cdp.rs).
     let _ = out_tx.send(json!({ "id": 1, "method": "Target.setDiscoverTargets", "params": { "discover": true } }));
     let _ = out_tx.send(json!({ "id": 2, "method": "Target.getTargets" }));
     let mut next_id: u64 = 10;
-    // attachToTarget request id → target
-    let mut attaching: HashMap<u64, CdpTarget> = HashMap::new();
+    // attachToTarget request id → target and its label for the log
+    let mut attaching: HashMap<u64, (CdpTarget, String)> = HashMap::new();
     // targetId → attached or being attached
     let mut known: HashSet<String> = HashSet::new();
     // sessionId → page channel
     let mut sessions: HashMap<String, mpsc::UnboundedSender<Value>> = HashMap::new();
     let mut session_target: HashMap<String, String> = HashMap::new();
 
-    let consider = |info: &Value, out_tx: &mpsc::UnboundedSender<Value>, next_id: &mut u64, attaching: &mut HashMap<u64, CdpTarget>, known: &mut HashSet<String>| {
+    let consider = |info: &Value, out_tx: &mpsc::UnboundedSender<Value>, next_id: &mut u64, attaching: &mut HashMap<u64, (CdpTarget, String)>, known: &mut HashSet<String>| {
         let t = CdpTarget {
             id: info["targetId"].as_str().unwrap_or("").to_string(),
             title: info["title"].as_str().unwrap_or("").to_string(),
@@ -208,7 +275,10 @@ async fn serve_browser(name: &str, url: &str, shared: Arc<StdMutex<SharedState>>
         }
         known.insert(t.id.clone());
         let _ = out_tx.send(json!({ "id": *next_id, "method": "Target.attachToTarget", "params": { "targetId": t.id, "flatten": true } }));
-        attaching.insert(*next_id, t);
+        // Tabs of different Chrome profiles in one browser have different browser contexts.
+        let ctx = info["browserContextId"].as_str().unwrap_or("");
+        let label = if ctx.is_empty() { name.to_string() } else { format!("{name} · profile {}", ctx.chars().take(6).collect::<String>()) };
+        attaching.insert(*next_id, (t, label));
         *next_id = if *next_id >= 900 { 10 } else { *next_id + 1 };
     };
 
@@ -265,7 +335,7 @@ async fn serve_browser(name: &str, url: &str, shared: Arc<StdMutex<SharedState>>
                         consider(info, &out_tx, &mut next_id, &mut attaching, &mut known);
                     }
                 }
-            } else if let Some(t) = attaching.remove(&id) {
+            } else if let Some((t, label)) = attaching.remove(&id) {
                 match val["result"]["sessionId"].as_str() {
                     Some(sid) => {
                         let (tx, rx) = mpsc::unbounded_channel::<Value>();
@@ -277,7 +347,7 @@ async fn serve_browser(name: &str, url: &str, shared: Arc<StdMutex<SharedState>>
                         let sh = Arc::clone(&shared);
                         let ids = Arc::clone(&active_ids);
                         tokio::spawn(async move {
-                            inject_and_serve(conn, &t.title, &t.url, &key, sh, ids).await;
+                            inject_and_serve(conn, &t.title, &t.url, &key, &label, sh, ids).await;
                         });
                     }
                     None => {
@@ -297,6 +367,18 @@ async fn serve_browser(name: &str, url: &str, shared: Arc<StdMutex<SharedState>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_line_covers_several_browsers() {
+        let mut m = std::collections::BTreeMap::new();
+        assert_eq!(summarize_states(&m), "off");
+        m.insert("Chrome".to_string(), "connected");
+        assert_eq!(summarize_states(&m), "connected:Chrome");
+        m.insert("Edge".to_string(), "connected");
+        assert_eq!(summarize_states(&m), "connected:Chrome, Edge");
+        m.insert("Brave".to_string(), "asking");
+        assert_eq!(summarize_states(&m), "asking:Brave", "a browser waiting for Allow is shown first");
+    }
 
     #[test]
     fn parses_devtools_active_port() {

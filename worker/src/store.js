@@ -24,6 +24,23 @@ export function getStore(env) {
           .bind(key, String(value), ttl)
           .run();
       },
+      /**
+       * Writes only when the stored record still has `expectedVersion` (one atomic UPDATE), so two
+       * live-sync pushes at the same moment can't both win with the same version.
+       * Returns false when the record changed in between.
+       */
+      async putIfVersion(key, value, opts, expectedVersion) {
+        const ttl = opts && typeof opts.expirationTtl === "number" && opts.expirationTtl > 0
+          ? Math.floor(Date.now() / 1000) + Math.floor(opts.expirationTtl)
+          : null;
+        const res = await env.DB.prepare(
+          "UPDATE kv_store SET value = ?1, expires_at = ?2 WHERE key = ?3 AND CAST(json_extract(value, '$.version') AS INTEGER) = ?4"
+        )
+          .bind(String(value), ttl, key, Number(expectedVersion) || 1)
+          .run();
+        const changes = res && res.meta ? Number(res.meta.changes) : NaN;
+        return Number.isFinite(changes) ? changes > 0 : true;
+      },
     };
   }
   return env.DOWNLOADS_KV;

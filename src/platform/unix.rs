@@ -304,3 +304,151 @@ pub fn open_tradingview_web(url: &str, web_port: u16) -> Result<String, String> 
     #[allow(unreachable_code)]
     Err("Unsupported platform".to_string())
 }
+
+// ---- Shortcuts (Desktop, applications menu, Dock / panel pin help) --------------------------
+
+use super::shortcuts::{self, ShortcutKind, ShortcutStatus};
+
+fn home() -> PathBuf {
+    dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn desktop_folder() -> PathBuf {
+    static DESKTOP: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DESKTOP
+        .get_or_init(|| {
+            let from_dirs = dirs::desktop_dir();
+            let xdg = if from_dirs.is_none() && cfg!(target_os = "linux") {
+                Command::new("xdg-user-dir")
+                    .arg("DESKTOP")
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+            } else {
+                None
+            };
+            shortcuts::pick_linux_desktop(from_dirs, xdg, &home())
+        })
+        .clone()
+}
+
+/// (Desktop, menu) shortcut paths.
+fn shortcut_paths() -> (PathBuf, PathBuf) {
+    #[cfg(target_os = "macos")]
+    return shortcuts::mac_app_paths(&home(), &desktop_folder());
+    #[cfg(not(target_os = "macos"))]
+    {
+        let data = dirs::data_dir().unwrap_or_else(|| home().join(".local/share"));
+        shortcuts::linux_desktop_paths(&data, &desktop_folder())
+    }
+}
+
+fn shortcut_path(kind: ShortcutKind) -> PathBuf {
+    let (desktop, menu) = shortcut_paths();
+    match kind {
+        ShortcutKind::Desktop => desktop,
+        ShortcutKind::Menu => menu,
+    }
+}
+
+/// The file whose content says who wrote the shortcut (the wrapper script inside a macOS .app).
+fn marker_file(path: &std::path::Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        path.join("Contents/MacOS/NoLineLimit")
+    } else {
+        path.to_path_buf()
+    }
+}
+
+fn is_our_shortcut(path: &std::path::Path) -> bool {
+    std::fs::read_to_string(marker_file(path)).map(|b| shortcuts::is_ours(&b)).unwrap_or(false)
+}
+
+pub fn shortcut_supported(_kind: ShortcutKind) -> bool {
+    true
+}
+
+pub fn shortcut_status() -> ShortcutStatus {
+    ShortcutStatus {
+        desktop: shortcut_path(ShortcutKind::Desktop).exists(),
+        menu: shortcut_path(ShortcutKind::Menu).exists(),
+        taskbar: None,
+    }
+}
+
+/// Icon for the .desktop files: the app's PNG, written next to its data.
+#[cfg(not(target_os = "macos"))]
+fn write_icon() -> Option<PathBuf> {
+    let png = include_bytes!("../../assets/app.ico").get(22..)?;
+    if !png.starts_with(b"\x89PNG") {
+        return None;
+    }
+    let path = crate::config::app_data_dir().join("nolinelimit.png");
+    if std::fs::read(&path).map(|b| b == png).unwrap_or(false) || std::fs::write(&path, png).is_ok() {
+        Some(path)
+    } else {
+        None
+    }
+}
+
+/// Writes (or rewrites) the shortcut so it starts the program file running now. A file of the
+/// same name that the launcher did not write is left alone.
+pub fn create_shortcut(kind: ShortcutKind) -> Result<PathBuf, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let path = shortcut_path(kind);
+    if path.exists() && !is_our_shortcut(&path) {
+        return Err(format!("{} already exists and was not made by NoLineLimit", path.display()));
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let parent = path.parent().ok_or("no parent folder")?;
+    std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+
+    #[cfg(target_os = "macos")]
+    {
+        let macos = path.join("Contents/MacOS");
+        std::fs::create_dir_all(&macos).map_err(|e| e.to_string())?;
+        std::fs::write(path.join("Contents/Info.plist"), shortcuts::mac_info_plist()).map_err(|e| e.to_string())?;
+        let script = macos.join("NoLineLimit");
+        std::fs::write(&script, shortcuts::mac_launcher_script(&exe)).map_err(|e| e.to_string())?;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        // Let Finder pick up the new bundle (best effort).
+        let _ = Command::new("touch").arg(&path).status();
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let body = shortcuts::linux_desktop_entry(&exe, write_icon().as_deref());
+        std::fs::write(&path, body).map_err(|e| format!("{}: {e}", path.display()))?;
+        // Desktop launchers must be executable; GNOME also wants them marked trusted.
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        if kind == ShortcutKind::Desktop {
+            let _ = Command::new("gio")
+                .args(["set", &path.to_string_lossy(), "metadata::trusted", "true"])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+    Ok(path)
+}
+
+/// Removes the shortcut the launcher made. `Ok(false)` when there was none (or the file there is
+/// someone else's).
+pub fn remove_shortcut(kind: ShortcutKind) -> Result<bool, String> {
+    let path = shortcut_path(kind);
+    if !path.exists() || !is_our_shortcut(&path) {
+        return Ok(false);
+    }
+    let res = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+    res.map(|_| true).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Opens the folder holding the menu shortcut.
+pub fn reveal_menu_shortcut() {
+    let p = shortcut_path(ShortcutKind::Menu);
+    if p.exists() {
+        super::reveal_in_folder(&p);
+    } else if let Some(dir) = p.parent() {
+        super::open_folder(dir);
+    }
+}

@@ -1,5 +1,6 @@
 use crate::actions::{self, ActionRequest};
 use crate::config::storage_path;
+use crate::drawings_store;
 use crate::launcher::{spawn_launch_tradingview, web_cdp_port};
 use crate::platform::is_tradingview_process_running;
 use crate::state::{LogLevel, SharedState};
@@ -188,23 +189,49 @@ impl Conn {
     }
 }
 
-static DISK_WRITE_LOCK: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
-
-async fn write_drawings_atomic(payload: &str) -> Result<usize, String> {
-    let _guard = DISK_WRITE_LOCK.get_or_init(|| Mutex::new(())).lock().await;
-    let target = storage_path();
-    let tmp = target.with_extension("json.tmp");
-    if let Err(e) = tokio::fs::write(&tmp, payload).await {
-        return Err(format!("write tmp failed: {e}"));
-    }
-    if tokio::fs::rename(&tmp, &target).await.is_err() {
-        tokio::fs::write(&target, payload)
-            .await
-            .map_err(|e| format!("fallback write failed: {e}"))?;
-        let _ = tokio::fs::remove_file(&tmp).await;
-    }
-    Ok(payload.len())
+/// Runs in every new document of a page before the overlay: the drawings to start from (the
+/// merged drawings.json) and the add-on switches. Registered on its own so it can be replaced
+/// after every save without sending the whole overlay again.
+fn seed_script(seed_json: &str, features_json: &str) -> String {
+    format!("window.__TV_DRAW_DISK_SEED__ = {seed_json};\nwindow.__NLL_FEATURES__ = {features_json};\n")
 }
+
+/// Logs a merged save and, when the file changed, hands the result to every page loop.
+fn note_disk_save(shared: &Arc<StdMutex<SharedState>>, out: &drawings_store::MergeOutcome, target_id: &str, source: &str, profile_copy: bool) {
+    let Ok(mut st) = shared.lock() else { return };
+    if out.disk_was_invalid {
+        st.log(LogLevel::Warn, "DISK", "drawings.json was not valid JSON; kept a copy as drawings.invalid.json");
+    }
+    let list = |v: &[String]| format!("{}{}", v.iter().take(6).cloned().collect::<Vec<_>>().join(", "), if v.len() > 6 { ", …" } else { "" });
+    let behind = &out.differs_from_incoming;
+    let mut note = String::new();
+    if !out.changed_on_disk.is_empty() {
+        note.push_str(&format!("; changed: {}", list(&out.changed_on_disk)));
+    }
+    if !behind.is_empty() {
+        note.push_str(&format!("; newer in other windows (kept/merged): {}", list(behind)));
+    }
+    let what = if profile_copy { "Profile copy" } else { "Save" };
+    if !out.wrote {
+        st.log(LogLevel::Debug, "DISK", format!("{what} from {source}: drawings.json already up to date{note}"));
+        return;
+    }
+    let level = if profile_copy { LogLevel::Info } else { LogLevel::Debug };
+    st.log(level, "DISK", format!("{what} from {source} merged into drawings.json ({} bytes){note}", out.json.len()));
+    st.drawings_write_seq += 1;
+    st.drawings_latest_writer = (target_id.to_string(), !behind.is_empty());
+    st.drawings_latest = Some(Arc::new(out.json.clone()));
+}
+
+/// Read once the overlay of a freshly loaded page runs: what it holds after merging the seed with
+/// this profile's own copy (localStorage). Drawings that only this profile still has (for example
+/// lost from drawings.json by older versions, where the last window to save replaced the file)
+/// go back into drawings.json and so into the backups.
+const PROFILE_COPY_EXPR: &str = r#"(() => { try { return window.__TV_DRAW_PRO__ ? localStorage.getItem("tv_draw_pro_v1") : null; } catch (e) { return null; } })()"#;
+
+/// Asked once when the launcher attaches: is an overlay already running in this page (launcher
+/// restarted while TradingView stayed open), and what did it save last in this profile.
+const PROBE_EXPR: &str = r#"(() => { const running = !!window.__TV_DRAW_PRO__; let db = null; if (running) { try { db = localStorage.getItem("tv_draw_pro_v1"); } catch (e) {} } return JSON.stringify({ running, db }); })()"#;
 
 fn find_pine_runner() -> Option<std::path::PathBuf> {
     let cwd = std::path::PathBuf::from("overlay").join("pine_runner.cjs");
@@ -315,6 +342,7 @@ fn run_pine_local(payload: &str) -> String {
 
 async fn attach_and_inject(
     target: CdpTarget,
+    source: &str,
     shared: Arc<StdMutex<SharedState>>,
     active_ids: Arc<Mutex<HashSet<String>>>,
 ) {
@@ -344,60 +372,51 @@ async fn attach_and_inject(
     };
 
     let (write, read) = ws_stream.split();
-    inject_and_serve(Conn::Ws { write, read }, &target.title, &target.url, &target.id, shared, active_ids).await;
+    inject_and_serve(Conn::Ws { write, read }, &target.title, &target.url, &target.id, source, shared, active_ids).await;
 }
 
 /// Installs the overlay in one page and serves its bridge calls until the page goes away.
+/// `source` names the window for the log ("App", "Web", "Chrome · profile 1a2b").
 pub async fn inject_and_serve(
     mut conn: Conn,
     title: &str,
     url: &str,
     target_id: &str,
+    source: &str,
     shared: Arc<StdMutex<SharedState>>,
     active_ids: Arc<Mutex<HashSet<String>>>,
 ) {
     let mut next_id: u64 = 1;
 
-    let saved_json = {
-        let _guard = DISK_WRITE_LOCK.get_or_init(|| Mutex::new(())).lock().await;
-        tokio::fs::read_to_string(storage_path())
-            .await
-            .unwrap_or_else(|_| "{}".to_string())
-    };
-    let seed_json = {
-        let trimmed = saved_json.trim();
-        if trimmed.is_empty() {
-            "{}"
-        } else if serde_json::from_str::<Value>(trimmed).is_err() {
-            if let Ok(mut st) = shared.lock() {
-                st.log(LogLevel::Warn, "DISK", "drawings.json is invalid JSON; seeding empty object");
-            }
-            "{}"
-        } else {
-            trimmed
-        }
-    };
+    // Taken before reading the file: a save by another page in between is pushed here once more.
+    let mut seen_disk_seq = shared.lock().map(|st| st.drawings_write_seq).unwrap_or(0);
+    let (seed_json, seed_invalid) = tokio::task::spawn_blocking(|| drawings_store::read_seed(&storage_path()))
+        .await
+        .unwrap_or_else(|_| ("{}".to_string(), false));
     if let Ok(mut st) = shared.lock() {
+        if seed_invalid {
+            st.log(LogLevel::Warn, "DISK", "drawings.json is invalid JSON; seeding empty object");
+        }
         st.log(
             LogLevel::Debug,
             "DISK",
-            format!("Loaded drawings seed ({} bytes) for {}", seed_json.len(), title),
+            format!("Loaded drawings seed ({} bytes) for {} [{source}]", seed_json.len(), title),
         );
     }
+    // What this page sent last (or the seed it starts from): lets the merge tell the symbols the
+    // page changed from stale copies it only carries along. Unknown until the probe answers.
+    let mut base: Option<Value> = None;
+    // The seed registered for the page's next document (reload): the base after a reload.
+    let mut current_seed = Arc::new(seed_json);
     let css_json = serde_json::to_string(OVERLAY_CSS).unwrap_or_else(|_| "\"\"".to_string());
     let (features_json, restore_seq_at_start) = match shared.lock() {
         Ok(st) => (st.config.features.to_json(), st.restore_seq),
         Err(_) => ("{}".to_string(), 0),
     };
-    let bootstrap = format!(
-        "window.__TV_DRAW_DISK_SEED__ = {};\nwindow.__TV_DRAW_CSS__ = {};\nwindow.__NLL_FEATURES__ = {};\n{}",
-        seed_json,
-        css_json,
-        features_json,
-        OVERLAY_JS
-    );
+    let static_script = format!("window.__TV_DRAW_CSS__ = {css_json};\n{OVERLAY_JS}");
+    let bootstrap = format!("{}{}", seed_script(&current_seed, &features_json), static_script);
 
-    let add_script_req_id = next_id + 6;
+    let seed_req_id = next_id + 6;
     let mut init_cmds = vec![
         json!({ "id": next_id, "method": "Page.enable" }),
         json!({ "id": next_id + 1, "method": "Runtime.enable" }),
@@ -408,16 +427,30 @@ pub async fn inject_and_serve(
     if pine_host_available() {
         init_cmds.push(json!({ "id": next_id + 5, "method": "Runtime.addBinding", "params": { "name": "tvDrawRunPine" } }));
     }
+    // Seed first, then the overlay: new documents run them in this order. The seed script is
+    // replaced whenever drawings.json or the switches change, so a reload starts from the merged
+    // drawings of every window, not from what this page saw at attach time.
     init_cmds.push(json!({
-        "id": add_script_req_id,
+        "id": seed_req_id,
         "method": "Page.addScriptToEvaluateOnNewDocument",
-        "params": { "source": bootstrap }
+        "params": { "source": seed_script(&current_seed, &features_json) }
     }));
-    next_id += 7;
-    // Id of the bootstrap script registered for new documents; replaced after each save so a
-    // page reload starts from the latest drawings instead of the ones seen at attach time.
-    let mut pending_doc_script_req_id: Option<u64> = Some(add_script_req_id);
-    let mut doc_script_id: Option<String> = None;
+    init_cmds.push(json!({
+        "id": next_id + 7,
+        "method": "Page.addScriptToEvaluateOnNewDocument",
+        "params": { "source": static_script }
+    }));
+    let probe_id = next_id + 8;
+    init_cmds.push(json!({
+        "id": probe_id,
+        "method": "Runtime.evaluate",
+        "params": { "expression": PROBE_EXPR, "returnByValue": true }
+    }));
+    next_id += 9;
+    // Seed scripts being registered (request ids); the newest one replaces `doc_seed_id`.
+    let mut pending_seed_reqs: HashSet<u64> = HashSet::from([seed_req_id]);
+    let mut latest_seed_req = seed_req_id;
+    let mut doc_seed_id: Option<String> = None;
 
     for cmd in init_cmds {
         if let Err(e) = conn.send(cmd).await {
@@ -466,6 +499,16 @@ pub async fn inject_and_serve(
     next_id += 1;
 
     // Feature toggles and backup restores made in the launcher window are pushed live.
+    let mut registered_features = features_json.clone();
+    // Merged drawings pushed to the overlay and waiting for its answer (what it took), by id.
+    let mut pending_applies: HashMap<u64, Arc<String>> = HashMap::new();
+    // Push the latest drawings on the next tick (another window saved, or this one is behind).
+    let mut push_disk = false;
+    // The overlay held back the symbol being drawn, dragged or edited: push again a bit later.
+    let mut retry_push_at: Option<std::time::Instant> = None;
+    // Read the profile's copy once the freshly loaded overlay runs (see PROFILE_COPY_EXPR).
+    let mut profile_copy_due = false;
+    let mut profile_copy_id: Option<u64> = None;
     let mut sent_features = features_json;
     let mut seen_restore = restore_seq_at_start;
     let mut tick = tokio::time::interval(Duration::from_millis(500));
@@ -515,20 +558,27 @@ pub async fn inject_and_serve(
                 continue;
             },
             _ = tick.tick() => {
-                let (now_features, restore) = match shared.lock() {
+                let (now_features, restore, disk) = match shared.lock() {
                     Ok(st) => (
                         st.config.features.to_json(),
                         if st.restore_seq != seen_restore { Some((st.restore_seq, st.restore_payload.clone())) } else { None },
+                        if st.drawings_write_seq != seen_disk_seq {
+                            Some((st.drawings_write_seq, st.drawings_latest.clone(), st.drawings_latest_writer.clone()))
+                        } else {
+                            None
+                        },
                     ),
                     Err(_) => continue,
                 };
+                let mut reseed = false;
                 if now_features != sent_features {
                     // Also update the global: a page that reloads reads it before the overlay starts.
                     let expr = format!("window.__NLL_FEATURES__ = {now_features}; window.__nllSetFeatures && window.__nllSetFeatures({now_features})");
                     let cmd = json!({ "id": next_id, "method": "Runtime.evaluate", "params": { "expression": expr } });
                     next_id += 1;
                     if conn.send(cmd).await.is_err() { break; }
-                    sent_features = now_features;
+                    reseed |= now_features != registered_features;
+                    sent_features = now_features.clone();
                 }
                 if let Some((seq, payload)) = restore {
                     seen_restore = seq;
@@ -538,6 +588,47 @@ pub async fn inject_and_serve(
                         next_id += 1;
                         if conn.send(cmd).await.is_err() { break; }
                     }
+                }
+                if let Some((seq, latest, (writer, writer_behind))) = disk {
+                    seen_disk_seq = seq;
+                    if let Some(latest) = latest {
+                        // Another window saved (or this one, and the merge kept or merged drawings it
+                        // does not have): hand the merged drawings to the overlay, which takes the
+                        // symbols that are newer than its own. It never saves them back.
+                        push_disk |= writer != target_id || writer_behind;
+                        current_seed = latest;
+                        reseed = true;
+                    }
+                }
+                if retry_push_at.is_some_and(|t| t <= std::time::Instant::now()) {
+                    retry_push_at = None;
+                    push_disk = true;
+                }
+                if push_disk {
+                    push_disk = false;
+                    let expr = format!("window.__nllApplyDiskDb ? window.__nllApplyDiskDb({}) : null", current_seed.as_str());
+                    let cmd = json!({ "id": next_id, "method": "Runtime.evaluate", "params": { "expression": expr, "returnByValue": true } });
+                    pending_applies.insert(next_id, Arc::clone(&current_seed));
+                    if pending_applies.len() > 8 {
+                        // Answers that never came (page reloading): forget the oldest.
+                        let min = pending_applies.keys().copied().min().unwrap_or(0);
+                        pending_applies.remove(&min);
+                    }
+                    next_id += 1;
+                    if conn.send(cmd).await.is_err() { break; }
+                }
+                if reseed {
+                    // Register the new seed first, drop the old one when the new one is in place.
+                    registered_features = now_features;
+                    let cmd = json!({
+                        "id": next_id,
+                        "method": "Page.addScriptToEvaluateOnNewDocument",
+                        "params": { "source": seed_script(&current_seed, &registered_features) }
+                    });
+                    pending_seed_reqs.insert(next_id);
+                    latest_seed_req = next_id;
+                    next_id += 1;
+                    if conn.send(cmd).await.is_err() { break; }
                 }
                 continue;
             }
@@ -551,16 +642,54 @@ pub async fn inject_and_serve(
                 break;
             }
         };
-        if let Some(req_id) = pending_doc_script_req_id {
-            if val.get("id").and_then(|v| v.as_u64()) == Some(req_id) {
-                if let Some(id_str) = val.pointer("/result/identifier").and_then(|v| v.as_str()) {
-                    doc_script_id = Some(id_str.to_string());
+        if let Some(id) = val.get("id").and_then(|i| i.as_u64()) {
+            if pending_seed_reqs.remove(&id) {
+                if let Some(new_id) = val.pointer("/result/identifier").and_then(|v| v.as_str()) {
+                    // The newest seed stays; an older one (or one overtaken while registering) goes.
+                    let drop_id = if id == latest_seed_req { doc_seed_id.replace(new_id.to_string()) } else { Some(new_id.to_string()) };
+                    if let Some(old) = drop_id {
+                        let rm = json!({ "id": next_id, "method": "Page.removeScriptToEvaluateOnNewDocument", "params": { "identifier": old } });
+                        next_id += 1;
+                        let _ = conn.send(rm).await;
+                    }
                 }
-                pending_doc_script_req_id = None;
                 continue;
             }
-        }
-        if let Some(id) = val.get("id").and_then(|i| i.as_u64()) {
+            if let Some(pushed) = pending_applies.remove(&id) {
+                let answer = &val["result"]["result"]["value"];
+                // Symbols the overlay took, or already had exactly as pushed: its base holds them now.
+                let taken: Vec<String> = ["taken", "same"]
+                    .iter()
+                    .filter_map(|f| answer[*f].as_array())
+                    .flatten()
+                    .filter_map(|k| k.as_str().map(str::to_string))
+                    .collect();
+                if !taken.is_empty() {
+                    if let (Some(b), Ok(p)) = (base.as_mut(), serde_json::from_str::<Value>(&pushed)) {
+                        drawings_store::adopt_into_base(b, &p, &taken);
+                    }
+                }
+                if answer["waiting"].as_bool() == Some(true) {
+                    retry_push_at = Some(std::time::Instant::now() + Duration::from_millis(1500));
+                }
+                continue;
+            }
+            if id == probe_id {
+                let answer = val["result"]["result"]["value"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok());
+                let running = answer.as_ref().and_then(|a| a["running"].as_bool()).unwrap_or(false);
+                // A fresh page starts from the seed (merged with its own localStorage by the
+                // overlay); a page whose overlay was already running last saved what its profile's
+                // localStorage holds. Saves that arrived first were merged by time stamps alone.
+                profile_copy_due = !running;
+                if base.is_none() {
+                    base = if running {
+                        answer.and_then(|a| a["db"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()))
+                    } else {
+                        serde_json::from_str::<Value>(&current_seed).ok()
+                    };
+                }
+                continue;
+            }
             if id == eval_id {
                 let ex = &val["result"]["exceptionDetails"];
                 if !ex.is_null() {
@@ -575,7 +704,46 @@ pub async fn inject_and_serve(
             if health_ids.remove(&id) {
                 if let Some(text) = val["result"]["result"]["value"].as_str() {
                     if let Ok(v) = serde_json::from_str::<Value>(text) {
+                        let running = v["missing"].as_bool() != Some(true);
                         set_page(&shared, target_id, |r| apply_health(r, &v));
+                        if running && profile_copy_due {
+                            profile_copy_due = false;
+                            let cmd = json!({ "id": next_id, "method": "Runtime.evaluate", "params": { "expression": PROFILE_COPY_EXPR, "returnByValue": true } });
+                            profile_copy_id = Some(next_id);
+                            next_id += 1;
+                            if conn.send(cmd).await.is_err() { break; }
+                        }
+                    }
+                }
+                continue;
+            }
+            if profile_copy_id == Some(id) {
+                profile_copy_id = None;
+                let copy = val["result"]["result"]["value"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok());
+                if let Some(copy) = copy.filter(|c| c.is_object()) {
+                    let prev_base = base.take();
+                    let path = storage_path();
+                    let joined = tokio::task::spawn_blocking(move || {
+                        let res = drawings_store::save_incoming(&path, &copy, prev_base.as_ref());
+                        (res, copy, prev_base)
+                    })
+                    .await;
+                    match joined {
+                        Ok((Ok(out), copy, _)) => {
+                            base = Some(copy);
+                            note_disk_save(&shared, &out, target_id, source, true);
+                            if !out.wrote && !out.differs_from_incoming.is_empty() {
+                                current_seed = Arc::new(out.json);
+                                push_disk = true;
+                            }
+                        }
+                        Ok((Err(e), _, prev_base)) => {
+                            base = prev_base;
+                            if let Ok(mut st) = shared.lock() {
+                                st.log(LogLevel::Warn, "DISK", format!("Could not merge the profile copy of {source}: {e}"));
+                            }
+                        }
+                        Err(_) => {}
                     }
                 }
                 continue;
@@ -594,6 +762,14 @@ pub async fn inject_and_serve(
                 continue;
             }
         }
+        // A reload (or navigation) of the page: the overlay starts again from the registered seed.
+        if val.get("method").and_then(|m| m.as_str()) == Some("Page.frameNavigated")
+            && val["params"]["frame"]["parentId"].is_null()
+        {
+            base = serde_json::from_str::<Value>(&current_seed).ok();
+            profile_copy_due = true;
+            continue;
+        }
         // A reloaded page gets the switches captured at attach time; send the current ones again.
         if val.get("method").and_then(|m| m.as_str()) == Some("Runtime.executionContextCreated")
             && val["params"]["context"]["auxData"]["isDefault"].as_bool() == Some(true)
@@ -606,47 +782,43 @@ pub async fn inject_and_serve(
             let bname = params.get("name").and_then(|n| n.as_str());
             if bname == Some("tvDrawBridge") {
                 if let Some(payload) = params.get("payload").and_then(|p| p.as_str()) {
-                    match write_drawings_atomic(payload).await {
-                        Ok(bytes) => {
-                            if let Ok(mut st) = shared.lock() {
-                                st.drawings_write_seq += 1;
-                                st.log(LogLevel::Debug, "DISK", format!("Saved drawings.json ({bytes} bytes)"));
-                            }
-                            if serde_json::from_str::<Value>(payload).is_ok() {
-                                if let Some(old_id) = doc_script_id.take() {
-                                    next_id += 1;
-                                    let rm_cmd = json!({
-                                        "id": next_id,
-                                        "method": "Page.removeScriptToEvaluateOnNewDocument",
-                                        "params": { "identifier": old_id }
-                                    });
-                                    let _ = conn.send(rm_cmd).await;
+                    match serde_json::from_str::<Value>(payload) {
+                        Ok(incoming) if incoming.is_object() => {
+                            // Merge into drawings.json (never replace it): other windows' drawings stay.
+                            let prev_base = base.take();
+                            let path = storage_path();
+                            let joined = tokio::task::spawn_blocking(move || {
+                                let res = drawings_store::save_incoming(&path, &incoming, prev_base.as_ref());
+                                (res, incoming, prev_base)
+                            })
+                            .await;
+                            match joined {
+                                Ok((Ok(out), incoming, _)) => {
+                                    base = Some(incoming);
+                                    note_disk_save(&shared, &out, target_id, source, false);
+                                    if !out.wrote && !out.differs_from_incoming.is_empty() {
+                                        // Nothing new for the file, but this window is behind it.
+                                        current_seed = Arc::new(out.json);
+                                        push_disk = true;
+                                    }
                                 }
-                                let features_now = shared
-                                    .lock()
-                                    .map(|st| st.config.features.to_json())
-                                    .unwrap_or_else(|_| "{}".to_string());
-                                let updated_bootstrap = format!(
-                                    "window.__TV_DRAW_DISK_SEED__ = {};\nwindow.__TV_DRAW_CSS__ = {};\nwindow.__NLL_FEATURES__ = {};\n{}",
-                                    payload,
-                                    css_json,
-                                    features_now,
-                                    OVERLAY_JS
-                                );
-                                next_id += 1;
-                                let new_req_id = next_id;
-                                pending_doc_script_req_id = Some(new_req_id);
-                                let add_cmd = json!({
-                                    "id": new_req_id,
-                                    "method": "Page.addScriptToEvaluateOnNewDocument",
-                                    "params": { "source": updated_bootstrap }
-                                });
-                                let _ = conn.send(add_cmd).await;
+                                Ok((Err(e), _, prev_base)) => {
+                                    base = prev_base;
+                                    if let Ok(mut st) = shared.lock() {
+                                        st.log(LogLevel::Error, "DISK", format!("Failed to save drawings.json: {e}"));
+                                    }
+                                }
+                                Err(e) => {
+                                    if let Ok(mut st) = shared.lock() {
+                                        st.log(LogLevel::Error, "DISK", format!("Failed to save drawings.json: {e}"));
+                                    }
+                                }
                             }
                         }
-                        Err(e) => {
+                        _ => {
+                            // Never let a broken payload replace the file.
                             if let Ok(mut st) = shared.lock() {
-                                st.log(LogLevel::Error, "DISK", format!("Failed to save drawings.json: {e}"));
+                                st.log(LogLevel::Warn, "DISK", format!("Ignored a drawings save from {source} that is not a JSON object ({} bytes)", payload.len()));
                             }
                         }
                     }
@@ -790,6 +962,7 @@ fn record_probe(shared: &Arc<StdMutex<SharedState>>, targets: &[CdpTarget], vers
 
 async fn spawn_matching_targets(
     targets: Vec<CdpTarget>,
+    source: &'static str,
     shared: &Arc<StdMutex<SharedState>>,
     active_ids: &Arc<Mutex<HashSet<String>>>,
 ) {
@@ -801,7 +974,7 @@ async fn spawn_matching_targets(
             let sh = Arc::clone(shared);
             let ids = Arc::clone(active_ids);
             tokio::spawn(async move {
-                attach_and_inject(t, sh, ids).await;
+                attach_and_inject(t, source, sh, ids).await;
             });
         }
     }
@@ -872,7 +1045,7 @@ pub fn start_cdp_watcher(shared: Arc<StdMutex<SharedState>>, start_hidden: bool)
                         };
                         record_probe(&shared, &targets, &version);
                         if auto_inject {
-                            spawn_matching_targets(targets, &shared, &active_ids).await;
+                            spawn_matching_targets(targets, "App", &shared, &active_ids).await;
                         }
                     }
                 }
@@ -888,7 +1061,7 @@ pub fn start_cdp_watcher(shared: Arc<StdMutex<SharedState>>, start_hidden: bool)
                             }
                         }
                         if let Ok(targets) = resp.json::<Vec<CdpTarget>>().await {
-                            spawn_matching_targets(targets, &shared, &active_ids).await;
+                            spawn_matching_targets(targets, "Web", &shared, &active_ids).await;
                         }
                     }
                 }

@@ -179,6 +179,11 @@ impl NoLineLimitApp {
                         for line in [
                             tr(vi, "• Turns off start with Windows / login.", "• Tắt khởi động cùng hệ điều hành."),
                             tr(vi, "• Quits NoLineLimit and deletes its program file.", "• Thoát NoLineLimit và xoá file chương trình."),
+                            tr(
+                                vi,
+                                "• Removes the Desktop and menu shortcuts it made (unpin a taskbar / Dock icon yourself).",
+                                "• Xoá các lối tắt Desktop và menu do nó tạo (icon đã ghim taskbar / Dock thì bạn tự bỏ ghim).",
+                            ),
                             tr(vi, "• TradingView itself is not touched.", "• Không đụng tới TradingView."),
                         ] {
                             ui.label(egui::RichText::new(line).size(11.5).color(theme::TEXT_BODY));

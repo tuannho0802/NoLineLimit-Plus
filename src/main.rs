@@ -7,6 +7,7 @@ mod own_browser;
 mod cdp;
 mod config;
 mod diagnose;
+mod drawings_store;
 mod i18n;
 mod launcher;
 mod platform;
@@ -52,6 +53,8 @@ fn main() -> eframe::Result<()> {
         egui_ctx: None,
         restore_seq: 0,
         drawings_write_seq: 0,
+        drawings_latest: None,
+        drawings_latest_writer: (String::new(), false),
         backup_list_seq: 0,
         own_browser_status: String::new(),
         own_connect_request: 0,

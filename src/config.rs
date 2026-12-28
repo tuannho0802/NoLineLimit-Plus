@@ -40,6 +40,9 @@ pub struct LauncherConfig {
     pub web_mode: String,
     /// Optional user-data directory to look for DevToolsActivePort in ("own" mode).
     pub own_browser_dir: String,
+    /// The first-run "create shortcuts?" window was answered (created or skipped), so it is not
+    /// shown again. Missing in older configs: they get the question once after updating.
+    pub shortcut_prompt_done: bool,
 }
 
 /// Add-on features pushed to the overlay as `window.__NLL_FEATURES__` (camelCase keys).
@@ -102,6 +105,7 @@ impl Default for LauncherConfig {
             backup_keep_days: 0,
             web_mode: "profile".to_string(),
             own_browser_dir: String::new(),
+            shortcut_prompt_done: false,
         }
     }
 }
@@ -199,6 +203,22 @@ mod tests {
         // Automatic updates are on for configs written before the setting existed.
         assert!(cfg.auto_update);
         assert_eq!(cfg.update_check_hours, 6);
+    }
+
+    #[test]
+    fn shortcut_prompt_flag_defaults_off_and_round_trips() {
+        assert!(!LauncherConfig::default().shortcut_prompt_done);
+        // Configs written before the flag existed load, and will ask once.
+        let old = r#"{"cdp_port":9222,"auto_inject":true,"language":"vi","web_mode":"own"}"#;
+        let cfg: LauncherConfig = serde_json::from_str(old).unwrap();
+        assert!(!cfg.shortcut_prompt_done);
+        assert_eq!(cfg.web_mode, "own");
+        let done = LauncherConfig { shortcut_prompt_done: true, ..Default::default() };
+        let txt = serde_json::to_string(&done).unwrap();
+        assert!(txt.contains("\"shortcut_prompt_done\":true"));
+        let back: LauncherConfig = serde_json::from_str(&txt).unwrap();
+        assert!(back.shortcut_prompt_done);
+        assert_eq!(back, done);
     }
 
     #[test]

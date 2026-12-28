@@ -212,6 +212,19 @@
           mergedTickerTs[k] = useDisk ? dT : lT;
         }
       }
+      // A time stamp without drawings in the launcher's copy marks a deleted symbol (removed in
+      // another window or by a backup restore): this profile's older local copy does not bring it back.
+      for (const k of Object.keys(diskTickerTs)) {
+        if (k === "__updatedAt" || k === "__tickerUpdatedAt") continue;
+        if (disk && Object.prototype.hasOwnProperty.call(disk, k)) continue;
+        const tomb = Number(diskTickerTs[k]) || 0;
+        if (!Object.prototype.hasOwnProperty.call(merged, k)) {
+          mergedTickerTs[k] = tomb;
+        } else if ((Number(localTickerTs[k]) || localTs) <= tomb) {
+          delete merged[k];
+          mergedTickerTs[k] = tomb;
+        }
+      }
       merged.__updatedAt = Math.max(diskTs, localTs);
       merged.__tickerUpdatedAt = mergedTickerTs;
       state.db = merged;
@@ -284,6 +297,8 @@
   // Keys that belong to one drawing (position, content, links), never to a tool's default look.
   const PRESET_SKIP_KEYS = new Set([
     "id", "tool", "pts", "text", "locked", "visible", "timeframes", "name", "fromVariant",
+    // Where a drawing shows (per timeframe) belongs to that drawing, not to the tool's next ones.
+    "visRanges", "visIntervals", "visAllTimeframes",
     "layerId", "groupId", "alertId", "alerts", "journal", "note", "createdAt", "updatedAt", "symbol", "ticker",
   ]);
 
@@ -554,7 +569,14 @@
         const nTs = Number(nextMap[k]) || nextGlobal;
         const cTs = Number(curMap[k]) || curGlobal;
         if (!Array.isArray(cur[k]) || nTs >= cTs) {
-          merged[k] = next[k];
+          // The symbol on screen is updated in place: a drag or a drawing in progress in this
+          // window holds references to its shapes (swapping them froze the drag).
+          if (Array.isArray(cur[k]) && (k === state.ticker || cur[k] === cur[state.ticker])) {
+            mergeShapesInPlace(cur[k], next[k]);
+            merged[k] = cur[k];
+          } else {
+            merged[k] = next[k];
+          }
           if (nTs) mergedMap[k] = nTs;
         }
       }
@@ -568,6 +590,151 @@
       if (typeof refreshPropBar === "function") refreshPropBar();
     } catch {}
   });
+
+  /**
+   * Drawings saved in another window (TradingView Desktop, another browser or Chrome profile),
+   * pushed by the launcher after it merged them into drawings.json. Takes each symbol the launcher
+   * has newer than this window (a stamp without drawings deletes it) and never saves back. The
+   * symbol being drawn, dragged or edited right now is left for later (`waiting`: the launcher pushes
+   * again). Returns the symbols taken (and those already the same) so the launcher knows what
+   * this window now holds.
+   */
+  window.__nllApplyDiskDb = (disk) => {
+    const res = { taken: [], same: [], changed: 0, waiting: false };
+    if (!disk || typeof disk !== "object" || Array.isArray(disk)) return res;
+    const cur = /** @type {any} */ (state.db && typeof state.db === "object" ? state.db : {});
+    const curMap = cur.__tickerUpdatedAt && typeof cur.__tickerUpdatedAt === "object" ? cur.__tickerUpdatedAt : {};
+    const diskMap = disk.__tickerUpdatedAt && typeof disk.__tickerUpdatedAt === "object" ? disk.__tickerUpdatedAt : {};
+    const curGlobal = Number(cur.__updatedAt) || 0;
+    const diskGlobal = Number(disk.__updatedAt) || 0;
+    // Drawing, dragging or editing a drawing in the settings dialog holds references into the
+    // current symbol's list: replacing it now would lose that edit.
+    const busy = !!(state.drag || state.draft || state.pathDraft || state.settingsModalOpen);
+    const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+    let presets = false;
+    for (const k of new Set([...Object.keys(disk), ...Object.keys(diskMap)])) {
+      if (k === "__updatedAt" || k === "__tickerUpdatedAt") continue;
+      const dTs = Number(diskMap[k]) || diskGlobal;
+      const known = has(cur, k) || has(curMap, k);
+      const cTs = known ? Number(curMap[k]) || curGlobal : 0;
+      if (dTs <= cTs) {
+        // Already the same here (e.g. a tab of this profile saved it): the launcher notes that too.
+        if (has(disk, k) === has(cur, k) && JSON.stringify(cur[k]) === JSON.stringify(disk[k])) res.same.push(k);
+        continue;
+      }
+      if (busy && k === state.ticker) {
+        res.waiting = true;
+        continue;
+      }
+      const next = has(disk, k) ? disk[k] : undefined;
+      if (JSON.stringify(cur[k]) !== JSON.stringify(next)) {
+        if (next === undefined) delete cur[k];
+        else cur[k] = next;
+        res.changed++;
+        if (k === "__toolPresets") presets = true;
+      }
+      curMap[k] = dTs;
+      res.taken.push(k);
+    }
+    if (!res.taken.length) return res;
+    cur.__tickerUpdatedAt = curMap;
+    cur.__updatedAt = Math.max(curGlobal, diskGlobal);
+    state.db = cur;
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cur)); } catch {}
+    if (!res.changed) return res;
+    if (presets && typeof adoptDbToolPresets === "function") adoptDbToolPresets();
+    const validIds = new Set(getShapes().map((s) => s.id));
+    if (state.selectedId && !validIds.has(state.selectedId)) state.selectedId = null;
+    state.selectedIds = new Set(Array.from(state.selectedIds).filter((id) => validIds.has(id)));
+    if (typeof refreshStatus === "function") refreshStatus();
+    if (typeof refreshPropBar === "function") refreshPropBar();
+    if (typeof renderOverlayNow === "function") renderOverlayNow(true);
+    return res;
+  };
+
+  /**
+   * Shapes the user is working on right now: the one being dragged (and the others of a
+   * multi-selection drag), the draft being placed, a Path being drawn, the one in the settings
+   * dialog. The interaction code holds references to these objects, so an update coming from
+   * another window or from live sync must never swap them for new objects.
+   */
+  function busyShapes() {
+    const out = new Set();
+    const d = state.drag;
+    if (d && d.shape) out.add(d.shape);
+    if (d && Array.isArray(d.origAll)) for (const it of d.origAll) if (it && it.shape) out.add(it.shape);
+    if (state.draft && state.draft.shape) out.add(state.draft.shape);
+    if (state.pathDraft) out.add(state.pathDraft);
+    try {
+      if (state.settingsModalOpen && typeof modalCtx !== "undefined" && modalCtx && modalCtx.shape) out.add(modalCtx.shape);
+    } catch {}
+    return out;
+  }
+
+  /** Comparable form of a shape: runtime-only keys (`_...`) are left out. */
+  function shapeSig(s) {
+    if (!s || typeof s !== "object") return "";
+    const o = {};
+    for (const k of Object.keys(s).sort()) if (!k.startsWith("_") && typeof s[k] !== "function") o[k] = s[k];
+    return JSON.stringify(o);
+  }
+
+  /**
+   * Puts `next` (a list of shapes from another window or from live sync) into `arr` IN PLACE:
+   * the array stays the same and a shape that already exists keeps its object (its fields are
+   * updated), so a drag, a draft or an open dialog that holds a reference keeps working.
+   * Shapes in `busyShapes()` and ids in `keepIds` keep their local version; `dropIds` are removed.
+   * Returns true when anything changed.
+   */
+  function mergeShapesInPlace(arr, next, keepIds, dropIds) {
+    if (!Array.isArray(arr) || !Array.isArray(next)) return false;
+    const busy = busyShapes();
+    const keep = keepIds instanceof Set ? keepIds : new Set();
+    const drop = dropIds instanceof Set ? dropIds : new Set();
+    const byId = new Map();
+    for (const s of arr) if (s && s.id !== undefined && !byId.has(s.id)) byId.set(s.id, s);
+    const out = [];
+    const used = new Set();
+    let changed = false;
+    for (const r of next) {
+      if (!r || typeof r !== "object" || used.has(r.id)) continue;
+      used.add(r.id);
+      if (drop.has(r.id)) { changed = true; continue; }
+      const cur = byId.get(r.id);
+      if (cur && (busy.has(cur) || keep.has(r.id))) { out.push(cur); continue; }
+      if (cur) {
+        if (shapeSig(cur) !== shapeSig(r)) {
+          for (const k of Object.keys(cur)) if (!k.startsWith("_") && !(k in r)) delete cur[k];
+          for (const k of Object.keys(r)) if (!k.startsWith("_")) cur[k] = r[k];
+          changed = true;
+        }
+        out.push(cur);
+      } else {
+        out.push(r);
+        changed = true;
+      }
+    }
+    // Local shapes the incoming list does not have: kept only while in use or when asked to.
+    let insertAt = 0;
+    for (const s of arr) {
+      if (!s || used.has(s.id)) {
+        const i = out.indexOf(s);
+        if (i !== -1) insertAt = i + 1;
+        continue;
+      }
+      if (busy.has(s) || keep.has(s.id)) {
+        out.splice(insertAt, 0, s);
+        insertAt++;
+        used.add(s.id);
+      } else {
+        changed = true;
+      }
+    }
+    if (!changed && out.length === arr.length && out.every((s, i) => s === arr[i])) return false;
+    arr.length = 0;
+    for (const s of out) arr.push(s);
+    return true;
+  }
 
   function getShapes() {
     if (!Array.isArray(state.db[state.ticker])) state.db[state.ticker] = [];
@@ -607,13 +774,102 @@
     }
   }
 
+  // ---------------------------------------------------------------------------------------------
+  // Visibility by timeframe, like TradingView's Visibility tab: each unit can be on or off, and
+  // seconds / minutes / hours / days / weeks / months have a from-to range (e.g. hours 1-4 shows a
+  // drawing on 1H, 2H, 3H and 4H only). Stored on the drawing as `visRanges`; a drawing without it
+  // shows everywhere (or follows the older right-click interval list, `visIntervals`).
+  // ---------------------------------------------------------------------------------------------
+  const VIS_UNITS = [
+    { key: "ticks", max: 0 },
+    { key: "seconds", max: 59 },
+    { key: "minutes", max: 59 },
+    { key: "hours", max: 24 },
+    { key: "days", max: 366 },
+    { key: "weeks", max: 52 },
+    { key: "months", max: 12 },
+    { key: "ranges", max: 0 },
+  ];
+
+  /** TradingView resolution code -> { unit, value }: "1T", "15S", "5", "240" (= 4 hours), "1D", "W", "3M", "100R"... */
+  function parseResolution(res) {
+    const r = String(res === undefined || res === null ? "" : res).trim().toUpperCase();
+    if (!r) return null;
+    const m = r.match(/^(\d*)([TSHDWMR]?)$/);
+    if (!m) return null;
+    const n = m[1] === "" ? 1 : parseInt(m[1], 10);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    switch (m[2]) {
+      case "T": return { unit: "ticks", value: n };
+      case "S": return { unit: "seconds", value: n };
+      case "H": return { unit: "hours", value: n };
+      case "D": return { unit: "days", value: n };
+      case "W": return { unit: "weeks", value: n };
+      case "M": return { unit: "months", value: n };
+      case "R": return { unit: "ranges", value: n };
+      default:
+        if (m[1] === "") return null;
+        // TradingView counts 60, 120, 240... minutes as hours (its Visibility tab does the same).
+        if (n >= 60 && n % 60 === 0) return { unit: "hours", value: n / 60 };
+        return { unit: "minutes", value: n };
+    }
+  }
+
+  /** A complete, clamped copy of a `visRanges` value (missing units: on, full range). */
+  function normalizeVisRanges(v) {
+    const src = v && typeof v === "object" ? v : {};
+    const out = {};
+    for (const u of VIS_UNITS) {
+      const cur = src[u.key];
+      if (u.max === 0) {
+        out[u.key] = { on: !(cur === false || (cur && typeof cur === "object" && cur.on === false)) };
+        continue;
+      }
+      const o = cur && typeof cur === "object" ? cur : {};
+      let min = Math.round(Number(o.min));
+      let max = Math.round(Number(o.max));
+      if (!Number.isFinite(min)) min = 1;
+      if (!Number.isFinite(max)) max = u.max;
+      min = Math.max(1, Math.min(u.max, min));
+      max = Math.max(1, Math.min(u.max, max));
+      if (min > max) [min, max] = [max, min];
+      out[u.key] = { on: o.on !== false && cur !== false, min, max };
+    }
+    return out;
+  }
+
+  /** True when every unit is on over its full range (the same as having no rule at all). */
+  function visRangesIsDefault(v) {
+    const n = normalizeVisRanges(v);
+    return VIS_UNITS.every((u) => n[u.key].on && (u.max === 0 || (n[u.key].min === 1 && n[u.key].max === u.max)));
+  }
+
+  /** Whether `visRanges` lets a drawing show on the resolution `res` (unknown resolutions: shown). */
+  function visRangesAllowRes(v, res) {
+    const p = parseResolution(res);
+    if (!p) return true;
+    const def = VIS_UNITS.find((u) => u.key === p.unit);
+    const r = normalizeVisRanges(v)[p.unit];
+    if (!def || !r) return true;
+    if (!r.on) return false;
+    if (def.max === 0) return true;
+    // A full range also covers values past the unit's top (e.g. 90 minutes, 2-day bars of 400 days).
+    if (r.min === 1 && r.max === def.max) return true;
+    return p.value >= r.min && p.value <= r.max;
+  }
+
   function isShapeVisible(s, currentRes) {
     if (!s || s.hidden) return false;
-    if (featureHidesShape(s, currentRes !== undefined ? currentRes : getCurrentResolution())) return false;
+    const res0 = currentRes !== undefined ? currentRes : undefined;
+    if (featureHidesShape(s, res0 !== undefined ? res0 : getCurrentResolution())) return false;
     if (s.visAllTimeframes === false) {
-      const res = currentRes !== undefined ? currentRes : getCurrentResolution();
+      const res = res0 !== undefined ? res0 : getCurrentResolution();
       if (!Array.isArray(s.visIntervals) || !s.visIntervals.length) return false;
-      return !!res && s.visIntervals.includes(res);
+      if (!(!!res && s.visIntervals.includes(res))) return false;
+    }
+    if (s.visRanges && typeof s.visRanges === "object") {
+      const res = res0 !== undefined ? res0 : getCurrentResolution();
+      if (!visRangesAllowRes(s.visRanges, res)) return false;
     }
     return true;
   }
@@ -693,6 +949,10 @@
   function deleteSelectedShapes() {
     const selected = getSelectedShapes();
     if (!selected.length) return;
+    if (typeof syncBlocksEdit === "function" && syncBlocksEdit()) {
+      if (typeof syncViewOnlyNotice === "function") syncViewOnlyNotice();
+      return;
+    }
     pushHistory();
     const delSet = new Set(selected.map((s) => s.id));
     state.db[state.ticker] = getShapes().filter((x) => !delSet.has(x.id));

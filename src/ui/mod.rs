@@ -4,6 +4,7 @@ mod backup_panel;
 mod web_panel;
 mod features_panel;
 mod main_panel;
+mod shortcut_panel;
 mod theme;
 mod tray;
 
@@ -66,6 +67,8 @@ pub struct NoLineLimitApp {
     /// Uninstall confirmation open, and its "also delete my data" box.
     uninstall_open: bool,
     uninstall_delete_data: bool,
+    /// Shortcut status, jobs and the first-run "create shortcuts?" window.
+    shortcuts: shortcut_panel::ShortcutUi,
 }
 
 impl NoLineLimitApp {
@@ -108,6 +111,7 @@ impl NoLineLimitApp {
             own_opened_page: None,
             uninstall_open: false,
             uninstall_delete_data: false,
+            shortcuts: shortcut_panel::ShortcutUi::default(),
         }
     }
 }
@@ -246,6 +250,9 @@ impl eframe::App for NoLineLimitApp {
             });
 
         self.render_changelog_window(ctx, &snap);
+        if !self.show_changelog {
+            self.render_shortcut_prompt(ctx, snap.vi, snap.dev_run, &mut cfg, &mut cfg_changed);
+        }
 
         if cfg_changed {
             save_launcher_config(&cfg);

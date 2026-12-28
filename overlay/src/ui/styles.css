@@ -1990,3 +1990,91 @@
 .tvd-ide-hl .tok-com { color: #5c6370; font-style: italic; }
 .tvd-ide-hl .tok-var { color: #e06c75; }
 .tvd-ide-hl .tok-col { color: #56b6c2; }
+
+/* Visibility tab: timeframe ranges (like TradingView's) */
+.tvd-vis-head {
+  margin: 14px 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #868993;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+.tvd-vis-note {
+  font-size: 12px;
+  color: var(--tvd-text);
+  opacity: 0.8;
+  margin: 0 0 6px;
+  line-height: 1.4;
+}
+.tvd-vis-row {
+  display: grid;
+  grid-template-columns: 112px 64px minmax(80px, 1fr) 64px;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+.tvd-vis-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--tvd-text);
+  cursor: pointer;
+  user-select: none;
+}
+.tvd-vis-num { width: 100%; box-sizing: border-box; }
+.tvd-vis-slider { position: relative; height: 22px; }
+.tvd-vis-track {
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  top: 9px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--tvd-border-input);
+}
+.tvd-vis-fill {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--tvd-text-strong);
+}
+.tvd-vis-range {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: transparent;
+  pointer-events: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.tvd-vis-range::-webkit-slider-runnable-track { background: transparent; height: 22px; }
+.tvd-vis-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  pointer-events: auto;
+  width: 14px;
+  height: 14px;
+  margin-top: 4px;
+  border-radius: 50%;
+  border: 2px solid var(--tvd-text-strong);
+  background: var(--tvd-bg-input);
+  cursor: pointer;
+}
+.tvd-vis-range::-moz-range-thumb {
+  pointer-events: auto;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--tvd-text-strong);
+  background: var(--tvd-bg-input);
+  cursor: pointer;
+}
+.tvd-vis-off .tvd-vis-fill { background: var(--tvd-border-hover); }
+.tvd-vis-off .tvd-vis-num, .tvd-vis-off .tvd-vis-slider { opacity: 0.45; }
+.tvd-vis-quick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }

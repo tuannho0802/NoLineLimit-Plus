@@ -652,3 +652,128 @@ pub fn open_tradingview_web(url: &str, web_port: u16) -> Result<String, String> 
         .map(|_| "Opened TradingView Web in default browser".to_string())
         .map_err(|e| format!("Failed to open browser: {e}"))
 }
+
+// ---- Shortcuts (Desktop, Start menu, taskbar pin help) -------------------------------------
+
+use super::shortcuts::{self, ShortcutKind, ShortcutStatus};
+
+/// A known folder (Desktop, Start menu Programs) through the shell, so a Desktop moved to OneDrive
+/// or another drive is found the same way as `[Environment]::GetFolderPath`.
+fn known_folder(guid: (u32, u16, u16, [u8; 8])) -> Option<PathBuf> {
+    #[repr(C)]
+    struct Guid {
+        data1: u32,
+        data2: u16,
+        data3: u16,
+        data4: [u8; 8],
+    }
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHGetKnownFolderPath(rfid: *const Guid, dw_flags: u32, h_token: isize, ppsz_path: *mut *mut u16) -> i32;
+    }
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoTaskMemFree(pv: *mut std::ffi::c_void);
+    }
+    let id = Guid { data1: guid.0, data2: guid.1, data3: guid.2, data4: guid.3 };
+    let mut out: *mut u16 = std::ptr::null_mut();
+    unsafe {
+        let hr = SHGetKnownFolderPath(&id, 0, 0, &mut out);
+        if out.is_null() {
+            return None;
+        }
+        let mut len = 0usize;
+        while *out.add(len) != 0 {
+            len += 1;
+        }
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(out, len));
+        CoTaskMemFree(out as *mut std::ffi::c_void);
+        (hr >= 0 && !s.is_empty()).then(|| PathBuf::from(s))
+    }
+}
+
+fn desktop_folder() -> Option<PathBuf> {
+    // FOLDERID_Desktop {B4BFCC3A-DB2C-424C-B029-7FE99A87C641}
+    known_folder((0xB4BFCC3A, 0xDB2C, 0x424C, [0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41]))
+        .or_else(dirs::desktop_dir)
+}
+
+fn programs_folder() -> Option<PathBuf> {
+    // FOLDERID_Programs {A77F5D77-2E2B-44C3-A6A2-ABA601054A51}
+    known_folder((0xA77F5D77, 0x2E2B, 0x44C3, [0xA6, 0xA2, 0xAB, 0xA6, 0x01, 0x05, 0x4A, 0x51]))
+        .or_else(|| dirs::data_dir().map(|d| d.join(r"Microsoft\Windows\Start Menu\Programs")))
+}
+
+fn shortcut_path(kind: ShortcutKind) -> Option<PathBuf> {
+    match kind {
+        ShortcutKind::Desktop => desktop_folder().map(|d| d.join(shortcuts::WINDOWS_LNK_NAME)),
+        ShortcutKind::Menu => programs_folder().map(|d| d.join(shortcuts::WINDOWS_LNK_NAME)),
+    }
+}
+
+/// Desktop and Start menu shortcuts can be made. Taskbar pinning cannot: Windows 10/11 have no
+/// supported way for an app to pin itself, so the UI makes the Start menu shortcut and shows the
+/// user how to pin it.
+pub fn shortcut_supported(_kind: ShortcutKind) -> bool {
+    true
+}
+
+pub fn shortcut_status() -> ShortcutStatus {
+    let exists = |k| shortcut_path(k).map(|p| p.exists()).unwrap_or(false);
+    let taskbar = dirs::data_dir().map(|roaming| {
+        std::fs::read_dir(shortcuts::windows_taskbar_pin_dir(&roaming))
+            .map(|rd| rd.flatten().any(|e| shortcuts::looks_like_our_pin(&e.file_name().to_string_lossy())))
+            .unwrap_or(false)
+    });
+    ShortcutStatus { desktop: exists(ShortcutKind::Desktop), menu: exists(ShortcutKind::Menu), taskbar }
+}
+
+/// Writes (or rewrites) the shortcut so it starts the program file running now.
+pub fn create_shortcut(kind: ShortcutKind) -> Result<PathBuf, String> {
+    let lnk = shortcut_path(kind).ok_or_else(|| format!("{} folder not found", kind.label()))?;
+    if let Some(dir) = lnk.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe_s = shortcuts::plain_windows_path(&exe.to_string_lossy());
+    let dir_s = exe.parent().map(|d| shortcuts::plain_windows_path(&d.to_string_lossy())).unwrap_or_default();
+    let script = shortcuts::windows_lnk_script(&lnk.to_string_lossy(), &exe_s, &dir_s);
+    let out = hidden_cmd("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-NoLogo",
+            "-WindowStyle",
+            "Hidden",
+            "-EncodedCommand",
+            &shortcuts::ps_encoded_command(&script),
+        ])
+        .output()
+        .map_err(|e| format!("PowerShell could not start: {e}"))?;
+    if !out.status.success() || !lnk.exists() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err.is_empty() { format!("shortcut was not written ({})", lnk.display()) } else { err });
+    }
+    Ok(lnk)
+}
+
+/// Removes the shortcut the launcher made. `Ok(false)` when there was none.
+pub fn remove_shortcut(kind: ShortcutKind) -> Result<bool, String> {
+    let Some(lnk) = shortcut_path(kind) else { return Ok(false) };
+    if !lnk.exists() {
+        return Ok(false);
+    }
+    std::fs::remove_file(&lnk).map(|_| true).map_err(|e| format!("{}: {e}", lnk.display()))
+}
+
+/// Opens Explorer on the Start menu shortcut, where its right-click menu has "Pin to taskbar"
+/// (Windows 11: under "Show more options").
+pub fn reveal_menu_shortcut() {
+    if let Some(lnk) = shortcut_path(ShortcutKind::Menu) {
+        if lnk.exists() {
+            super::reveal_in_folder(&lnk);
+        } else if let Some(dir) = lnk.parent() {
+            super::open_folder(dir);
+        }
+    }
+}
