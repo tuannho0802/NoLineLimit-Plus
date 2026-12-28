@@ -585,6 +585,78 @@
         return onEdge || onLabel;
       });
     }
+    // From upstream (KuroHere/NoLineLimit 29fb62d): a box and a Gann box are grabbed by what is
+    // drawn (edges, midline, levels, text), so the chart can still be dragged inside an empty one.
+    // Kept here: a box or Gann box with its background on is also grabbed inside, as before.
+    if (shape.tool === "box" || shape.tool === "gannbox") {
+      const fillOn = shape.showFill !== false && (shape.fillOpacity ?? state.config.fillOpacity) > 0;
+      if (fillOn) {
+        const x0 = shape.tool === "box" && shape.extendLeft ? 0 : Math.min(a.x, b.x);
+        const x1 = shape.tool === "box" && shape.extendRight ? chartRect.width : Math.max(a.x, b.x);
+        if (sx >= x0 - 6 && sx <= x1 + 6 && sy >= Math.min(a.y, b.y) - 6 && sy <= Math.max(a.y, b.y) + 6) return true;
+      }
+    }
+    if (shape.tool === "box") {
+      const x = shape.extendLeft ? 0 : Math.min(a.x, b.x);
+      const right = shape.extendRight ? chartRect.width : Math.max(a.x, b.x);
+      const yTop = Math.min(a.y, b.y);
+      const yBot = Math.max(a.y, b.y);
+      const midY = (yTop + yBot) / 2;
+      const tol = 8;
+      const midOp = shape.midlineOpacity ?? 1;
+      const hasMidline = shape.showMidline !== false && midOp > 0;
+      if (distToSegment(sx, sy, x, yTop, right, yTop) <= tol) return true;
+      if (distToSegment(sx, sy, x, yBot, right, yBot) <= tol) return true;
+      if (!shape.extendLeft && distToSegment(sx, sy, x, yTop, x, yBot) <= tol) return true;
+      if (!shape.extendRight && distToSegment(sx, sy, right, yTop, right, yBot) <= tol) return true;
+      if (hasMidline && distToSegment(sx, sy, x, midY, right, midY) <= tol) return true;
+      if ((shape.text || shape.id === state.hoverId || shape.id === state.selectedId) && hitTestShapeText(shape, sx, sy)) {
+        return true;
+      }
+      return false;
+    }
+    if (shape.tool === "gannbox") {
+      const x1 = a.x, x2 = b.x;
+      const xMin = Math.min(x1, x2), xMax = Math.max(x1, x2);
+      const yStart = shape.gannReverse ? b.y : a.y;
+      const yEnd = shape.gannReverse ? a.y : b.y;
+      const yMin = Math.min(yStart, yEnd), yMax = Math.max(yStart, yEnd);
+      const defLvls = [0, 0.25, 0.382, 0.5, 0.618, 0.75, 1];
+      const pLvls = shape.gannPriceLevels || defLvls;
+      const tLvls = shape.gannTimeLevels || defLvls;
+      const tol = 6;
+      let hasAnyLine = false;
+      if (pLvls.length > 0) {
+        hasAnyLine = true;
+        if (sx >= xMin - tol && sx <= xMax + tol) {
+          for (const l of pLvls) {
+            const gy = yStart + l * (yEnd - yStart);
+            if (Math.abs(sy - gy) <= tol) return true;
+          }
+        }
+      }
+      if (tLvls.length > 0) {
+        hasAnyLine = true;
+        if (sy >= yMin - tol && sy <= yMax + tol) {
+          for (const l of tLvls) {
+            const gx = x1 + l * (x2 - x1);
+            if (Math.abs(sx - gx) <= tol) return true;
+          }
+        }
+      }
+      if (shape.gannAngles !== false) {
+        hasAnyLine = true;
+        if (distToSegment(sx, sy, x1, yStart, x2, yEnd) <= tol) return true;
+        if (distToSegment(sx, sy, x1, yEnd, x2, yStart) <= tol) return true;
+      }
+      if (!hasAnyLine) {
+        if (distToSegment(sx, sy, xMin, yMin, xMax, yMin) <= tol) return true;
+        if (distToSegment(sx, sy, xMin, yMax, xMax, yMax) <= tol) return true;
+        if (distToSegment(sx, sy, xMin, yMin, xMin, yMax) <= tol) return true;
+        if (distToSegment(sx, sy, xMax, yMin, xMax, yMax) <= tol) return true;
+      }
+      return false;
+    }
     const drawnHit = hitTestDrawnGeometry(shape, pts, a, b, sx, sy);
     if (drawnHit === true) return true;
     if (drawnHit === false) {

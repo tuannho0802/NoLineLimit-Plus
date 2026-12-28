@@ -256,9 +256,11 @@ pub fn pick_linux_desktop(from_dirs: Option<PathBuf>, xdg_output: Option<String>
         return d;
     }
     if let Some(out) = xdg_output {
-        let p = PathBuf::from(out.trim());
-        if p.is_absolute() && p != home {
-            return p;
+        // `xdg-user-dir` prints a POSIX path: check it as one (`Path::is_absolute` follows the
+        // OS the code runs on, so on Windows "/home/u/…" was not absolute and the test failed).
+        let out = out.trim();
+        if out.starts_with('/') && Path::new(out) != home {
+            return PathBuf::from(out);
         }
     }
     home.join("Desktop")

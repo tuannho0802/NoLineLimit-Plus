@@ -1910,7 +1910,7 @@ function findRestoreConnectionBtn(el) {
   const btns = el.querySelectorAll("button, [role='button']");
   for (const b of btns) {
     const t = (b.textContent || "").trim().toLowerCase();
-    if (/restore connection|reconnect|khôi phục kết nối/.test(t)) return b;
+    if (/restore connection|reconnect|khôi phục kết nối|kết nối lại/.test(t)) return b;
   }
   return null;
 }
@@ -1918,7 +1918,7 @@ function findRestoreConnectionBtn(el) {
 function dismissTvPopupsAndAds(force) {
   if (state.config.blockTvAds === false || document.hidden) return;
   const now = performance.now();
-  if (!force && now - lastAdScanAt < 1500) return;
+  if (!force && now - lastAdScanAt < 800) return;
   lastAdScanAt = now;
   const nodes = document.querySelectorAll('[role="dialog"], [data-dialog-name], [data-name*="dialog" i], [data-role="toast-container"] > *, [class*="toast" i], [class*="promo" i], [class*="banner" i], [class*="adBadge" i], [class*="ad-badge" i]');
   for (const el of nodes) {
@@ -1928,30 +1928,31 @@ function dismissTvPopupsAndAds(force) {
     const rawTxt = (el.textContent || "").trim();
     const restoreBtn = findRestoreConnectionBtn(el);
     if (restoreBtn || /closed this connection|exceeded your plan.?s limits|khôi phục kết nối/i.test(rawTxt)) {
-      /** @type {HTMLElement} */ (el).style.removeProperty("display");
-      if (restoreBtn && document.hasFocus() && now - lastConnRestoreAt > 15000) {
+      if (el instanceof HTMLElement) el.style.setProperty("display", "none", "important");
+      const wrap = el.closest('[data-name="overlap-manager-root"] > *, #overlap-manager-root > *');
+      if (wrap instanceof HTMLElement && !wrap.querySelector(".layout__area--center, .chart-container, canvas")) {
+        wrap.style.setProperty("display", "none", "important");
+      }
+      if (restoreBtn && document.hasFocus() && now - lastConnRestoreAt > 3000) {
         lastConnRestoreAt = now;
         restoreBtn.click();
       }
       continue;
     }
-    const isPromoAttr = /gopro|go-pro|trial|promo|upgrade|paywall|paid-only|black-friday|cyber-monday|special-offer|upsell|toast-ad/.test(dn);
+    const isPromoAttr = /gopro|go-pro|trial|promo|upgrade|paywall|paid-only|black-friday|cyber-monday|special-offer|upsell|toast-ad|announce|whats-new|whatsnew|survey|feedback|marketing|desktop-app/.test(dn);
     const hasPromoLink = !!el.querySelector('a[href*="/pricing"], a[href*="/gopro"], a[href*="/black-friday"], a[href*="/cyber-monday"]');
     const hasAdIframe = !!el.querySelector('iframe[src*="doubleclick"], iframe[src*="googlesyndication"], iframe[src*="adservice"], iframe[id*="google_ads"], iframe[title*="ad" i]');
     const isToast = el.matches('[data-role="toast-container"] > *, [class*="toast" i]');
-    let isEmptyAdToast = false;
-    if (isToast && rawTxt.length <= 3 && el.querySelector('button, [role="button"], [class*="close" i]')) {
-      const r = el.getBoundingClientRect();
-      if (r.width >= 140 && r.height >= 50) isEmptyAdToast = true;
-    }
+    const closeBtn = el.querySelector('button[data-name="close"], button[aria-label="Close" i], [data-role="close-button"], [class*="close" i]');
+    const isDismissibleToast = isToast && !!closeBtn;
     let isPromoText = false;
-    if (!isPromoAttr && !hasPromoLink && !hasAdIframe && !isEmptyAdToast) {
+    if (!isPromoAttr && !hasPromoLink && !hasAdIframe && !isDismissibleToast) {
       const txt = rawTxt.toLowerCase();
       if (txt.length > 0 && txt.length < 1500) {
         isPromoText = /desktop paid-only|paid-only access|30-day free trial|try free for 30 days|upgrade to a paid plan|more indicators per chart|unlock all features|black friday|cyber monday|get 30 days free|look first\s*\/\s*then leap|create a free account|join for free/.test(txt);
       }
     }
-    if (!isPromoAttr && !hasPromoLink && !hasAdIframe && !isEmptyAdToast && !isPromoText) continue;
+    if (!isPromoAttr && !hasPromoLink && !hasAdIframe && !isDismissibleToast && !isPromoText) continue;
     hideTvAdElement(el);
   }
 }
@@ -2017,9 +2018,11 @@ if (typeof MutationObserver !== "undefined" && document.body) {
     setTimeout(() => {
       adCheckQueued = false;
       dismissTvPopupsAndAds();
-    }, 500);
+    }, 250);
   });
   adObs.observe(document.body, { childList: true });
+  const overlapRoot = document.getElementById("overlap-manager-root");
+  if (overlapRoot) adObs.observe(overlapRoot, { childList: true, subtree: true });
 }
 
 window.addEventListener("focus", () => {
