@@ -630,7 +630,18 @@ pub fn open_tradingview_web(url: &str, web_port: u16) -> Result<String, String> 
     if let Some(browser_exe) = find_default_browser_exe_win() {
         let fname = browser_exe.file_name().and_then(|s| s.to_str()).unwrap_or("browser");
         let lower = fname.to_ascii_lowercase();
-        let is_chromium = ["chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe"].contains(&lower.as_str());
+        let is_chromium = [
+            "chrome.exe",
+            "msedge.exe",
+            "brave.exe",
+            "vivaldi.exe",
+            "opera.exe",
+            "browser.exe",
+            "chromium.exe",
+            "arc.exe",
+            "thorium.exe",
+        ]
+        .contains(&lower.as_str());
         let mut cmd = Command::new(&browser_exe);
         if is_chromium {
             let profile = crate::config::app_data_dir().join("web-profile");
