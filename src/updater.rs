@@ -11,6 +11,42 @@ const GITHUB_REPO: &str = "tuannho0802/NoLineLimit-Plus";
 /// Install/update counter endpoint. Empty = disabled (no pings are sent).
 /// Set this to your own Cloudflare Worker URL if you deploy one.
 const WORKER_BASE_URL: &str = "";
+const BUILD_COMMIT_SHA: &str = match option_env!("BUILD_COMMIT_SHA") {
+    Some(s) => s,
+    None => "",
+};
+
+fn is_push_update_available(
+    cur_ver: (u64, u64, u64),
+    rem_ver: (u64, u64, u64),
+    build_sha: &str,
+    release_sha: &str,
+    building_sha: Option<&str>,
+    push_changes: &[PushCommitInfo],
+    saved_stamp: &str,
+    asset_stamp: &str,
+) -> bool {
+    if rem_ver != cur_ver {
+        return false;
+    }
+    if !build_sha.is_empty() && !release_sha.is_empty() {
+        if build_sha == release_sha {
+            return false;
+        }
+        if building_sha == Some(build_sha) {
+            return false;
+        }
+        let build_idx = push_changes.iter().position(|c| c.sha == build_sha);
+        let rel_idx = push_changes.iter().position(|c| c.sha == release_sha);
+        if let (Some(bi), Some(ri)) = (build_idx, rel_idx) {
+            if bi <= ri {
+                return false;
+            }
+        }
+        return true;
+    }
+    !saved_stamp.is_empty() && !asset_stamp.is_empty() && asset_stamp != saved_stamp
+}
 
 pub fn spawn_report_install(shared: Arc<StdMutex<SharedState>>) {
     if WORKER_BASE_URL.is_empty() {
@@ -480,10 +516,16 @@ pub fn spawn_check_updates(shared: Arc<StdMutex<SharedState>>, manual: bool) {
             let rem_ver = parse_semver(&tag_name);
             // A dev run is built from local sources: the release asset's stamp says nothing about it.
             let is_push_update = !dev
-                && rem_ver == cur_ver
-                && !saved_stamp.is_empty()
-                && !asset_stamp.is_empty()
-                && asset_stamp != saved_stamp;
+                && is_push_update_available(
+                    cur_ver,
+                    rem_ver,
+                    BUILD_COMMIT_SHA,
+                    &release_sha,
+                    building_sha.as_deref(),
+                    &push_changes,
+                    &saved_stamp,
+                    &asset_stamp,
+                );
             let update_available = rem_ver > cur_ver || is_push_update;
 
             Ok(ReleaseInfo {
@@ -1053,5 +1095,40 @@ mod tests {
     fn html_page_is_not_an_executable() {
         assert!(!looks_like_executable(b"<!DOCTYPE html>"));
         assert!(!looks_like_executable(b"MZ"));
+    }
+
+    fn commit(sha: &str) -> PushCommitInfo {
+        PushCommitInfo {
+            sha: sha.to_string(),
+            message: String::new(),
+            date: String::new(),
+        }
+    }
+
+    #[test]
+    fn detects_push_update_by_embedded_sha() {
+        let v = (0, 1, 4);
+        let history = vec![commit("ccccccc"), commit("bbbbbbb"), commit("aaaaaaa")];
+        assert!(is_push_update_available(
+            v, v, "1111111", "bbbbbbb", None, &history, "2026-12-28T14:15:15Z", "2026-12-28T14:15:15Z"
+        ));
+        assert!(is_push_update_available(
+            v, v, "aaaaaaa", "bbbbbbb", None, &history, "", "2026-12-28T14:15:15Z"
+        ));
+        assert!(!is_push_update_available(
+            v, v, "bbbbbbb", "bbbbbbb", None, &history, "old", "new"
+        ));
+        assert!(!is_push_update_available(
+            v, v, "ccccccc", "bbbbbbb", Some("ccccccc"), &history, "old", "new"
+        ));
+        assert!(!is_push_update_available(
+            v, v, "ccccccc", "bbbbbbb", None, &history, "old", "new"
+        ));
+        assert!(is_push_update_available(
+            v, v, "", "", None, &[], "old", "new"
+        ));
+        assert!(!is_push_update_available(
+            v, (0, 1, 5), "1111111", "bbbbbbb", None, &history, "old", "new"
+        ));
     }
 }
