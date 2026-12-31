@@ -90,3 +90,44 @@
     ctx.addBorderOrLineRow(true);
     ctx.addBackgroundRow();
   };
+  // Arrow mark up / down: colour, length and width (px). The mark is filled, so it has no line
+  // width or style. ensureArrowMarkStyle shows an older mark with the colour it was drawn in.
+  for (const t of ["arrowup", "arrowdown"]) {
+    SHAPE_STYLE_PANELS[t] = (ctx, s, target) => {
+      ensureArrowMarkStyle(target);
+      ctx.addRow(tr("arrowColorLabel"), (ctrl) => {
+        ctx.addColorInput(ctrl, target.color, target.lineOpacity ?? 1, (c, op) => {
+          target.color = c;
+          target.lineOpacity = op;
+          target.arrowStyleV2 = true;
+        });
+      });
+      const addSizeRow = (label, key, def) => {
+        ctx.addRow(label, (ctrl) => {
+          const inp = document.createElement("input");
+          inp.type = "number";
+          inp.min = String(ARROW_MARK_MIN_SIZE);
+          inp.max = String(ARROW_MARK_MAX_SIZE);
+          inp.step = "1";
+          inp.className = "tvd-input";
+          inp.style.flex = "1";
+          inp.value = String(clampArrowMarkSize(target[key], def));
+          inp.oninput = () => {
+            const v = parseFloat(inp.value);
+            if (Number.isFinite(v) && v > 0) target[key] = clampArrowMarkSize(v, def);
+          };
+          inp.onchange = () => {
+            target[key] = clampArrowMarkSize(inp.value, def);
+            inp.value = String(target[key]);
+          };
+          ctrl.appendChild(inp);
+          const unit = document.createElement("span");
+          unit.textContent = "px";
+          unit.style.cssText = "opacity:0.65;font-size:12px;";
+          ctrl.appendChild(unit);
+        });
+      };
+      addSizeRow(tr("arrowLengthLabel"), "arrowLength", ARROW_MARK_DEFAULT_LENGTH);
+      addSizeRow(tr("arrowWidthLabel"), "arrowWidth", ARROW_MARK_DEFAULT_WIDTH);
+    };
+  }

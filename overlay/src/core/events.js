@@ -328,6 +328,8 @@ function refreshPropBar() {
     return;
   }
   propBar.style.display = "flex";
+  // An arrow mark from an older version shows the colour it is drawn with, not the line default.
+  ensureArrowMarkStyle(s);
   propColorSwatch.style.background = s.color || state.config.color;
   const hasFill = ["box", "circle", "ellipse", "triangle", "sector", "channel", "flatchannel", "disjointchannel", "regression", "fibo", "fibext", "fibchannel", "fibfan", "fibwedge", "gannbox", "pitchfork", "schiff", "modschiff", "inside", "xabcd", "cypher", "headshoulders", "threedrives", "long", "short", "text", "textnote", "pricenote", "note", "table", "callout", "comment", "pricelabel", "signpost"].includes(s.tool);
   propFillBtn.style.display = hasFill ? "inline-flex" : "none";
@@ -336,6 +338,10 @@ function refreshPropBar() {
   propWidthBtn.textContent = `— ${s.lineWidth || 2}px`;
   const st = s.lineStyle || "solid";
   propStyleBtn.textContent = st === "solid" ? "━━" : st === "dash" ? "╌╌" : "┄┄";
+  // Arrow marks are filled shapes: line width / style do nothing (size is in their Settings).
+  const filledMark = isArrowMarkTool(s.tool);
+  propWidthBtn.style.display = filledMark ? "none" : "";
+  propStyleBtn.style.display = filledMark ? "none" : "";
   propLockBtn.classList.toggle("active", !!s.locked);
 }
 

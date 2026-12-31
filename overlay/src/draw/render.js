@@ -1256,26 +1256,13 @@
 
       case "arrowup":
       case "arrowdown": {
-        const up = shape.tool === "arrowup";
-        ctx.fillStyle = up ? "#089981" : "#f23645";
+        // Own colour (Style tab / toolbar), length and width; old marks are upgraded once.
+        ensureArrowMarkStyle(shape);
+        const g = getArrowMarkGeometry(shape, a);
+        ctx.fillStyle = shape.color || col;
         ctx.beginPath();
-        if (up) {
-          ctx.moveTo(a.x, a.y - 10);
-          ctx.lineTo(a.x - 7, a.y + 4);
-          ctx.lineTo(a.x - 2, a.y + 4);
-          ctx.lineTo(a.x - 2, a.y + 12);
-          ctx.lineTo(a.x + 2, a.y + 12);
-          ctx.lineTo(a.x + 2, a.y + 4);
-          ctx.lineTo(a.x + 7, a.y + 4);
-        } else {
-          ctx.moveTo(a.x, a.y + 10);
-          ctx.lineTo(a.x - 7, a.y - 4);
-          ctx.lineTo(a.x - 2, a.y - 4);
-          ctx.lineTo(a.x - 2, a.y - 12);
-          ctx.lineTo(a.x + 2, a.y - 12);
-          ctx.lineTo(a.x + 2, a.y - 4);
-          ctx.lineTo(a.x + 7, a.y - 4);
-        }
+        ctx.moveTo(g.poly[0].x, g.poly[0].y);
+        for (let i = 1; i < g.poly.length; i++) ctx.lineTo(g.poly[i].x, g.poly[i].y);
         ctx.closePath();
         ctx.fill();
         break;

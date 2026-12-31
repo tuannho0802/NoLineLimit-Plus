@@ -35,6 +35,11 @@
     const p = {};
     const mainCol = obj.linecolor || obj.lineColor || obj.color || obj.borderColor || obj.bordercolor || obj.markerColor || obj.plateColor || obj.flagColor;
     if (mainCol) p.color = mainCol;
+    // TradingView's Arrow Mark keeps its colour in arrowColor.
+    if ((toolId === "arrowup" || toolId === "arrowdown") && obj.arrowColor) {
+      p.color = obj.arrowColor;
+      p.arrowStyleV2 = true;
+    }
     const bgCol = obj.backgroundColor || obj.fillColor;
     const bgRgba = parseRgba(bgCol);
     if (bgCol) p.fillColor = bgRgba ? bgRgba.rgb : bgCol;

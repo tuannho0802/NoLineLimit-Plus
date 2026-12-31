@@ -172,6 +172,15 @@
     return { l1a, l1b, l2a, l2b, p2a, p2b };
   }
 
+  // Parallel channel, flat top/bottom and disjoint channel are grabbed only on their two lines
+  // unless "Drag from inside" (channelDragInside) is on in the drawing's Style settings.
+  // Drawings saved before the option existed have no value and get the new default (off).
+  const CHANNEL_INSIDE_OPTION_TOOLS = new Set(["channel", "flatchannel", "disjointchannel"]);
+  function channelDragsInside(shape) {
+    if (!shape || !CHANNEL_INSIDE_OPTION_TOOLS.has(shape.tool)) return true;
+    return shape.channelDragInside === true;
+  }
+
   // Vertical offset between the two lines of a parallel channel (screen px).
   function getChannelOffset(shape, a, b, c) {
     return getChannelGeometry(shape, a, b, c).p2a.y - a.y;
@@ -759,11 +768,22 @@
       }
       return Math.hypot(sx - a.x, sy - a.y) < 24;
     }
-    if (["arrowup", "arrowdown"].includes(shape.tool)) return Math.hypot(sx - a.x, sy - a.y) < 32;
+    if (["arrowup", "arrowdown"].includes(shape.tool)) {
+      if (Math.hypot(sx - a.x, sy - a.y) < 32) return true;
+      // A longer / wider mark is grabbed anywhere on it, not just near its anchor.
+      const g = getArrowMarkGeometry(shape, a);
+      return sx >= g.minX - 6 && sx <= g.maxX + 6 && sy >= g.minY - 6 && sy <= g.maxY + 6;
+    }
     if (["channel", "flatchannel", "disjointchannel", "fibchannel"].includes(shape.tool)) {
       const c = pts[2] || { x: b.x, y: a.y + 50 };
       const { l1a, l1b, l2a, l2b, p2a, p2b } = getChannelDrawSegments(shape, a, b, c);
       if (distToSegment(sx, sy, l1a.x, l1a.y, l1b.x, l1b.y) < 8 || distToSegment(sx, sy, l2a.x, l2a.y, l2b.x, l2b.y) < 8) return true;
+      // Parallel channel family: by default only the two lines grab it, so the band between
+      // them (background, middle line) stays free for dragging the chart.
+      if (!channelDragsInside(shape)) {
+        // Its text label stays grabbable, as on the other line tools.
+        return !!((shape.text || shape.id === state.hoverId || shape.id === state.selectedId) && hitTestShapeText(shape, sx, sy));
+      }
       // Inside the channel band itself (not its bounding box).
       const band = [a, b, p2b, p2a, a];
       return pointInPolygon(sx, sy, band) || distToPolyline(sx, sy, band) < HIT_TOL;

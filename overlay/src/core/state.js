@@ -443,8 +443,80 @@
     return true;
   }
 
+  // ---- Arrow mark up / down ----
+  // Older versions always painted these green / red at one fixed size, whatever their colour
+  // said (Settings showed the default line colour instead). Marks now use their own colour,
+  // length and width. A mark without arrowStyleV2 was made by an older version: it takes the
+  // colour it was really drawn with, so nothing changes on screen after the update.
+  const ARROW_MARK_COLORS = { arrowup: "#089981", arrowdown: "#f23645" };
+  const ARROW_MARK_DEFAULT_LENGTH = 22;
+  const ARROW_MARK_DEFAULT_WIDTH = 14;
+  const ARROW_MARK_MIN_SIZE = 6;
+  const ARROW_MARK_MAX_SIZE = 200;
+
+  function isArrowMarkTool(tool) {
+    return tool === "arrowup" || tool === "arrowdown";
+  }
+
+  function clampArrowMarkSize(v, def) {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0) return def;
+    return Math.round(Math.max(ARROW_MARK_MIN_SIZE, Math.min(ARROW_MARK_MAX_SIZE, n)));
+  }
+
+  /** Fills in what an arrow mark saved by an older version lacks. Returns true when it changed. */
+  function ensureArrowMarkStyle(shape) {
+    if (!shape || !isArrowMarkTool(shape.tool)) return false;
+    let changed = false;
+    if (shape.arrowStyleV2 !== true) {
+      shape.color = ARROW_MARK_COLORS[shape.tool];
+      shape.arrowStyleV2 = true;
+      changed = true;
+    }
+    const len = clampArrowMarkSize(shape.arrowLength, ARROW_MARK_DEFAULT_LENGTH);
+    const wid = clampArrowMarkSize(shape.arrowWidth, ARROW_MARK_DEFAULT_WIDTH);
+    if (shape.arrowLength !== len) { shape.arrowLength = len; changed = true; }
+    if (shape.arrowWidth !== wid) { shape.arrowWidth = wid; changed = true; }
+    return changed;
+  }
+
+  /**
+   * Outline of an arrow mark around its anchor `a` (screen px). With the default size it is the
+   * shape older versions drew: head 14 wide, shaft 4 wide, 22 tall, anchor 10 px below the tip.
+   */
+  function getArrowMarkGeometry(shape, a) {
+    const up = shape.tool === "arrowup";
+    const L = clampArrowMarkSize(shape.arrowLength, ARROW_MARK_DEFAULT_LENGTH);
+    const W = clampArrowMarkSize(shape.arrowWidth, ARROW_MARK_DEFAULT_WIDTH);
+    const headLen = L * (14 / 22);
+    const halfHead = W / 2;
+    const halfShaft = Math.max(1, W * (2 / 14));
+    const dir = up ? 1 : -1; // tip above the anchor for "up", below for "down"
+    const tipY = a.y - dir * L * (10 / 22);
+    const baseY = tipY + dir * headLen;
+    const tailY = tipY + dir * L;
+    const poly = [
+      { x: a.x, y: tipY },
+      { x: a.x - halfHead, y: baseY },
+      { x: a.x - halfShaft, y: baseY },
+      { x: a.x - halfShaft, y: tailY },
+      { x: a.x + halfShaft, y: tailY },
+      { x: a.x + halfShaft, y: baseY },
+      { x: a.x + halfHead, y: baseY },
+    ];
+    return {
+      poly,
+      minX: a.x - halfHead,
+      maxX: a.x + halfHead,
+      minY: Math.min(tipY, tailY),
+      maxY: Math.max(tipY, tailY),
+    };
+  }
+
   const ANNOTATION_DEFAULTS = {
     path: { rightEnd: "arrow" },
+    arrowup: { color: ARROW_MARK_COLORS.arrowup, arrowLength: ARROW_MARK_DEFAULT_LENGTH, arrowWidth: ARROW_MARK_DEFAULT_WIDTH },
+    arrowdown: { color: ARROW_MARK_COLORS.arrowdown, arrowLength: ARROW_MARK_DEFAULT_LENGTH, arrowWidth: ARROW_MARK_DEFAULT_WIDTH },
     text: { color: "#707070", fillColor: "#2962ff", fillOpacity: 0.25, fillBackground: false, drawBorder: false, fontSize: 16, textColor: "#d1d4dc", wordWrap: false, wordWrapWidth: 220 },
     textnote: { color: "#787b86", fillColor: "#ffffff", fillOpacity: 1, drawBackground: true, drawBorder: false, borderColor: "#ebebeb", textColor: "#131722", fontSize: 14, lineWidth: 1 },
     pricenote: { color: "#2962ff", fillColor: "#2962ff", fillOpacity: 1, textColor: "#ffffff", fontSize: 13, lineWidth: 1 },
@@ -491,6 +563,9 @@
       // A variant drawing keeps its own look and is not remembered as the tool's default.
       s.fromVariant = av.variant;
     }
+    // Arrow marks: a remembered style or template from an older version (no arrowStyleV2) holds
+    // the line colour that was never drawn, so the mark starts green / red as it always looked.
+    ensureArrowMarkStyle(s);
     if (tool === "table" && !Array.isArray(s.cells)) {
       const rows = s.rowsCount || 3;
       const cols = s.colsCount || 3;

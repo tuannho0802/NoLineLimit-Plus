@@ -72,6 +72,8 @@
     }
     if (["channel", "flatchannel", "disjointchannel"].includes(s.tool)) {
       addMidlineRow(ctx, target, "dash");
+      // Off by default: only the two lines grab the channel (see channelDragsInside in hit.js).
+      ctx.addCheckRow(tr("channelDragInside"), target.channelDragInside === true, (v) => { target.channelDragInside = v; }, tr("helpChannelDragInside"));
     }
     if (["hline", "hray"].includes(s.tool)) {
       ctx.addCheckRow(tr("priceLabels"), s.showEndpointPrices !== false, (v) => { s.showEndpointPrices = v; });

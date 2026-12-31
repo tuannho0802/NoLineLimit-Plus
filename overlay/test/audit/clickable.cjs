@@ -8,6 +8,9 @@ const out=[];
 for(const t of tools){ if(['eraser'].includes(t)) continue;
   const n=PC[t]||2; let sh;
   try{ sh=o.build(t,ptsFor(t,n)); }catch(e){ out.push([t,'BUILD ERR '+e.message]); continue; }
+  // Parallel channels: the middle line is meant to be free unless "Drag from inside" is on
+  // (checked in unit/channel-arrow.test.cjs), so audit them with it on.
+  if(['channel','flatchannel','disjointchannel'].includes(t)) sh.channelDragInside=true;
   H.reset(); o.state.draft=null;
   try{ o.drawShape(sh,false,false);}catch(e){ out.push([t,'RENDER ERR '+e.message.slice(0,80)]); continue; }
   const {strokes,texts}=H.get();
