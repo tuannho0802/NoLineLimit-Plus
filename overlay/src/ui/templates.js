@@ -20,11 +20,16 @@
 
   function applyTemplateProps(s, tpl) {
     if (!s || !tpl) return;
+    // Templates saved before 1.0.9 hold a colour that arrow marks never drew: keep the mark's own.
+    const oldArrowTpl = isArrowMarkTool(s.tool) && tpl.arrowStyleV2 !== true;
     for (const [k, v] of Object.entries(tpl)) {
       if (TEMPLATE_SKIP_KEYS.has(k)) continue;
       if (k === "text" && !v) continue;
+      if (oldArrowTpl && k === "color") continue;
       s[k] = typeof v === "object" && v !== null ? JSON.parse(JSON.stringify(v)) : v;
     }
+    // A range template without its own colours stands for the automatic look it was saved with.
+    if (isRangeTool(s.tool) && tpl.rangeCustomColor !== true) s.rangeCustomColor = false;
   }
 
   function openTemplateMenu(anchorEl, shapes, onApplied) {

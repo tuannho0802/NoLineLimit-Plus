@@ -74,4 +74,19 @@ for (const tool of ["circle", "ellipse", "triangle", "textnote", "note", "callou
   });
 }
 
+t.test("templates saved before 1.0.9 do not repaint arrow marks or ranges", () => {
+  const arrow = o.build("arrowdown", [P(400, 300)]);
+  o.fn.applyTemplateProps(arrow, { color: "#2962ff", lineWidth: 2 });
+  t.eq(arrow.color, "#f23645", "old arrow template keeps the mark red");
+  o.fn.applyTemplateProps(arrow, { color: "#00ff00", arrowStyleV2: true, arrowLength: 40 });
+  t.eq(arrow.color, "#00ff00", "new arrow template colour applied");
+  t.eq(arrow.arrowLength, 40, "new arrow template length applied");
+  const range = { id: 9, tool: "measure", rangeCustomColor: true, color: "#ff9800", pts: [P(300, 200), P(500, 400)] };
+  o.fn.applyTemplateProps(range, { color: "#2962ff", fillColor: "#2962ff" });
+  t.ok(range.rangeCustomColor === false, "old range template brings back the automatic colour");
+  const saved = o.fn.extractTemplateProps(Object.assign({}, range, { rangeCustomColor: true }));
+  o.fn.applyTemplateProps(range, saved);
+  t.ok(range.rangeCustomColor === true, "a template with own colours keeps them");
+});
+
 t.done();

@@ -189,6 +189,12 @@
                 rrRatio: state.config.rrRatio,
                 showPriceLabels: state.config.showPriceLabels,
               });
+              // These tools' defaults are not the general line colour.
+              if (isArrowMarkTool(sh.tool)) {
+                Object.assign(sh, { color: ARROW_MARK_COLORS[sh.tool], arrowLength: ARROW_MARK_DEFAULT_LENGTH, arrowWidth: ARROW_MARK_DEFAULT_WIDTH, arrowStyleV2: true });
+              } else if (isRangeTool(sh.tool)) {
+                sh.rangeCustomColor = false;
+              }
             }
             rememberToolPreset(sh);
           }

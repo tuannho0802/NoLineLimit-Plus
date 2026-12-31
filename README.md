@@ -46,6 +46,12 @@ https://github.com/user-attachments/assets/0ef28c39-309e-409c-8c5a-af0e3975793a
   - **Fib, Gann & Cycles**: Retracements, extensions, fans, arcs, circles, spirals, wedges, Gann boxes/squares/fans, and time/sine cycles.
   - **Shapes, Harmonic & Elliott Waves**: Geometric shapes, Sector, Path/Brush/Highlighter, XABCD/Cypher/ABCD/Head & Shoulders/Three Drives, and Elliott Wave impulse/correction/combo tools.
   - **Trading, Volume & Measurers**: Long/Short R:R, Position Forecast, Anchored VWAP (with standard deviation bands), Fixed Range & Anchored Volume Profile, Bars Pattern, Ghost Feed, and price/date range measurers.
+  - **TradingView-style Settings per drawing**: Style, Text, Coordinates and Visibility (show or hide per timeframe) tabs. Every colour, background and size in the Style tab is what gets drawn, for example:
+    - Parallel, flat and disjoint channels move only when you grab one of their two lines, so the chart stays draggable between them; tick **Drag from inside the channel** to grab the background and middle line too.
+    - Arrow mark up / down have their own **Arrow** colour, **Length** and **Width**.
+    - Price / date ranges keep TradingView's **Automatic colour** (blue, red when pointing down) until you pick your own line and background colours.
+    - Bars Pattern and Ghost Feed have **Up bars / Down bars** colours; Comment and Price label have an optional **Border**; unticking **Background** hides the fill on every tool.
+    - Drawings saved by older versions keep the look they had.
 - **Precision & Desktop Integration**: Weak and Strong Magnet snapping, `Shift` angle and 1-candle horizontal snapping, real-time inline text editing, background tray mode with OS autostart, and an in-app GitHub Releases updater.
 - **Local PineScript & Indicator Engine**: Run unlimited local indicators powered by `PineTS`, including built-in (**Trend**, **Volatility**, **Volume**) and community scripts (**Smart Money Concepts / SMC**, **Price Action**, **Community Trend**).
 - **QR Share & 2-Way Sync**: Share and synchronize drawings across devices using QR codes backed by Cloudflare Workers + D1/KV.
@@ -85,11 +91,12 @@ Switch them on in the launcher: **Add-ons tab → Beta (experimental)**. All are
 ### Updates
 - The released binary checks this repo's GitHub Releases a few seconds after start and then every few hours, downloads a newer release in the background and installs it while NoLineLimit runs in the tray (or the next time it starts). Turn this off with **Update automatically from GitHub Releases** in Settings.
 - The launcher's version notes come from each release's notes on GitHub: what is new since your version, and the notes of the version you run.
+- Each build records the commit it was built from, so the updater can also tell when the release of the same version was rebuilt from a newer commit on `main`.
 - Running from source (`cargo run`, `run.bat`, or a binary still inside `target/`) never installs updates, so local changes are not replaced. To test the updater with a local build, copy the built file out of `target/` and run the copy; set `NLL_DEV=1` to treat any binary as a dev run.
 
 ---
 
-*Disclaimer: Unofficial local client-side canvas overlay tool, not affiliated with TradingView. Sends a single anonymous random install ID ping on first launch to count unique installs (no personal data collected).*
+*Disclaimer: Unofficial local client-side canvas overlay tool, not affiliated with TradingView. Install / update counting is turned off in this fork: no pings are sent (set `WORKER_BASE_URL` in `src/updater.rs` to your own Cloudflare Worker to turn it on).*
 
 ## TradingView Web in your own browser
 "Open Web" can use either a separate NoLineLimit browser window (log in once, remembered) or
@@ -97,6 +104,10 @@ Switch them on in the launcher: **Add-ons tab → Beta (experimental)**. All are
 `chrome://inspect/#remote-debugging` once to turn on remote debugging, then click Connect and
 choose **Allow** in the browser. Since Chrome 136 the old `--remote-debugging-port` flag is ignored
 on the default profile, so this switch is the only way to reach your real profile.
+
+On Windows, "Open Web" starts your default browser with NoLineLimit's own profile and remote
+debugging when it is Chromium-based: Chrome, Edge, Brave, Vivaldi, Opera, Cốc Cốc, Chromium, Arc or
+Thorium. Any other default browser just opens the page.
 
 ## Releasing (maintainers)
 1. Set the version everywhere: `node scripts/version.mjs set X.Y.Z` (package.json, Cargo.toml, Cargo.lock).
