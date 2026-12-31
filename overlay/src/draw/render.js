@@ -179,6 +179,31 @@
    * Draws a shape so that its fill does not cover candles: snapshot the canvas, draw the shape,
    * put the snapshot back over the candle rectangles, then redraw the shape without fill.
    */
+  // Bars pattern / Ghost feed candles: own up / down colours (Style tab), TradingView's by default.
+  const BAR_UP_DEFAULT = "#26a69a";
+  const BAR_DOWN_DEFAULT = "#ef5350";
+
+  /**
+   * Comment / Price label border: drawn only when "Border" is ticked (showBorder === true), so
+   * labels saved before the option existed look the same. Strokes the current path.
+   */
+  function strokeAnnotationBorder(shape) {
+    if (shape.showBorder !== true) return;
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = shape.lineOpacity ?? 1;
+    ctx.strokeStyle = shape.color || state.config.color;
+    ctx.lineWidth = Math.max(1, Math.min(4, Number(shape.lineWidth) || 1));
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Background opacity of a label-type drawing: 0 when its Background is unticked. */
+  function annotationFillAlpha(shape, def) {
+    if (shape.showFill === false || shape.drawBackground === false) return 0;
+    return shape.fillOpacity ?? def;
+  }
+
   function drawShapeClearOfCandles(shape, isSelected, isHovered) {
     const plain = () => drawShape(shape, isSelected, isHovered);
     if (!ZONE_TOOLS.has(shape.tool) || state.config.fillsCoverCandles === true) return plain();
@@ -269,7 +294,8 @@
     const col = shape.color || state.config.color;
     const fillCol = shape.fillColor || col;
     const featAlpha = featureShapeAlpha(shape);
-    const fillOp = (shape.fillOpacity ?? state.config.fillOpacity) * featAlpha;
+    // "Background" unticked (showFill false) hides the fill on every tool, not only on some.
+    const fillOp = shape.showFill === false ? 0 : (shape.fillOpacity ?? state.config.fillOpacity) * featAlpha;
     const lineOp = (shape.lineOpacity ?? 1) * featAlpha;
     const isDrafting = (state.draft && state.draft.shape === shape) || (state.drag && state.drag.mode === "new" && state.drag.shape === shape);
     const showTextHint = ((isSelected && isHovered) || shape._editingText) && !isDrafting;
@@ -714,7 +740,7 @@
       case "daterange":
       case "datepricerange": {
         // TradingView look: fill, edge lines, arrows from start to end, label under / over the box.
-        drawMeasureBox(ctx, a, b, shape.tool, rangeShapeLines(shape, frameTv || tvChart()));
+        drawMeasureBox(ctx, a, b, shape.tool, rangeShapeLines(shape, frameTv || tvChart()), null, rangeShapeStyle(shape));
         break;
       }
 
@@ -1281,7 +1307,7 @@
         const by = a.y - bh - 12;
         const bg = shape.fillColor || col || "#2962ff";
         ctx.fillStyle = bg;
-        ctx.globalAlpha = shape.fillOpacity ?? 1;
+        ctx.globalAlpha = annotationFillAlpha(shape, 1);
         const r = 5;
         ctx.beginPath();
         ctx.moveTo(bx + r, by);
@@ -1297,6 +1323,7 @@
         ctx.arcTo(bx, by, bx + r, by, r);
         ctx.closePath();
         ctx.fill();
+        strokeAnnotationBorder(shape);
         ctx.globalAlpha = 1;
         ctx.fillStyle = shape.textColor || "#ffffff";
         ctx.textAlign = "center";
@@ -1320,7 +1347,7 @@
         const rx = bPt.x - rw / 2;
         const ry = bPt.y - rh / 2;
         const bg = shape.fillColor || col || "#0097a7";
-        const bgOp = shape.fillOpacity ?? 0.7;
+        const bgOp = annotationFillAlpha(shape, 0.7);
         const brdCol = shape.borderColor || col || "#0097a7";
         const lw = shape.lineWidth ?? 2;
         drawCalloutBubbleAndTail(rx, ry, rw, rh, 8, a.x, a.y, bg, bgOp, brdCol, lw);
@@ -1360,12 +1387,12 @@
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
         ctx.setLineDash([]);
-        if (shape.drawBackground !== false) {
+        if (annotationFillAlpha(shape, 1) > 0) {
           ctx.shadowColor = "rgba(0, 0, 0, 0.22)";
           ctx.shadowBlur = 8;
           ctx.shadowOffsetY = 2;
           ctx.fillStyle = shape.fillColor || "#ffffff";
-          ctx.globalAlpha = shape.fillOpacity ?? 1;
+          ctx.globalAlpha = annotationFillAlpha(shape, 1);
           ctx.beginPath();
           ctx.roundRect(rx, ry, rw, rh, 6);
           ctx.fill();
@@ -1414,9 +1441,12 @@
         const bx = b.x - 4;
         const by = b.y - bh / 2;
         ctx.fillStyle = shape.priceLabelBackgroundColor || shape.fillColor || col || "#2962ff";
+        const pnPrevAlpha = ctx.globalAlpha;
+        ctx.globalAlpha = pnPrevAlpha * annotationFillAlpha(shape, 1);
         ctx.beginPath();
         ctx.roundRect(bx, by, bw, bh, 5);
         ctx.fill();
+        ctx.globalAlpha = pnPrevAlpha;
         ctx.fillStyle = shape.priceLabelTextColor || "#ffffff";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
@@ -1489,7 +1519,7 @@
           ctx.shadowBlur = 10;
           ctx.shadowOffsetY = 2;
           ctx.fillStyle = shape.fillColor || "#ffffff";
-          ctx.globalAlpha = shape.fillOpacity ?? 1;
+          ctx.globalAlpha = annotationFillAlpha(shape, 1);
           const r = 6;
           ctx.beginPath();
           ctx.moveTo(cx + r, cy);
@@ -1543,10 +1573,11 @@
         const rad = Math.min(18, Math.floor(rh / 2));
         ctx.save();
         ctx.fillStyle = shape.fillColor || col || "#2962ff";
-        ctx.globalAlpha = shape.fillOpacity ?? 1;
+        ctx.globalAlpha = annotationFillAlpha(shape, 1);
         ctx.beginPath();
         ctx.roundRect(rx, ry, rw, rh, [rad, rad, rad, 2]);
         ctx.fill();
+        strokeAnnotationBorder(shape);
         if (isSelected || shape._editingText) {
           ctx.globalAlpha = 1;
           ctx.strokeStyle = "#ffffff";
@@ -1590,9 +1621,12 @@
         ctx.shadowBlur = 8;
         ctx.shadowOffsetY = 2;
         ctx.fillStyle = shape.fillColor || "#ffffff";
+        const spPrevAlpha = ctx.globalAlpha;
+        ctx.globalAlpha = spPrevAlpha * annotationFillAlpha(shape, 1);
         ctx.beginPath();
         ctx.roundRect(rx, ry, rw, rh, 6);
         ctx.fill();
+        ctx.globalAlpha = spPrevAlpha;
         ctx.shadowColor = "transparent";
         if (isSelected || shape._editingText) {
           ctx.strokeStyle = "#2962ff";
@@ -1823,7 +1857,7 @@
         const ccw = sweep < 0;
         ctx.save();
         ctx.fillStyle = fillCol || "#2962ff";
-        ctx.globalAlpha = 0.1;
+        ctx.globalAlpha = shape.showFill === false ? 0 : 0.1;
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.arc(a.x, a.y, r, ang1, ang2, ccw);
@@ -2404,8 +2438,9 @@
             if (hi < minY) minY = hi;
             if (lo > maxY) maxY = lo;
             const up = c <= o;
-            ctx.strokeStyle = up ? "#26a69a" : "#ef5350";
-            ctx.fillStyle = up ? "#26a69a" : "#ef5350";
+            const barCol = up ? shape.barUpColor || BAR_UP_DEFAULT : shape.barDownColor || BAR_DOWN_DEFAULT;
+            ctx.strokeStyle = barCol;
+            ctx.fillStyle = barCol;
             ctx.lineWidth = 1;
             ctx.beginPath();
             ctx.moveTo(bx, hi);
@@ -2495,8 +2530,9 @@
             const hi = Math.min(open, close) - wickUp;
             const lo = Math.max(open, close) + wickDn;
             const up = close <= open;
-            ctx.strokeStyle = up ? "#26a69a" : "#ef5350";
-            ctx.fillStyle = up ? "#26a69a" : "#ef5350";
+            const barCol = up ? shape.barUpColor || BAR_UP_DEFAULT : shape.barDownColor || BAR_DOWN_DEFAULT;
+            ctx.strokeStyle = barCol;
+            ctx.fillStyle = barCol;
             ctx.lineWidth = 1;
             ctx.beginPath();
             ctx.moveTo(st.x, hi);

@@ -75,7 +75,28 @@
       ctx.addBackgroundRow();
     };
   }
-  for (const t of ["note", "comment", "pricelabel", "signpost", "flag"]) {
+  // Comment / Price label have no line: their colour is the border, drawn when ticked
+  // (off for labels saved before, so they look the same). Background is their main colour.
+  for (const t of ["comment", "pricelabel"]) {
+    SHAPE_STYLE_PANELS[t] = (ctx, s, target) => {
+      ctx.addBackgroundRow();
+      ctx.addRow(tr("borderLabel"), (ctrl) => {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "tvd-checkbox";
+        cb.checked = target.showBorder === true;
+        cb.onchange = () => { target.showBorder = cb.checked; };
+        ctrl.appendChild(cb);
+        ctx.addColorInput(ctrl, target.color || state.config.color, target.lineOpacity ?? 1, (c, op) => {
+          target.color = c;
+          target.lineOpacity = op;
+          target.showBorder = true;
+          cb.checked = true;
+        });
+      });
+    };
+  }
+  for (const t of ["note", "signpost", "flag"]) {
     SHAPE_STYLE_PANELS[t] = (ctx, s, target) => {
       ctx.addRow(tr("colorLabel"), (ctrl) => {
         ctx.addColorInput(ctrl, target.color || state.config.color, target.lineOpacity ?? 1, (c, op) => {

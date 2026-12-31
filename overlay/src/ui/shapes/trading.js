@@ -316,10 +316,65 @@
   SHAPE_STYLE_PANELS.sector = renderRangePanel;
   SHAPE_STYLE_PANELS.frvp = renderVolumeProfileStyle;
   SHAPE_STYLE_PANELS.anchoredvp = renderVolumeProfileStyle;
-  SHAPE_STYLE_PANELS.ghostfeed = (ctx) => ctx.addBorderOrLineRow(false);
-  SHAPE_STYLE_PANELS.barspattern = (ctx) => ctx.addBorderOrLineRow(false);
+  // Bars pattern / Ghost feed: the candles' own colours (the line colour only outlines a selected one).
+  function renderBarsColorPanel(ctx, s, target) {
+    ctx.addRow(tr("barUpColorLabel"), (ctrl) => {
+      ctx.addColorInput(ctrl, target.barUpColor || BAR_UP_DEFAULT, undefined, (c) => { target.barUpColor = c; });
+    });
+    ctx.addRow(tr("barDownColorLabel"), (ctrl) => {
+      ctx.addColorInput(ctrl, target.barDownColor || BAR_DOWN_DEFAULT, undefined, (c) => { target.barDownColor = c; });
+    });
+  }
+  SHAPE_STYLE_PANELS.ghostfeed = renderBarsColorPanel;
+  SHAPE_STYLE_PANELS.barspattern = renderBarsColorPanel;
+
+  // Price / Date / Date-and-price range. "Automatic colour" is the TradingView look (blue, red
+  // when pointing down) that older versions always drew; changing a colour, width or style turns
+  // it off, starting from the colour the drawing shows (startRangeCustomStyle in ruler.js).
+  function renderRangeDrawingPanel(ctx, s, target) {
+    const auto = target.rangeCustomColor !== true;
+    const shown = auto ? rangeDrawnColor(target) : null;
+    ctx.addCheckRow(tr("rangeAutoColorLabel"), auto, (v) => {
+      if (v) target.rangeCustomColor = false;
+      else startRangeCustomStyle(target);
+      renderSettingsModal();
+    }, tr("helpRangeAutoColor"));
+    ctx.addRow(tr("lineLabel"), (ctrl) => {
+      ctx.addColorInput(ctrl, shown || target.color, auto ? 1 : target.lineOpacity ?? 1, (c, op) => {
+        startRangeCustomStyle(target);
+        target.color = c;
+        target.lineOpacity = op;
+      });
+      addLineWidthPicker(ctrl, auto ? 1 : target.lineWidth || 1, (w) => {
+        startRangeCustomStyle(target);
+        target.lineWidth = w;
+      });
+      addLineStylePicker(ctrl, auto ? "solid" : target.lineStyle || "solid", (st) => {
+        startRangeCustomStyle(target);
+        target.lineStyle = st;
+      });
+    });
+    ctx.addRow(tr("backgroundLabel"), (ctrl) => {
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "tvd-checkbox";
+      cb.checked = auto || target.showFill !== false;
+      cb.onchange = () => {
+        startRangeCustomStyle(target);
+        target.showFill = cb.checked;
+      };
+      ctrl.appendChild(cb);
+      ctx.addColorInput(ctrl, shown || target.fillColor || target.color, auto ? 0.2 : target.fillOpacity ?? 0.2, (c, op) => {
+        startRangeCustomStyle(target);
+        target.fillColor = c;
+        target.fillOpacity = op;
+        target.showFill = true;
+        cb.checked = true;
+      });
+    });
+  }
   for (const t of ["measure", "daterange", "datepricerange"]) {
-    SHAPE_STYLE_PANELS[t] = renderRangePanel;
+    SHAPE_STYLE_PANELS[t] = renderRangeDrawingPanel;
   }
 
   // ---- Sessions / killzones ----

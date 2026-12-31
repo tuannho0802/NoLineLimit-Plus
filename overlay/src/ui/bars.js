@@ -1195,8 +1195,12 @@
       showColorPopover(btn, fallbackColorFn(s), s[opacityKey] ?? defaultOpacity, (c, op) => {
         if (!pushed) { pushHistory(); pushed = true; }
         for (const item of selected) {
+          // Range drawings leave their automatic colour once a colour is picked for them.
+          startRangeCustomStyle(item);
           item[colorKey] = c;
           item[opacityKey] = op;
+          // Comment / Price label: the line colour is their border, so show it.
+          if (colorKey === "color" && (item.tool === "comment" || item.tool === "pricelabel")) item.showBorder = true;
           rememberToolPreset(item);
         }
         scheduleSaveDb();
@@ -1221,6 +1225,7 @@
       item.onclick = () => {
         pushHistory();
         for (const sh of selected) {
+          startRangeCustomStyle(sh);
           sh.lineWidth = w;
           rememberToolPreset(sh);
         }
@@ -1251,6 +1256,7 @@
       item.onclick = () => {
         pushHistory();
         for (const sh of selected) {
+          startRangeCustomStyle(sh);
           sh.lineStyle = st.id;
           rememberToolPreset(sh);
         }

@@ -109,25 +109,76 @@
     c.stroke();
   }
 
+  const RANGE_TOOLS = new Set(["measure", "daterange", "datepricerange"]);
+  function isRangeTool(tool) {
+    return RANGE_TOOLS.has(tool);
+  }
+
+  /** The automatic colour a saved range drawing shows (down = end price below start price). */
+  function rangeDrawnColor(shape) {
+    if (shape.tool === "daterange") return RULER_UP;
+    const p1 = shape.pts && shape.pts[0], p2 = shape.pts && shape.pts[1];
+    const down = !!(p1 && p2 && p1.price != null && p2.price != null && p2.price < p1.price);
+    return down ? RULER_DOWN : RULER_UP;
+  }
+
+  /**
+   * Switches a range drawing from the automatic colour to its own colours, starting from what it
+   * shows now (so nothing jumps), before the user's change is applied. Returns true if it switched.
+   */
+  function startRangeCustomStyle(shape) {
+    if (!shape || !isRangeTool(shape.tool) || shape.rangeCustomColor === true) return false;
+    const c = rangeDrawnColor(shape);
+    Object.assign(shape, { color: c, lineOpacity: 1, lineWidth: 1, lineStyle: "solid", fillColor: c, fillOpacity: 0.2, showFill: true, rangeCustomColor: true });
+    return true;
+  }
+
+  /** Automatic range colour, as TradingView: blue, red when a price range points down. */
+  function rangeAutoColor(kind, a, b) {
+    return kind === "daterange" ? RULER_UP : b.y > a.y ? RULER_DOWN : RULER_UP;
+  }
+
+  /**
+   * Own look of a Price / Date / Date-and-price range drawing, or null for the automatic one.
+   * Drawings saved before these settings worked have no rangeCustomColor and stay automatic.
+   */
+  function rangeShapeStyle(shape) {
+    if (!shape || shape.rangeCustomColor !== true) return null;
+    return {
+      line: shape.color || RULER_UP,
+      lineAlpha: shape.lineOpacity ?? 1,
+      lineWidth: Math.max(1, Math.min(4, Number(shape.lineWidth) || 1)),
+      lineStyle: shape.lineStyle || "solid",
+      fill: shape.showFill === false ? null : shape.fillColor || shape.color || RULER_UP,
+      fillAlpha: shape.fillOpacity ?? 0.2,
+    };
+  }
+
   /**
    * Draws the TradingView measure look between screen points a (start) and b (end).
    * kind: "ruler" | "measure" (price range) | "daterange" | "datepricerange".
+   * style (optional, from rangeShapeStyle): line / background colour, opacity, width and style.
    */
-  function drawMeasureBox(c, a, b, kind, lines, colorOverride) {
+  function drawMeasureBox(c, a, b, kind, lines, colorOverride, style) {
     const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
     const w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y);
     const down = b.y > a.y;
-    const col = colorOverride || (kind === "daterange" ? RULER_UP : down ? RULER_DOWN : RULER_UP);
+    const col = (style && style.line) || colorOverride || rangeAutoColor(kind, a, b);
+    const fillCol = style ? style.fill : col;
     c.save();
     c.setLineDash([]);
     c.lineCap = "butt";
     c.lineJoin = "miter";
-    c.fillStyle = col;
-    c.globalAlpha = 0.2;
-    c.fillRect(x, y, w, h);
-    c.globalAlpha = 1;
+    if (fillCol) {
+      c.fillStyle = fillCol;
+      c.globalAlpha = style ? style.fillAlpha : 0.2;
+      c.fillRect(x, y, w, h);
+    }
+    c.globalAlpha = style ? style.lineAlpha : 1;
     c.strokeStyle = col;
-    c.lineWidth = 1;
+    c.lineWidth = style ? style.lineWidth : 1;
+    if (style && style.lineStyle === "dash") c.setLineDash([6, 4]);
+    else if (style && style.lineStyle === "dot") c.setLineDash([2, 3]);
     const midX = Math.round(x + w / 2) + 0.5, midY = Math.round(y + h / 2) + 0.5;
     if (kind === "measure") {
       c.beginPath();
@@ -142,6 +193,7 @@
     } else if (kind === "datepricerange") {
       c.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w), Math.round(h));
     }
+    c.setLineDash([]);
     if (kind !== "daterange") drawArrowLine(c, midX, a.y, midX, b.y);
     if (kind !== "measure") drawArrowLine(c, a.x, midY, b.x, midY);
 
@@ -157,6 +209,7 @@
       const maxX = (typeof chartRect !== "undefined" && chartRect.width) ? chartRect.width - tw - 2 : px;
       px = Math.max(2, Math.min(px, maxX));
       const py = below ? y + h + 8 : y - th - 8;
+      c.globalAlpha = 1;
       c.fillStyle = col;
       c.beginPath();
       c.roundRect(px, py, tw, th, 4);
